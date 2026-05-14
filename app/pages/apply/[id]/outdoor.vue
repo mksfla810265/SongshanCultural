@@ -1,0 +1,294 @@
+<script setup lang="ts">
+import { useForm, useField } from 'vee-validate'
+import { toTypedSchema } from '@vee-validate/zod'
+import { outdoorSchema, type OutdoorForm } from '~~/shared/schemas'
+import type { FileInfo } from '~/components/form/FileUpload.vue'
+
+definePageMeta({ layout: 'applicant' })
+
+const route = useRoute()
+const applicationId = route.params.id as string
+
+const { data: existing } = await useFetch(`/api/applications/${applicationId}/outdoor`)
+
+const validationSchema = toTypedSchema(outdoorSchema)
+
+const { handleSubmit, values } = useForm<OutdoorForm>({
+  validationSchema,
+  initialValues: (existing.value as OutdoorForm) ?? {
+    hasOutdoorInstallations: '',
+    outdoorDescriptionFileId: '',
+    outdoorCanvasIsBreathable: false,
+    hasOutdoorTent: '',
+    tentPermitScreenshotFileId: '',
+    tentPermitDocumentFileId: '',
+    heightOver2m: '',
+    structuralSafetyCertFileId: '',
+    typhoonCooperation: false,
+  },
+})
+
+// Fields
+const hasOutdoorInstallations = useField<string>('hasOutdoorInstallations')
+const outdoorCanvasIsBreathable = useField<boolean>('outdoorCanvasIsBreathable')
+const hasOutdoorTent = useField<string>('hasOutdoorTent')
+const heightOver2m = useField<string>('heightOver2m')
+const typhoonCooperation = useField<boolean>('typhoonCooperation')
+
+// File uploads
+const outdoorDescriptionFiles = ref<FileInfo[]>([])
+const tentPermitScreenshotFiles = ref<FileInfo[]>([])
+const tentPermitDocumentFiles = ref<FileInfo[]>([])
+const structuralSafetyCertFiles = ref<FileInfo[]>([])
+
+watch(outdoorDescriptionFiles, (files) => {
+  if (files.length && files[0].id) values.outdoorDescriptionFileId = files[0].id
+}, { deep: true })
+
+watch(tentPermitScreenshotFiles, (files) => {
+  if (files.length && files[0].id) values.tentPermitScreenshotFileId = files[0].id
+}, { deep: true })
+
+watch(tentPermitDocumentFiles, (files) => {
+  if (files.length && files[0].id) values.tentPermitDocumentFileId = files[0].id
+}, { deep: true })
+
+watch(structuralSafetyCertFiles, (files) => {
+  if (files.length && files[0].id) values.structuralSafetyCertFileId = files[0].id
+}, { deep: true })
+
+// Auto-save
+async function saveFn(data: OutdoorForm) {
+  await $fetch(`/api/applications/${applicationId}/outdoor`, {
+    method: 'PUT',
+    body: data,
+  })
+}
+
+const { isDirty, isSaving, lastSavedAt, saveNow } = useAutoSave({
+  data: computed(() => values as OutdoorForm),
+  saveFn,
+})
+
+const { completionPercent } = useFormProgress(
+  outdoorSchema,
+  computed(() => values as Record<string, unknown>),
+)
+
+// Navigation
+const onSubmit = handleSubmit(async (formValues) => {
+  await saveFn(formValues)
+  navigateTo(`/apply/${applicationId}/coordination`)
+})
+</script>
+
+<template>
+  <div class="space-y-6">
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="text-2xl font-bold text-gray-900">戶外裝置</h1>
+        <p class="mt-1 text-sm text-gray-500">戶外場地裝置規劃與安全確認</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <span v-if="isSaving" class="text-xs text-gray-400">儲存中...</span>
+        <span v-else-if="lastSavedAt" class="text-xs text-gray-400">已自動儲存</span>
+        <button
+          type="button"
+          class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+          :disabled="isSaving"
+          @click="saveNow"
+        >
+          儲存
+        </button>
+      </div>
+    </div>
+
+    <form @submit.prevent="onSubmit" class="space-y-6">
+      <!-- 是否有戶外裝置 -->
+      <FormSection title="戶外裝置" :completion-percent="completionPercent">
+        <FormField label="是否有戶外裝置" name="hasOutdoorInstallations" required help-text="如帳篷、意象裝置、裝飾透風帆布、氣偶、舞臺、售票亭等">
+          <div class="flex items-center gap-6">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input
+                v-model="hasOutdoorInstallations.value.value"
+                type="radio"
+                value="yes"
+                class="border-gray-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span class="text-sm text-gray-700">是</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input
+                v-model="hasOutdoorInstallations.value.value"
+                type="radio"
+                value="no"
+                class="border-gray-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span class="text-sm text-gray-700">否</span>
+            </label>
+          </div>
+        </FormField>
+
+        <ConditionalField :visible="hasOutdoorInstallations.value.value === 'yes'">
+          <div class="space-y-5 mt-4">
+            <FormField label="戶外裝置意象說明" name="outdoorDescriptionFileId" required>
+              <FileUpload
+                v-model="outdoorDescriptionFiles"
+                accept=".pdf,.jpg,.png,.doc,.docx"
+                :max-size="10 * 1024 * 1024"
+              />
+            </FormField>
+
+            <FormField label="帆布材質確認" name="outdoorCanvasIsBreathable">
+              <label class="flex items-start gap-3 cursor-pointer">
+                <input
+                  v-model="outdoorCanvasIsBreathable.value.value"
+                  type="checkbox"
+                  class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+                />
+                <span class="text-sm text-gray-700">
+                  確認戶外帆布為透風帆布
+                </span>
+              </label>
+            </FormField>
+          </div>
+        </ConditionalField>
+      </FormSection>
+
+      <!-- 戶外帳篷 -->
+      <FormSection title="戶外帳篷">
+        <FormField label="是否於戶外搭設帳篷" name="hasOutdoorTent" required>
+          <div class="flex items-center gap-6">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input
+                v-model="hasOutdoorTent.value.value"
+                type="radio"
+                value="yes"
+                class="border-gray-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span class="text-sm text-gray-700">是</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input
+                v-model="hasOutdoorTent.value.value"
+                type="radio"
+                value="no"
+                class="border-gray-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span class="text-sm text-gray-700">否</span>
+            </label>
+          </div>
+        </FormField>
+
+        <ConditionalField :visible="hasOutdoorTent.value.value === 'yes'">
+          <div class="space-y-5 mt-4">
+            <div class="rounded-lg border border-blue-200 bg-blue-50 p-4">
+              <h4 class="mb-2 text-sm font-semibold text-blue-800">臨時展演場所申請須知</h4>
+              <p class="text-xs text-blue-700 mb-2">
+                搭設帳篷需依法申請臨時展演場所許可，請至台北市政府建管處辦理。
+              </p>
+              <a
+                href="https://dba.gov.taipei"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:text-blue-900"
+              >
+                <LucideExternalLink class="h-3 w-3" />
+                台北市建管處網站
+              </a>
+            </div>
+
+            <FormField label="臨時展演場所申請截圖" name="tentPermitScreenshotFileId">
+              <FileUpload
+                v-model="tentPermitScreenshotFiles"
+                accept=".jpg,.png,.pdf"
+                :max-size="5 * 1024 * 1024"
+              />
+            </FormField>
+
+            <FormField label="臨時展演場所許可文件" name="tentPermitDocumentFileId">
+              <FileUpload
+                v-model="tentPermitDocumentFiles"
+                accept=".pdf,.jpg,.png"
+                :max-size="10 * 1024 * 1024"
+              />
+            </FormField>
+          </div>
+        </ConditionalField>
+      </FormSection>
+
+      <!-- 裝置高度 -->
+      <FormSection title="裝置高度">
+        <FormField label="戶外裝置高度是否超過2公尺" name="heightOver2m" required>
+          <div class="flex items-center gap-6">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input
+                v-model="heightOver2m.value.value"
+                type="radio"
+                value="yes"
+                class="border-gray-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span class="text-sm text-gray-700">是</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input
+                v-model="heightOver2m.value.value"
+                type="radio"
+                value="no"
+                class="border-gray-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span class="text-sm text-gray-700">否</span>
+            </label>
+          </div>
+        </FormField>
+
+        <ConditionalField :visible="heightOver2m.value.value === 'yes'">
+          <div class="mt-4">
+            <FormField label="結構安全證明文件" name="structuralSafetyCertFileId" required>
+              <FileUpload
+                v-model="structuralSafetyCertFiles"
+                accept=".pdf,.jpg,.png"
+                :max-size="10 * 1024 * 1024"
+              />
+              <p class="mt-1 text-xs text-gray-500">
+                高度超過2公尺之戶外裝置需提供結構安全證明
+              </p>
+            </FormField>
+          </div>
+        </ConditionalField>
+      </FormSection>
+
+      <!-- 颱風配合 -->
+      <FormSection title="颱風應變">
+        <FormField label="颱風配合確認" name="typhoonCooperation" required>
+          <label class="flex items-start gap-3 cursor-pointer">
+            <input
+              v-model="typhoonCooperation.value.value"
+              type="checkbox"
+              class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+            />
+            <span class="text-sm text-gray-700">
+              確認如遇颱風警報，將配合園區要求進行戶外裝置加固或撤離作業
+            </span>
+          </label>
+        </FormField>
+      </FormSection>
+
+      <!-- Navigation -->
+      <div class="flex items-center justify-between border-t border-gray-200 pt-6">
+        <NuxtLink
+          :to="`/apply/${applicationId}/fire-isolation`"
+          class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+        >
+          上一步
+        </NuxtLink>
+        <button
+          type="submit"
+          class="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 transition-colors"
+        >
+          下一步
+        </button>
+      </div>
+    </form>
+  </div>
+</template>

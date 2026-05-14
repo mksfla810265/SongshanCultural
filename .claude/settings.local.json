@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "Bash(npx nuxi@latest init . --force --packageManager pnpm)",
+      "Bash(npx --yes giget@latest gh:nuxt/starter#v4 . --force)",
+      "Bash(pnpm add:*)",
+      "Bash(npm --version)",
+      "Bash(npm install:*)",
+      "Bash(ls .env*)",
+      "Bash([ -f \"app/pages/apply/[id]/$f.vue\" ])",
+      "Bash([ -f \"app/pages/admin/$f.vue\" ])",
+      "Bash(timeout 60 npm run dev)",
+      "Bash(timeout 90 npm run dev)",
+      "Bash(grep -l 'useFetch\\\\|$fetch' 'app/pages/apply/[id]/' -r)",
+      "Bash(grep -c 'useFetch\\\\|$fetch' 'app/pages/apply/[id]/basic-info.vue' 'app/pages/apply/[id]/personnel.vue' 'app/pages/apply/[id]/insurance.vue')"
+    ],
+    "additionalDirectories": [
+      "C:\\Users\\Power\\.claude\\plans"
+    ]
+  }
+}
