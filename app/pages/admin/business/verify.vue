@@ -1,0 +1,772 @@
+<script setup lang="ts">
+import { INDOOR_VENUES, OUTDOOR_VENUES, VENUES } from '~~/shared/constants/venues'
+import type { BusinessVerifyRequest, BusinessVerifyResponse } from '~~/shared/types'
+
+definePageMeta({ layout: 'admin' })
+
+interface VerifyForm {
+  applicationId: string
+  activityName: string
+  applyDateMoveInStart: string
+  applyDateMoveInEnd: string
+  applyDateActivityStart: string
+  applyDateActivityEnd: string
+  applyDateMoveOutStart: string
+  applyDateMoveOutEnd: string
+  applyDateOther: string
+  organizationName: string
+  businessNumber: string
+  contactName: string
+  contactPhones: string[]
+  responsiblePerson: string
+  activityFormat: string
+  venueIds: string[]
+}
+
+interface VerifyFilter {
+  keyword: string
+  approvedStart: string
+  approvedEnd: string
+}
+
+interface ApprovedApplicationItem {
+  id: string
+  status: string
+  updatedAt?: string | null
+  businessVerifiedAt?: string | null
+  basicInfo?: {
+    organizationName?: string | null
+    activityName?: string | null
+    activityStartDate?: string | null
+    activityEndDate?: string | null
+  } | null
+}
+
+const notificationStore = useNotificationStore()
+const submitting = ref(false)
+const showCreateForm = ref(false)
+
+const filters = reactive<VerifyFilter>({
+  keyword: '',
+  approvedStart: '',
+  approvedEnd: '',
+})
+
+const form = reactive<VerifyForm>({
+  applicationId: '',
+  activityName: '',
+  applyDateMoveInStart: '',
+  applyDateMoveInEnd: '',
+  applyDateActivityStart: '',
+  applyDateActivityEnd: '',
+  applyDateMoveOutStart: '',
+  applyDateMoveOutEnd: '',
+  applyDateOther: '',
+  organizationName: '',
+  businessNumber: '',
+  contactName: '',
+  contactPhones: [''],
+  responsiblePerson: '',
+  activityFormat: '',
+  venueIds: [],
+})
+
+const { data: approvedRaw, status: approvedStatus, refresh: refreshApprovedList } = useFetch<ApprovedApplicationItem[]>('/api/applications', {
+  query: {
+    status: 'approved',
+    page: 1,
+    pageSize: 200,
+  },
+})
+
+const selectedVenues = computed(() => VENUES.filter((venue) => form.venueIds.includes(venue.id)))
+const canAddPhone = computed(() => form.contactPhones.every((phone) => phone.trim().length > 0))
+const hasContactPhone = computed(() => form.contactPhones.some((phone) => phone.trim().length > 0))
+
+function getApprovedTime(item: ApprovedApplicationItem) {
+  return item.businessVerifiedAt || item.updatedAt || ''
+}
+
+function dateOnly(value?: string | null) {
+  return value ? value.slice(0, 10) : ''
+}
+
+function toTimestamp(value?: string | null) {
+  if (!value) return 0
+  const time = new Date(value).getTime()
+  return Number.isNaN(time) ? 0 : time
+}
+
+const approvedApplications = computed(() => {
+  const keyword = filters.keyword.trim().toLowerCase()
+
+  return [...(approvedRaw.value ?? [])]
+    .filter((item) => item.status === 'approved')
+    .filter((item) => {
+      if (!keyword) return true
+      const keywords = [
+        item.id,
+        item.basicInfo?.organizationName ?? '',
+        item.basicInfo?.activityName ?? '',
+      ]
+      return keywords.some((text) => text.toLowerCase().includes(keyword))
+    })
+    .filter((item) => {
+      const approvedDate = dateOnly(getApprovedTime(item))
+      if (filters.approvedStart && (!approvedDate || approvedDate < filters.approvedStart)) return false
+      if (filters.approvedEnd && (!approvedDate || approvedDate > filters.approvedEnd)) return false
+      return true
+    })
+    .sort((a, b) => toTimestamp(getApprovedTime(b)) - toTimestamp(getApprovedTime(a)))
+})
+
+function formatDateTime(value?: string | null) {
+  if (!value) return '-'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-TW')
+}
+
+function formatPeriod(item: ApprovedApplicationItem) {
+  const start = item.basicInfo?.activityStartDate
+  const end = item.basicInfo?.activityEndDate
+  if (start && end) return `${start} ~ ${end}`
+  if (start) return `${start} ~`
+  if (end) return `~ ${end}`
+  return '-'
+}
+
+function isDateRangeValid(start: string, end: string) {
+  return Boolean(start && end && start <= end)
+}
+
+const dateRangesValid = computed(() => {
+  return isDateRangeValid(form.applyDateMoveInStart, form.applyDateMoveInEnd)
+    && isDateRangeValid(form.applyDateActivityStart, form.applyDateActivityEnd)
+    && isDateRangeValid(form.applyDateMoveOutStart, form.applyDateMoveOutEnd)
+})
+
+const canApprove = computed(() => {
+  return Boolean(
+    form.activityName.trim()
+      && dateRangesValid.value
+      && form.organizationName.trim()
+      && form.contactName.trim()
+      && hasContactPhone.value
+      && canAddPhone.value
+      && form.responsiblePerson.trim()
+      && form.activityFormat.trim()
+      && form.venueIds.length > 0,
+  )
+})
+
+function getValidationMessages() {
+  const messages: string[] = []
+
+  if (!form.activityName.trim()) messages.push('活動名稱')
+  if (!form.organizationName.trim()) messages.push('申請單位')
+  if (!form.contactName.trim()) messages.push('聯絡人')
+  if (!form.responsiblePerson.trim()) messages.push('負責人')
+  if (!form.activityFormat.trim()) messages.push('展覽/活動形式')
+  if (form.venueIds.length === 0) messages.push('租用範圍')
+
+  const dateRanges = [
+    { label: '進場起訖日期', start: form.applyDateMoveInStart, end: form.applyDateMoveInEnd },
+    { label: '活動起訖日期', start: form.applyDateActivityStart, end: form.applyDateActivityEnd },
+    { label: '撤場起訖日期', start: form.applyDateMoveOutStart, end: form.applyDateMoveOutEnd },
+  ]
+
+  for (const range of dateRanges) {
+    if (!range.start || !range.end) {
+      messages.push(range.label)
+    } else if (range.start > range.end) {
+      messages.push(`${range.label}不可訖日早於起日`)
+    }
+  }
+
+  if (!hasContactPhone.value) {
+    messages.push('連絡電話至少一個')
+  } else if (!canAddPhone.value) {
+    messages.push('請填完所有連絡電話欄位')
+  }
+
+  return messages
+}
+
+function addPhone() {
+  if (!canAddPhone.value) return
+  form.contactPhones.push('')
+}
+
+function toggleVenue(venueId: string) {
+  if (form.venueIds.includes(venueId)) {
+    form.venueIds = form.venueIds.filter((id) => id !== venueId)
+    return
+  }
+  form.venueIds = [...form.venueIds, venueId]
+}
+
+function removePhone(index: number) {
+  if (form.contactPhones.length === 1) {
+    form.contactPhones[0] = ''
+    return
+  }
+  form.contactPhones.splice(index, 1)
+}
+
+function resetFilters() {
+  filters.keyword = ''
+  filters.approvedStart = ''
+  filters.approvedEnd = ''
+}
+
+function openCreateForm(application?: ApprovedApplicationItem) {
+  if (application) {
+    form.applicationId = application.id
+    form.activityName = application.basicInfo?.activityName ?? ''
+    form.organizationName = application.basicInfo?.organizationName ?? ''
+  }
+  showCreateForm.value = true
+}
+
+function closeCreateForm() {
+  showCreateForm.value = false
+}
+
+function resetForm() {
+  form.applicationId = ''
+  form.activityName = ''
+  form.applyDateMoveInStart = ''
+  form.applyDateMoveInEnd = ''
+  form.applyDateActivityStart = ''
+  form.applyDateActivityEnd = ''
+  form.applyDateMoveOutStart = ''
+  form.applyDateMoveOutEnd = ''
+  form.applyDateOther = ''
+  form.organizationName = ''
+  form.businessNumber = ''
+  form.contactName = ''
+  form.contactPhones = ['']
+  form.responsiblePerson = ''
+  form.activityFormat = ''
+  form.venueIds = []
+}
+
+async function approveApplication() {
+  if (!canApprove.value) {
+    notificationStore.add('warning', '無法送出', `請完成：${getValidationMessages().join('、')}`, 7000)
+    return
+  }
+
+  submitting.value = true
+  const approvedAt = new Date().toISOString()
+
+  try {
+    const payload: BusinessVerifyRequest = {
+      activityName: form.activityName.trim(),
+      applicationDates: {
+        moveIn: {
+          start: form.applyDateMoveInStart,
+          end: form.applyDateMoveInEnd,
+        },
+        activity: {
+          start: form.applyDateActivityStart,
+          end: form.applyDateActivityEnd,
+        },
+        moveOut: {
+          start: form.applyDateMoveOutStart,
+          end: form.applyDateMoveOutEnd,
+        },
+      },
+      organizationName: form.organizationName.trim(),
+      contactName: form.contactName.trim(),
+      contactPhones: form.contactPhones.map((phone) => phone.trim()).filter(Boolean),
+      responsiblePerson: form.responsiblePerson.trim(),
+      activityFormat: form.activityFormat.trim(),
+      venueIds: [...form.venueIds],
+      venueNames: selectedVenues.value.map((venue) => venue.name),
+      approved: true,
+      approvedAt,
+    }
+
+    if (form.applicationId.trim()) payload.applicationId = form.applicationId.trim()
+    if (form.applyDateOther.trim()) payload.applicationDates.other = form.applyDateOther.trim()
+    if (form.businessNumber.trim()) payload.businessNumber = form.businessNumber.trim()
+
+    const response = await $fetch<BusinessVerifyResponse>('/api/admin/business/verify', {
+      method: 'POST',
+      body: payload,
+    })
+
+    notificationStore.add('success', '已送出核准', response?.message ?? '活動單位申請資料已送出。')
+    resetForm()
+    closeCreateForm()
+    await refreshApprovedList()
+  } catch (error: any) {
+    notificationStore.add(
+      'error',
+      '送出失敗',
+      error?.data?.message || '請稍後再試，或確認後端核准 API 是否已開放。',
+    )
+  } finally {
+    submitting.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="space-y-6">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900">活動單位申請核准</h1>
+      <p class="mt-1 text-sm text-gray-500">先篩選與瀏覽已核准活動，再新增核准資料</p>
+    </div>
+
+    <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <div class="mb-4 flex items-center gap-2">
+        <LucideFilter class="h-5 w-5 text-teal-700" />
+        <h2 class="text-lg font-semibold text-gray-900">篩選條件</h2>
+      </div>
+
+      <div class="grid gap-4 md:grid-cols-3">
+        <label class="block">
+          <span class="mb-1 block text-sm font-medium text-gray-700">關鍵字</span>
+          <input
+            v-model="filters.keyword"
+            type="text"
+            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+            placeholder="申請案 ID / 申請單位 / 活動名稱"
+          />
+        </label>
+
+        <label class="block">
+          <span class="mb-1 block text-sm font-medium text-gray-700">核准起日</span>
+          <input
+            v-model="filters.approvedStart"
+            type="date"
+            :max="filters.approvedEnd || undefined"
+            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+          />
+        </label>
+
+        <label class="block">
+          <span class="mb-1 block text-sm font-medium text-gray-700">核准訖日</span>
+          <input
+            v-model="filters.approvedEnd"
+            type="date"
+            :min="filters.approvedStart || undefined"
+            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+          />
+        </label>
+      </div>
+
+      <div class="mt-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          @click="resetFilters"
+        >
+          <LucideEraser class="h-4 w-4" />
+          清除篩選
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          @click="refreshApprovedList"
+        >
+          <LucideRefreshCw class="h-4 w-4" :class="{ 'animate-spin': approvedStatus === 'pending' }" />
+          重新整理
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
+          @click="showCreateForm ? closeCreateForm() : openCreateForm()"
+        >
+          <LucidePlus v-if="!showCreateForm" class="h-4 w-4" />
+          <LucideChevronsUp v-else class="h-4 w-4" />
+          {{ showCreateForm ? '收合新增表單' : '新增核准活動單位' }}
+        </button>
+      </div>
+    </section>
+
+    <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <div class="mb-4 flex items-center gap-2">
+        <LucideListChecks class="h-5 w-5 text-teal-700" />
+        <h2 class="text-lg font-semibold text-gray-900">最新已核准申請單位</h2>
+      </div>
+
+      <div v-if="approvedStatus === 'pending'" class="flex justify-center py-10">
+        <LucideLoader2 class="h-7 w-7 animate-spin text-teal-700" />
+      </div>
+
+      <div
+        v-else-if="approvedApplications.length === 0"
+        class="rounded-lg border-2 border-dashed border-gray-200 py-10 text-center text-sm text-gray-500"
+      >
+        找不到符合條件的核准資料
+      </div>
+
+      <div v-else class="overflow-x-auto rounded-lg border border-gray-200">
+        <table class="min-w-full divide-y divide-gray-200">
+          <thead class="bg-gray-50">
+            <tr>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">核准時間</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">申請案 ID</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">申請單位</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動名稱</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動期間</th>
+              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">操作</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100 bg-white">
+            <tr v-for="application in approvedApplications" :key="application.id" class="hover:bg-gray-50">
+              <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
+                {{ formatDateTime(getApprovedTime(application)) }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-3 text-sm font-medium text-gray-900">
+                {{ application.id }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
+                {{ application.basicInfo?.organizationName || '-' }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
+                {{ application.basicInfo?.activityName || '-' }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
+                {{ formatPeriod(application) }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-3 text-right">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                  @click="openCreateForm(application)"
+                >
+                  <LucideSquarePen class="h-3.5 w-3.5" />
+                  帶入新增
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <Transition name="expand">
+      <form v-if="showCreateForm" class="space-y-6" @submit.prevent="approveApplication">
+        <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div class="mb-5 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <LucideClipboardCheck class="h-5 w-5 text-teal-700" />
+              <h2 class="text-lg font-semibold text-gray-900">新增核准活動單位</h2>
+            </div>
+            <button
+              type="button"
+              class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              @click="closeCreateForm"
+            >
+              <LucideX class="h-4 w-4" />
+              收合
+            </button>
+          </div>
+
+          <div class="grid gap-5 sm:grid-cols-2">
+            <label class="block">
+              <span class="mb-1 block text-sm font-medium text-gray-700">申請案 ID</span>
+              <input
+                v-model="form.applicationId"
+                type="text"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                placeholder="選填，若同活動多筆建議填寫"
+              />
+            </label>
+
+            <label class="block sm:col-span-2">
+              <span class="mb-1 block text-sm font-medium text-gray-700">活動名稱 <span class="text-red-500">*</span></span>
+              <input
+                v-model="form.activityName"
+                type="text"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                placeholder="請輸入活動名稱"
+              />
+            </label>
+
+            <label class="block">
+              <span class="mb-1 block text-sm font-medium text-gray-700">申請單位/公司 <span class="text-red-500">*</span></span>
+              <input
+                v-model="form.organizationName"
+                type="text"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                placeholder="請輸入申請單位或公司"
+              />
+            </label>
+
+            <label class="block">
+              <span class="mb-1 block text-sm font-medium text-gray-700">統一編號</span>
+              <input
+                v-model="form.businessNumber"
+                type="text"
+                inputmode="numeric"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                placeholder="請輸入統一編號"
+              />
+            </label>
+
+            <label class="block">
+              <span class="mb-1 block text-sm font-medium text-gray-700">聯絡人 <span class="text-red-500">*</span></span>
+              <input
+                v-model="form.contactName"
+                type="text"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                placeholder="請輸入聯絡人"
+              />
+            </label>
+
+            <label class="block">
+              <span class="mb-1 block text-sm font-medium text-gray-700">負責人 <span class="text-red-500">*</span></span>
+              <input
+                v-model="form.responsiblePerson"
+                type="text"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                placeholder="請輸入負責人"
+              />
+            </label>
+
+            <label class="block">
+              <span class="mb-1 block text-sm font-medium text-gray-700">展覽/活動形式 <span class="text-red-500">*</span></span>
+              <input
+                v-model="form.activityFormat"
+                type="text"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                placeholder="請輸入展覽或活動形式"
+              />
+            </label>
+
+            <fieldset class="space-y-4 sm:col-span-2">
+              <legend class="text-sm font-medium text-gray-700">租用範圍 <span class="text-red-500">*</span></legend>
+              <div>
+                <h3 class="mb-2 text-sm font-medium text-gray-600">室內場地</h3>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  <label
+                    v-for="venue in INDOOR_VENUES"
+                    :key="venue.id"
+                    class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors"
+                    :class="form.venueIds.includes(venue.id)
+                      ? 'border-teal-500 bg-teal-50 text-teal-700'
+                      : 'border-gray-200 hover:border-gray-300'"
+                  >
+                    <input
+                      type="checkbox"
+                      :value="venue.id"
+                      :checked="form.venueIds.includes(venue.id)"
+                      class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+                      @change="toggleVenue(venue.id)"
+                    />
+                    {{ venue.name }}
+                  </label>
+                </div>
+              </div>
+              <div>
+                <h3 class="mb-2 text-sm font-medium text-gray-600">室外場地</h3>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  <label
+                    v-for="venue in OUTDOOR_VENUES"
+                    :key="venue.id"
+                    class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors"
+                    :class="form.venueIds.includes(venue.id)
+                      ? 'border-teal-500 bg-teal-50 text-teal-700'
+                      : 'border-gray-200 hover:border-gray-300'"
+                  >
+                    <input
+                      type="checkbox"
+                      :value="venue.id"
+                      :checked="form.venueIds.includes(venue.id)"
+                      class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+                      @change="toggleVenue(venue.id)"
+                    />
+                    {{ venue.name }}
+                  </label>
+                </div>
+              </div>
+            </fieldset>
+          </div>
+        </section>
+
+        <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div class="mb-5 flex items-center gap-2">
+            <LucideCalendarDays class="h-5 w-5 text-teal-700" />
+            <h2 class="text-lg font-semibold text-gray-900">申請時間</h2>
+          </div>
+
+          <div class="grid gap-5 lg:grid-cols-3">
+            <fieldset class="space-y-3">
+              <legend class="text-sm font-medium text-gray-700">進場 <span class="text-red-500">*</span></legend>
+              <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                <label class="block">
+                  <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
+                  <input
+                    v-model="form.applyDateMoveInStart"
+                    type="date"
+                    :max="form.applyDateMoveInEnd || undefined"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  />
+                </label>
+                <label class="block">
+                  <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
+                  <input
+                    v-model="form.applyDateMoveInEnd"
+                    type="date"
+                    :min="form.applyDateMoveInStart || undefined"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  />
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="space-y-3">
+              <legend class="text-sm font-medium text-gray-700">活動 <span class="text-red-500">*</span></legend>
+              <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                <label class="block">
+                  <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
+                  <input
+                    v-model="form.applyDateActivityStart"
+                    type="date"
+                    :max="form.applyDateActivityEnd || undefined"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  />
+                </label>
+                <label class="block">
+                  <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
+                  <input
+                    v-model="form.applyDateActivityEnd"
+                    type="date"
+                    :min="form.applyDateActivityStart || undefined"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  />
+                </label>
+              </div>
+            </fieldset>
+
+            <fieldset class="space-y-3">
+              <legend class="text-sm font-medium text-gray-700">撤場 <span class="text-red-500">*</span></legend>
+              <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                <label class="block">
+                  <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
+                  <input
+                    v-model="form.applyDateMoveOutStart"
+                    type="date"
+                    :max="form.applyDateMoveOutEnd || undefined"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  />
+                </label>
+                <label class="block">
+                  <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
+                  <input
+                    v-model="form.applyDateMoveOutEnd"
+                    type="date"
+                    :min="form.applyDateMoveOutStart || undefined"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  />
+                </label>
+              </div>
+            </fieldset>
+          </div>
+
+          <label class="mt-5 block">
+            <span class="mb-1 block text-sm font-medium text-gray-700">其他</span>
+            <input
+              v-model="form.applyDateOther"
+              type="text"
+              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              placeholder="請輸入其他時間說明"
+            />
+          </label>
+        </section>
+
+        <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <div class="mb-5 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <LucidePhone class="h-5 w-5 text-teal-700" />
+              <h2 class="text-lg font-semibold text-gray-900">連絡電話 <span class="text-red-500">*</span></h2>
+            </div>
+            <button
+              type="button"
+              class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              :disabled="!canAddPhone"
+              :title="canAddPhone ? '新增連絡電話' : '請先填完目前電話欄位'"
+              @click="addPhone"
+            >
+              <LucidePlus class="h-4 w-4" />
+              新增
+            </button>
+          </div>
+
+          <div class="space-y-3">
+            <div
+              v-for="(_, index) in form.contactPhones"
+              :key="index"
+              class="grid gap-2 sm:grid-cols-[1fr_auto]"
+            >
+              <input
+                v-model="form.contactPhones[index]"
+                type="text"
+                inputmode="tel"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                :placeholder="`請輸入連絡電話 ${index + 1}`"
+              />
+              <button
+                type="button"
+                class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-300 px-3 text-gray-500 hover:bg-gray-50 hover:text-red-600"
+                title="移除連絡電話"
+                @click="removePhone(index)"
+              >
+                <LucideTrash2 class="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <div class="flex flex-col-reverse gap-3 border-t border-gray-200 pt-6 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            @click="resetForm"
+          >
+            <LucideRotateCcw class="h-4 w-4" />
+            重設
+          </button>
+          <button
+            type="submit"
+            class="inline-flex items-center justify-center gap-2 rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
+            :disabled="submitting"
+          >
+            <LucideLoader2 v-if="submitting" class="h-4 w-4 animate-spin" />
+            <LucideBadgeCheck v-else class="h-4 w-4" />
+            核准申請
+          </button>
+        </div>
+      </form>
+    </Transition>
+  </div>
+</template>
+
+<style scoped>
+.expand-enter-active,
+.expand-leave-active {
+  transition: all 0.25s ease;
+  transform-origin: top;
+  overflow: hidden;
+}
+
+.expand-enter-from,
+.expand-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
+  max-height: 0;
+}
+
+.expand-enter-to,
+.expand-leave-from {
+  opacity: 1;
+  transform: translateY(0);
+  max-height: 4000px;
+}
+</style>

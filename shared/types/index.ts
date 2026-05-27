@@ -90,6 +90,7 @@ export interface Application {
   id: string
   status: ApplicationStatus
   applicantId: string
+  businessVerifiedAt?: string
   basicInfo: BasicInfo
   createdAt: string
   updatedAt: string
@@ -111,4 +112,40 @@ export interface PaginatedResponse<T> {
   page: number
   pageSize: number
   totalPages: number
+}
+
+/** Business verify date range */
+export interface BusinessVerifyDateRange {
+  start: string
+  end: string
+}
+
+/** Request payload for POST /admin/business/verify */
+export interface BusinessVerifyRequest {
+  applicationId?: string
+  activityName: string
+  applicationDates: {
+    moveIn: BusinessVerifyDateRange
+    activity: BusinessVerifyDateRange
+    moveOut: BusinessVerifyDateRange
+    other?: string
+  }
+  organizationName: string
+  businessNumber?: string
+  contactName: string
+  contactPhones: string[]
+  responsiblePerson: string
+  activityFormat: string
+  venueIds: string[]
+  venueNames?: string[]
+  approved: boolean
+  approvedAt?: string
+}
+
+/** Response payload for POST /admin/business/verify */
+export interface BusinessVerifyResponse {
+  applicationId: string
+  status: string
+  message: string
+  approvedAt: string
 }

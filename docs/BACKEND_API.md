@@ -963,6 +963,7 @@ GET /admin/business/usage-times?venueId={venueId}
 GET /admin/business/fees?activityId={activityId}
 GET /admin/business/advertising?organizationName={name}
 POST /admin/business/advertising
+POST /admin/business/verify
 ```
 
 ##### usage-times response
@@ -999,6 +1000,40 @@ POST /admin/business/advertising
     }
   ],
   "grandTotal": 5400
+}
+```
+
+##### verify POST body
+```json
+{
+  "applicationId": "123",
+  "activityName": "春季展覽",
+  "applicationDates": {
+    "moveIn": { "start": "2026-06-01", "end": "2026-06-03" },
+    "activity": { "start": "2026-06-04", "end": "2026-06-10" },
+    "moveOut": { "start": "2026-06-11", "end": "2026-06-12" },
+    "other": "夜間進場另行申請"
+  },
+  "organizationName": "ABC 文創",
+  "businessNumber": "12345678",
+  "contactName": "王小明",
+  "contactPhones": ["0912345678"],
+  "responsiblePerson": "陳主任",
+  "activityFormat": "展覽",
+  "venueIds": ["warehouse_1", "warehouse_2"],
+  "venueNames": ["一號倉庫", "二號倉庫"],
+  "approved": true,
+  "approvedAt": "2026-05-27T08:00:00+08:00"
+}
+```
+
+##### verify response
+```json
+{
+  "applicationId": "123",
+  "status": "approved",
+  "message": "活動單位申請資料已成功核准並更新",
+  "approvedAt": "2026-05-27T08:00:00+08:00"
 }
 ```
 
@@ -1370,6 +1405,7 @@ POST /audit/log
 - `GET /admin/business/usage-times`
 - `GET /admin/business/fees`
 - `GET|POST /admin/business/advertising`
+- `POST /admin/business/verify`
 
 ### Admin - Case Closure
 - `GET /admin/case-closure`
@@ -1393,6 +1429,6 @@ POST /audit/log
 
 ---
 
-**文件版本**: 1.0
-**最後更新**: 2026-04-07
+**文件版本**: 1.1
+**最後更新**: 2026-05-27
 **對應前端版本**: VMS v0.1

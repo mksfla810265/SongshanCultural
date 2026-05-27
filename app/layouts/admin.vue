@@ -63,6 +63,7 @@ const navGroups = computed<NavItem[]>(() => {
       to: '/admin/business',
       resource: 'business',
       children: [
+        { label: '活動單位申請核准', icon: 'clipboard-check', to: '/admin/business/verify', resource: 'business' },
         { label: '場地實際使用時間表', icon: 'clock', to: '/admin/business/usage-times', resource: 'business' },
         { label: '租燈和垃圾清運費用', icon: 'receipt', to: '/admin/business/fees', resource: 'business' },
         { label: '廣告位置', icon: 'megaphone', to: '/admin/business/advertising', resource: 'business' },
