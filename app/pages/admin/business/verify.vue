@@ -50,6 +50,7 @@ interface ApprovedApplicationItem {
     activityEndDate?: string | null
     moveOutStartDate?: string | null
     moveOutEndDate?: string | null
+    elseDate?: string | null
     primaryContact?: {
       name?: string | null
       phone?: string | null
@@ -99,6 +100,19 @@ const selectedVenues = computed(() => VENUES.filter((venue) => form.venueIds.inc
 const canAddPhone = computed(() => form.contactPhones.every((phone) => phone.trim().length > 0))
 const hasContactPhone = computed(() => form.contactPhones.some((phone) => phone.trim().length > 0))
 const isEditMode = computed(() => form.applicationId.trim().length > 0)
+const dateFieldPrevious = reactive<Record<string, string>>({
+  applyDateMoveInStart: '',
+  applyDateMoveInEnd: '',
+  applyDateActivityStart: '',
+  applyDateActivityEnd: '',
+  applyDateMoveOutStart: '',
+  applyDateMoveOutEnd: '',
+})
+const minSelectableDate = computed(() => {
+  const today = new Date()
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+  return tomorrow.toISOString().slice(0, 10)
+})
 
 function getApprovedTime(item: ApprovedApplicationItem) {
   return item.businessVerifiedAt || item.updatedAt || ''
@@ -155,6 +169,43 @@ function formatPeriod(item: ApprovedApplicationItem) {
 
 function isDateRangeValid(start: string, end: string) {
   return Boolean(start && end && start <= end)
+}
+
+function hasOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string) {
+  return aStart <= bEnd && bStart <= aEnd
+}
+
+function validateDateField(field: keyof Pick<VerifyForm,
+  'applyDateMoveInStart' | 'applyDateMoveInEnd' | 'applyDateActivityStart' | 'applyDateActivityEnd' | 'applyDateMoveOutStart' | 'applyDateMoveOutEnd'>) {
+  const value = form[field]
+  if (!value) return true
+
+  const rollbackValue = isEditMode.value ? dateFieldPrevious[field] : ''
+
+  if (value < minSelectableDate.value) {
+    form[field] = rollbackValue
+    notificationStore.add('warning', '日期不可用', '日期必須大於今日', 4000)
+    return false
+  }
+
+  const ranges = [
+    { start: form.applyDateMoveInStart, end: form.applyDateMoveInEnd, label: '進場' },
+    { start: form.applyDateActivityStart, end: form.applyDateActivityEnd, label: '活動' },
+    { start: form.applyDateMoveOutStart, end: form.applyDateMoveOutEnd, label: '撤場' },
+  ].filter((range) => range.start && range.end)
+
+  for (let i = 0; i < ranges.length; i++) {
+    for (let j = i + 1; j < ranges.length; j++) {
+      if (hasOverlap(ranges[i].start, ranges[i].end, ranges[j].start, ranges[j].end)) {
+        form[field] = rollbackValue
+        notificationStore.add('warning', '日期重疊', `${ranges[i].label}與${ranges[j].label}時間不可重疊`, 5000)
+        return false
+      }
+    }
+  }
+
+  dateFieldPrevious[field] = value
+  return true
 }
 
 const dateRangesValid = computed(() => {
@@ -252,6 +303,7 @@ function openCreateForm(application?: ApprovedApplicationItem) {
     form.applyDateActivityEnd = basicInfo?.activityEndDate ?? ''
     form.applyDateMoveOutStart = basicInfo?.moveOutStartDate ?? ''
     form.applyDateMoveOutEnd = basicInfo?.moveOutEndDate ?? ''
+    form.applyDateOther = basicInfo?.elseDate ?? ''
     form.contactName = basicInfo?.primaryContact?.name ?? ''
     form.responsiblePerson = application.applicant?.name ?? ''
 
@@ -261,12 +313,23 @@ function openCreateForm(application?: ApprovedApplicationItem) {
       .filter((phone) => phone !== '')
 
     form.contactPhones = phones.length > 0 ? phones : ['']
+    dateFieldPrevious.applyDateMoveInStart = form.applyDateMoveInStart
+    dateFieldPrevious.applyDateMoveInEnd = form.applyDateMoveInEnd
+    dateFieldPrevious.applyDateActivityStart = form.applyDateActivityStart
+    dateFieldPrevious.applyDateActivityEnd = form.applyDateActivityEnd
+    dateFieldPrevious.applyDateMoveOutStart = form.applyDateMoveOutStart
+    dateFieldPrevious.applyDateMoveOutEnd = form.applyDateMoveOutEnd
   }
   showCreateForm.value = true
 }
 
 function closeCreateForm() {
   showCreateForm.value = false
+}
+
+function openEmptyForm() {
+  resetForm()
+  showCreateForm.value = true
 }
 
 function resetForm() {
@@ -286,6 +349,12 @@ function resetForm() {
   form.responsiblePerson = ''
   form.activityFormat = ''
   form.venueIds = []
+  dateFieldPrevious.applyDateMoveInStart = ''
+  dateFieldPrevious.applyDateMoveInEnd = ''
+  dateFieldPrevious.applyDateActivityStart = ''
+  dateFieldPrevious.applyDateActivityEnd = ''
+  dateFieldPrevious.applyDateMoveOutStart = ''
+  dateFieldPrevious.applyDateMoveOutEnd = ''
 }
 
 async function approveApplication() {
@@ -414,12 +483,20 @@ async function approveApplication() {
         </button>
         <button
           type="button"
-          class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
-          @click="showCreateForm ? closeCreateForm() : openCreateForm()"
+          class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+          @click="openEmptyForm"
         >
-          <LucidePlus v-if="!showCreateForm" class="h-4 w-4" />
-          <LucideChevronsUp v-else class="h-4 w-4" />
-          {{ showCreateForm ? '收合新增表單' : '新增核准活動單位' }}
+          <LucidePlus class="h-4 w-4" />
+          新增活動單位
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+          :disabled="!showCreateForm"
+          @click="closeCreateForm"
+        >
+          <LucideChevronsUp class="h-4 w-4" />
+          收合表單
         </button>
       </div>
     </section>
@@ -488,7 +565,7 @@ async function approveApplication() {
           <div class="mb-5 flex items-center justify-between gap-3">
             <div class="flex items-center gap-2">
               <LucideClipboardCheck class="h-5 w-5 text-teal-700" />
-              <h2 class="text-lg font-semibold text-gray-900">新增核准活動單位</h2>
+              <h2 class="text-lg font-semibold text-gray-900">{{ isEditMode ? '活動單位資料' : '新增核准活動單位' }}</h2>
             </div>
             <button
               type="button"
@@ -627,8 +704,10 @@ async function approveApplication() {
                   <input
                     v-model="form.applyDateMoveInStart"
                     type="date"
+                    :min="minSelectableDate"
                     :max="form.applyDateMoveInEnd || undefined"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    @change="validateDateField('applyDateMoveInStart')"
                   />
                 </label>
                 <label class="block">
@@ -636,8 +715,9 @@ async function approveApplication() {
                   <input
                     v-model="form.applyDateMoveInEnd"
                     type="date"
-                    :min="form.applyDateMoveInStart || undefined"
+                    :min="form.applyDateMoveInStart || minSelectableDate"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    @change="validateDateField('applyDateMoveInEnd')"
                   />
                 </label>
               </div>
@@ -651,8 +731,10 @@ async function approveApplication() {
                   <input
                     v-model="form.applyDateActivityStart"
                     type="date"
+                    :min="minSelectableDate"
                     :max="form.applyDateActivityEnd || undefined"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    @change="validateDateField('applyDateActivityStart')"
                   />
                 </label>
                 <label class="block">
@@ -660,8 +742,9 @@ async function approveApplication() {
                   <input
                     v-model="form.applyDateActivityEnd"
                     type="date"
-                    :min="form.applyDateActivityStart || undefined"
+                    :min="form.applyDateActivityStart || minSelectableDate"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    @change="validateDateField('applyDateActivityEnd')"
                   />
                 </label>
               </div>
@@ -675,8 +758,10 @@ async function approveApplication() {
                   <input
                     v-model="form.applyDateMoveOutStart"
                     type="date"
+                    :min="minSelectableDate"
                     :max="form.applyDateMoveOutEnd || undefined"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    @change="validateDateField('applyDateMoveOutStart')"
                   />
                 </label>
                 <label class="block">
@@ -684,8 +769,9 @@ async function approveApplication() {
                   <input
                     v-model="form.applyDateMoveOutEnd"
                     type="date"
-                    :min="form.applyDateMoveOutStart || undefined"
+                    :min="form.applyDateMoveOutStart || minSelectableDate"
                     class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    @change="validateDateField('applyDateMoveOutEnd')"
                   />
                 </label>
               </div>
