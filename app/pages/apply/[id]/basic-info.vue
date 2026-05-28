@@ -12,11 +12,34 @@ const notificationStore = useNotificationStore()
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/basic-info`)
 
+function normalizeDateInput(value: unknown): string {
+  if (!value || typeof value !== 'string') return ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return ''
+  const y = parsed.getFullYear()
+  const m = String(parsed.getMonth() + 1).padStart(2, '0')
+  const d = String(parsed.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+const normalizedExisting = existing.value
+  ? {
+      ...(existing.value as BasicInfoForm),
+      moveInStartDate: normalizeDateInput((existing.value as any).moveInStartDate),
+      moveInEndDate: normalizeDateInput((existing.value as any).moveInEndDate),
+      activityStartDate: normalizeDateInput((existing.value as any).activityStartDate),
+      activityEndDate: normalizeDateInput((existing.value as any).activityEndDate),
+      moveOutStartDate: normalizeDateInput((existing.value as any).moveOutStartDate),
+      moveOutEndDate: normalizeDateInput((existing.value as any).moveOutEndDate),
+    }
+  : null
+
 const validationSchema = toTypedSchema(basicInfoSchema)
 
-const { handleSubmit, values } = useForm<BasicInfoForm>({
+const { handleSubmit, values, setValues } = useForm<BasicInfoForm>({
   validationSchema,
-  initialValues: (existing.value as BasicInfoForm) ?? {
+  initialValues: normalizedExisting ?? {
     organizationName: '',
     activityName: '',
     venueIds: [],
@@ -35,11 +58,24 @@ const { handleSubmit, values } = useForm<BasicInfoForm>({
   },
 })
 
-const minSelectableDate = computed(() => {
-  const today = new Date()
-  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
-  return tomorrow.toISOString().slice(0, 10)
-})
+watch(
+  () => existing.value,
+  (next) => {
+    if (!next) return
+    setValues({
+      ...(next as BasicInfoForm),
+      moveInStartDate: normalizeDateInput((next as any).moveInStartDate),
+      moveInEndDate: normalizeDateInput((next as any).moveInEndDate),
+      activityStartDate: normalizeDateInput((next as any).activityStartDate),
+      activityEndDate: normalizeDateInput((next as any).activityEndDate),
+      moveOutStartDate: normalizeDateInput((next as any).moveOutStartDate),
+      moveOutEndDate: normalizeDateInput((next as any).moveOutEndDate),
+    })
+  },
+  { immediate: true },
+)
+
+const minSelectableDate = computed(() => '1900-01-01')
 
 const organizationName = useField<string>('organizationName')
 const activityName = useField<string>('activityName')
@@ -89,6 +125,95 @@ function hasOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string) 
   return aStart <= bEnd && bStart <= aEnd
 }
 
+function shiftDate(value: string, days: number) {
+  const date = new Date(`${value}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return value
+  date.setDate(date.getDate() + days)
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function diffDays(from: string, to: string) {
+  const a = new Date(`${from}T00:00:00`)
+  const b = new Date(`${to}T00:00:00`)
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 0
+  return Math.round((b.getTime() - a.getTime()) / (1000 * 60 * 60 * 24))
+}
+
+function applyLinkedDateAdjustment(field: keyof Pick<BasicInfoForm, 'moveInStartDate' | 'moveInEndDate' | 'activityStartDate' | 'activityEndDate' | 'moveOutStartDate' | 'moveOutEndDate'>) {
+  const pushRange = (
+    prevEnd: string,
+    nextStart: string,
+    nextEnd: string,
+    setStartField: keyof Pick<BasicInfoForm, 'moveInStartDate' | 'activityStartDate' | 'moveOutStartDate'>,
+    setEndField: keyof Pick<BasicInfoForm, 'moveInEndDate' | 'activityEndDate' | 'moveOutEndDate'>,
+  ) => {
+    if (!prevEnd || !nextStart || !nextEnd) return
+    const shiftedStart = shiftDate(prevEnd, 1)
+    const delta = diffDays(nextStart, shiftedStart)
+    setDateField(setStartField, shiftedStart)
+    setDateField(setEndField, shiftDate(nextEnd, delta))
+  }
+
+  const pullPrevEnd = (
+    prevEnd: string,
+    nextStart: string,
+    prevEndField: keyof Pick<BasicInfoForm, 'moveInEndDate' | 'activityEndDate'>,
+  ) => {
+    if (!prevEnd || !nextStart) return
+    setDateField(prevEndField, shiftDate(nextStart, -1))
+  }
+
+  if (field === 'moveInStartDate' || field === 'moveInEndDate') {
+    pushRange(
+      moveInEndDate.value.value ?? '',
+      activityStartDate.value.value ?? '',
+      activityEndDate.value.value ?? '',
+      'activityStartDate',
+      'activityEndDate',
+    )
+    pushRange(
+      activityEndDate.value.value ?? '',
+      moveOutStartDate.value.value ?? '',
+      moveOutEndDate.value.value ?? '',
+      'moveOutStartDate',
+      'moveOutEndDate',
+    )
+  }
+  if (field === 'activityStartDate') {
+    pullPrevEnd(
+      moveInEndDate.value.value ?? '',
+      activityStartDate.value.value ?? '',
+      'moveInEndDate',
+    )
+    pushRange(
+      activityEndDate.value.value ?? '',
+      moveOutStartDate.value.value ?? '',
+      moveOutEndDate.value.value ?? '',
+      'moveOutStartDate',
+      'moveOutEndDate',
+    )
+  }
+  if (field === 'activityEndDate') {
+    pushRange(
+      activityEndDate.value.value ?? '',
+      moveOutStartDate.value.value ?? '',
+      moveOutEndDate.value.value ?? '',
+      'moveOutStartDate',
+      'moveOutEndDate',
+    )
+  }
+  if (field === 'moveOutStartDate') {
+    pullPrevEnd(
+      activityEndDate.value.value ?? '',
+      moveOutStartDate.value.value ?? '',
+      'activityEndDate',
+    )
+  }
+}
+
 function setDateField(
   field: keyof Pick<BasicInfoForm, 'moveInStartDate' | 'moveInEndDate' | 'activityStartDate' | 'activityEndDate' | 'moveOutStartDate' | 'moveOutEndDate'>,
   value: string,
@@ -123,12 +248,24 @@ function validateDateField(
   if (!value) return true
 
   const rollbackValue = hasInitialDateData.value ? (dateFieldPrevious[field] ?? '') : ''
-
-  if (value < minSelectableDate.value) {
-    setDateField(field, rollbackValue)
-    notificationStore.add('warning', '日期不可用', '日期必須大於今日', 4000)
-    return false
+  const snapshot = {
+    moveInStartDate: moveInStartDate.value.value ?? '',
+    moveInEndDate: moveInEndDate.value.value ?? '',
+    activityStartDate: activityStartDate.value.value ?? '',
+    activityEndDate: activityEndDate.value.value ?? '',
+    moveOutStartDate: moveOutStartDate.value.value ?? '',
+    moveOutEndDate: moveOutEndDate.value.value ?? '',
   }
+  const restoreSnapshot = () => {
+    moveInStartDate.value.value = snapshot.moveInStartDate
+    moveInEndDate.value.value = snapshot.moveInEndDate
+    activityStartDate.value.value = snapshot.activityStartDate
+    activityEndDate.value.value = snapshot.activityEndDate
+    moveOutStartDate.value.value = snapshot.moveOutStartDate
+    moveOutEndDate.value.value = snapshot.moveOutEndDate
+  }
+
+  applyLinkedDateAdjustment(field)
 
   const ranges = [
     { start: moveInStartDate.value.value ?? '', end: moveInEndDate.value.value ?? '', label: '進場' },
@@ -136,9 +273,34 @@ function validateDateField(
     { start: moveOutStartDate.value.value ?? '', end: moveOutEndDate.value.value ?? '', label: '撤場' },
   ]
 
+  const startPoints = ranges.filter((range) => range.start)
+  for (let i = 0; i < startPoints.length; i++) {
+    for (let j = i + 1; j < startPoints.length; j++) {
+      if (startPoints[i].start === startPoints[j].start) {
+        restoreSnapshot()
+        setDateField(field, rollbackValue)
+        notificationStore.add('warning', '日期不可用', `${startPoints[i].label}與${startPoints[j].label}起日不可相同`, 5000)
+        return false
+      }
+    }
+  }
+
+  const endPoints = ranges.filter((range) => range.end)
+  for (let i = 0; i < endPoints.length; i++) {
+    for (let j = i + 1; j < endPoints.length; j++) {
+      if (endPoints[i].end === endPoints[j].end) {
+        restoreSnapshot()
+        setDateField(field, rollbackValue)
+        notificationStore.add('warning', '日期不可用', `${endPoints[i].label}與${endPoints[j].label}訖日不可相同`, 5000)
+        return false
+      }
+    }
+  }
+
   for (const range of ranges) {
     if ((range.start && !range.end) || (!range.start && range.end)) continue
     if (range.start && range.end && range.start > range.end) {
+      restoreSnapshot()
       setDateField(field, rollbackValue)
       notificationStore.add('warning', '日期不可用', `${range.label}起日不可晚於訖日`, 5000)
       return false
@@ -148,7 +310,14 @@ function validateDateField(
   const completedRanges = ranges.filter((r) => r.start && r.end)
   for (let i = 0; i < completedRanges.length; i++) {
     for (let j = i + 1; j < completedRanges.length; j++) {
+      if (completedRanges[i].start === completedRanges[j].start || completedRanges[i].end === completedRanges[j].end) {
+        restoreSnapshot()
+        setDateField(field, rollbackValue)
+        notificationStore.add('warning', '日期不可用', `${completedRanges[i].label}與${completedRanges[j].label}起日或訖日不可相同`, 5000)
+        return false
+      }
       if (hasOverlap(completedRanges[i].start, completedRanges[i].end, completedRanges[j].start, completedRanges[j].end)) {
+        restoreSnapshot()
         setDateField(field, rollbackValue)
         notificationStore.add('warning', '日期重疊', `${completedRanges[i].label}與${completedRanges[j].label}時間不可重疊`, 5000)
         return false
@@ -156,7 +325,12 @@ function validateDateField(
     }
   }
 
-  dateFieldPrevious[field] = value
+  dateFieldPrevious[field] = getDateField(field)
+  dateFieldPrevious.moveInEndDate = moveInEndDate.value.value ?? ''
+  dateFieldPrevious.activityStartDate = activityStartDate.value.value ?? ''
+  dateFieldPrevious.activityEndDate = activityEndDate.value.value ?? ''
+  dateFieldPrevious.moveOutStartDate = moveOutStartDate.value.value ?? ''
+  dateFieldPrevious.moveOutEndDate = moveOutEndDate.value.value ?? ''
   return true
 }
 
@@ -258,7 +432,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
       <FormSection title="活動日期">
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <FormField label="進場起日" name="moveInStartDate" required><input v-model="moveInStartDate.value.value" type="date" :min="minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('moveInStartDate')" /></FormField>
+          <FormField label="進場起日" name="moveInStartDate" required><input v-model="moveInStartDate.value.value" type="date" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('moveInStartDate')" /></FormField>
           <FormField label="進場訖日" name="moveInEndDate" required><input v-model="moveInEndDate.value.value" type="date" :min="moveInStartDate.value.value || minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('moveInEndDate')" /></FormField>
           <FormField label="活動起日" name="activityStartDate" required><input v-model="activityStartDate.value.value" type="date" :min="minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('activityStartDate')" /></FormField>
           <FormField label="活動訖日" name="activityEndDate" required><input v-model="activityEndDate.value.value" type="date" :min="activityStartDate.value.value || minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('activityEndDate')" /></FormField>

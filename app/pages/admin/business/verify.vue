@@ -109,12 +109,7 @@ const dateFieldPrevious = reactive<Record<string, string>>({
   applyDateMoveOutStart: '',
   applyDateMoveOutEnd: '',
 })
-const minSelectableDate = computed(() => {
-  const today = new Date()
-  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
-  return tomorrow.toISOString().slice(0, 10)
-})
-
+const minSelectableDate = computed(() => '1900-01-01')
 function getApprovedTime(item: ApprovedApplicationItem) {
   return item.businessVerifiedAt || item.updatedAt || ''
 }
@@ -176,28 +171,157 @@ function hasOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string) 
   return aStart <= bEnd && bStart <= aEnd
 }
 
+function shiftDate(value: string, days: number) {
+  const date = new Date(`${value}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return value
+  date.setDate(date.getDate() + days)
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function diffDays(from: string, to: string) {
+  const a = new Date(`${from}T00:00:00`)
+  const b = new Date(`${to}T00:00:00`)
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 0
+  return Math.round((b.getTime() - a.getTime()) / (1000 * 60 * 60 * 24))
+}
+
+function applyLinkedDateAdjustment(field: keyof Pick<VerifyForm,
+  'applyDateMoveInStart' | 'applyDateMoveInEnd' | 'applyDateActivityStart' | 'applyDateActivityEnd' | 'applyDateMoveOutStart' | 'applyDateMoveOutEnd'>) {
+  const pushRange = (
+    prevEnd: string,
+    nextStart: string,
+    nextEnd: string,
+    setStart: (v: string) => void,
+    setEnd: (v: string) => void,
+  ) => {
+    if (!prevEnd || !nextStart || !nextEnd) return
+    const shiftedStart = shiftDate(prevEnd, 1)
+    const delta = diffDays(nextStart, shiftedStart)
+    setStart(shiftedStart)
+    setEnd(shiftDate(nextEnd, delta))
+  }
+
+  const pullPrevEnd = (prevEnd: string, nextStart: string, setPrevEnd: (v: string) => void) => {
+    if (!prevEnd || !nextStart) return
+    setPrevEnd(shiftDate(nextStart, -1))
+  }
+
+  // Move-in pushes Activity, and cascades to Move-out if needed
+  if (field === 'applyDateMoveInStart' || field === 'applyDateMoveInEnd') {
+    pushRange(
+      form.applyDateMoveInEnd,
+      form.applyDateActivityStart,
+      form.applyDateActivityEnd,
+      (v) => { form.applyDateActivityStart = v },
+      (v) => { form.applyDateActivityEnd = v },
+    )
+    pushRange(
+      form.applyDateActivityEnd,
+      form.applyDateMoveOutStart,
+      form.applyDateMoveOutEnd,
+      (v) => { form.applyDateMoveOutStart = v },
+      (v) => { form.applyDateMoveOutEnd = v },
+    )
+  }
+
+  // Activity start pulls Move-in end backward if needed
+  if (field === 'applyDateActivityStart') {
+    pullPrevEnd(form.applyDateMoveInEnd, form.applyDateActivityStart, (v) => { form.applyDateMoveInEnd = v })
+    pushRange(
+      form.applyDateActivityEnd,
+      form.applyDateMoveOutStart,
+      form.applyDateMoveOutEnd,
+      (v) => { form.applyDateMoveOutStart = v },
+      (v) => { form.applyDateMoveOutEnd = v },
+    )
+  }
+
+  // Activity pushes Move-out
+  if (field === 'applyDateActivityEnd') {
+    pushRange(
+      form.applyDateActivityEnd,
+      form.applyDateMoveOutStart,
+      form.applyDateMoveOutEnd,
+      (v) => { form.applyDateMoveOutStart = v },
+      (v) => { form.applyDateMoveOutEnd = v },
+    )
+  }
+
+  // Move-out start pulls Activity end backward if needed
+  if (field === 'applyDateMoveOutStart') {
+    pullPrevEnd(form.applyDateActivityEnd, form.applyDateMoveOutStart, (v) => { form.applyDateActivityEnd = v })
+  }
+}
+
 function validateDateField(field: keyof Pick<VerifyForm,
   'applyDateMoveInStart' | 'applyDateMoveInEnd' | 'applyDateActivityStart' | 'applyDateActivityEnd' | 'applyDateMoveOutStart' | 'applyDateMoveOutEnd'>) {
   const value = form[field]
   if (!value) return true
 
   const rollbackValue = isEditMode.value ? dateFieldPrevious[field] : ''
-
-  if (value < minSelectableDate.value) {
-    form[field] = rollbackValue
-    notificationStore.add('warning', '日期不可用', '日期必須大於今日', 4000)
-    return false
+  const snapshot = {
+    applyDateMoveInStart: form.applyDateMoveInStart,
+    applyDateMoveInEnd: form.applyDateMoveInEnd,
+    applyDateActivityStart: form.applyDateActivityStart,
+    applyDateActivityEnd: form.applyDateActivityEnd,
+    applyDateMoveOutStart: form.applyDateMoveOutStart,
+    applyDateMoveOutEnd: form.applyDateMoveOutEnd,
   }
+  const restoreSnapshot = () => {
+    form.applyDateMoveInStart = snapshot.applyDateMoveInStart
+    form.applyDateMoveInEnd = snapshot.applyDateMoveInEnd
+    form.applyDateActivityStart = snapshot.applyDateActivityStart
+    form.applyDateActivityEnd = snapshot.applyDateActivityEnd
+    form.applyDateMoveOutStart = snapshot.applyDateMoveOutStart
+    form.applyDateMoveOutEnd = snapshot.applyDateMoveOutEnd
+  }
+
+  applyLinkedDateAdjustment(field)
 
   const ranges = [
     { start: form.applyDateMoveInStart, end: form.applyDateMoveInEnd, label: '進場' },
     { start: form.applyDateActivityStart, end: form.applyDateActivityEnd, label: '活動' },
     { start: form.applyDateMoveOutStart, end: form.applyDateMoveOutEnd, label: '撤場' },
-  ].filter((range) => range.start && range.end)
+  ]
 
-  for (let i = 0; i < ranges.length; i++) {
-    for (let j = i + 1; j < ranges.length; j++) {
+  const startPoints = ranges.filter((range) => range.start)
+  for (let i = 0; i < startPoints.length; i++) {
+    for (let j = i + 1; j < startPoints.length; j++) {
+      if (startPoints[i].start === startPoints[j].start) {
+        restoreSnapshot()
+        form[field] = rollbackValue
+        notificationStore.add('warning', '日期不可用', `${startPoints[i].label}與${startPoints[j].label}起日不可相同`, 5000)
+        return false
+      }
+    }
+  }
+
+  const endPoints = ranges.filter((range) => range.end)
+  for (let i = 0; i < endPoints.length; i++) {
+    for (let j = i + 1; j < endPoints.length; j++) {
+      if (endPoints[i].end === endPoints[j].end) {
+        restoreSnapshot()
+        form[field] = rollbackValue
+        notificationStore.add('warning', '日期不可用', `${endPoints[i].label}與${endPoints[j].label}訖日不可相同`, 5000)
+        return false
+      }
+    }
+  }
+
+  const completedRanges = ranges.filter((range) => range.start && range.end)
+  for (let i = 0; i < completedRanges.length; i++) {
+    for (let j = i + 1; j < completedRanges.length; j++) {
+      if (completedRanges[i].start === completedRanges[j].start || completedRanges[i].end === completedRanges[j].end) {
+        restoreSnapshot()
+        form[field] = rollbackValue
+        notificationStore.add('warning', '日期不可用', `${ranges[i].label}與${ranges[j].label}起日或訖日不可相同`, 5000)
+        return false
+      }
       if (hasOverlap(ranges[i].start, ranges[i].end, ranges[j].start, ranges[j].end)) {
+        restoreSnapshot()
         form[field] = rollbackValue
         notificationStore.add('warning', '日期重疊', `${ranges[i].label}與${ranges[j].label}時間不可重疊`, 5000)
         return false
@@ -205,7 +329,12 @@ function validateDateField(field: keyof Pick<VerifyForm,
     }
   }
 
-  dateFieldPrevious[field] = value
+  dateFieldPrevious[field] = form[field]
+  dateFieldPrevious.applyDateMoveInEnd = form.applyDateMoveInEnd
+  dateFieldPrevious.applyDateActivityStart = form.applyDateActivityStart
+  dateFieldPrevious.applyDateActivityEnd = form.applyDateActivityEnd
+  dateFieldPrevious.applyDateMoveOutStart = form.applyDateMoveOutStart
+  dateFieldPrevious.applyDateMoveOutEnd = form.applyDateMoveOutEnd
   return true
 }
 
