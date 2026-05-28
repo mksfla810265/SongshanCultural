@@ -26,7 +26,7 @@ export default defineEventHandler(async (event) => {
   if (!token) {
     throw createError({
       statusCode: 401,
-      statusMessage: '未登入或登入已過期',
+      message: '未登入或登入已過期',
     })
   }
 

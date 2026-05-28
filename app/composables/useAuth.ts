@@ -16,7 +16,7 @@ export function useAuth() {
     })
 
     if (!data?.user) {
-      throw createError({ statusCode: 401, statusMessage: '登入失敗' })
+      throw createError({ statusCode: 401, message: '登入失敗' })
     }
 
     authStore.setUser(data.user)

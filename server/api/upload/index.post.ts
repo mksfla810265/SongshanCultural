@@ -25,7 +25,7 @@ export default defineEventHandler(async (event) => {
   if (!formData || formData.length === 0) {
     throw createError({
       statusCode: 400,
-      statusMessage: '未提供檔案',
+      message: '未提供檔案',
     })
   }
 
@@ -40,7 +40,7 @@ export default defineEventHandler(async (event) => {
     if (!ALLOWED_MIME_TYPES.has(mimeType)) {
       throw createError({
         statusCode: 400,
-        statusMessage: `不支援的檔案類型: ${mimeType}`,
+        message: `不支援的檔案類型: ${mimeType}`,
       })
     }
 
@@ -48,7 +48,7 @@ export default defineEventHandler(async (event) => {
     if (part.data.length > MAX_FILE_SIZE) {
       throw createError({
         statusCode: 400,
-        statusMessage: `檔案大小超過限制 (最大 20MB): ${part.filename}`,
+        message: `檔案大小超過限制 (最大 20MB): ${part.filename}`,
       })
     }
   }

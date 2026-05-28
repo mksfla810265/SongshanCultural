@@ -1,52 +1,78 @@
 <script setup lang="ts">
-import { useForm, useField } from 'vee-validate'
-import { toTypedSchema } from '@vee-validate/zod'
 import { z } from 'zod'
 
 definePageMeta({ layout: 'applicant' })
 
 const route = useRoute()
 const applicationId = route.params.id as string
+const notificationStore = useNotificationStore()
+const {
+  ruleAcknowledgementTitle,
+  ruleAcknowledgementMessage,
+  setRulesAcknowledgementComplete,
+  setRulesAcknowledgementData,
+} = useRulesNavigationGuard(applicationId)
 
 const rulesSchema = z.object({
-  electricityAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
-  vehicleAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
-  wasteAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
-  networkAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
-  fireIsolationAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
-  equipmentAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
-  advertisingAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
-  otherRemindersAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
+  electricityAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  vehicleAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  wasteAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  networkAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  fireIsolationAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  equipmentAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  advertisingAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  otherRemindersAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
 })
 
 type RulesForm = z.infer<typeof rulesSchema>
+type RuleField = keyof RulesForm
+interface RuleSection {
+  key: string
+  title: string
+  field: RuleField
+  items: string[]
+}
+
+const defaultRulesValues: RulesForm = {
+  electricityAcknowledged: false,
+  vehicleAcknowledged: false,
+  wasteAcknowledged: false,
+  networkAcknowledged: false,
+  fireIsolationAcknowledged: false,
+  equipmentAcknowledged: false,
+  advertisingAcknowledged: false,
+  otherRemindersAcknowledged: false,
+}
+
+function getRulesPayload(input: unknown): Partial<RulesForm> {
+  const source = (input as any)?.data ?? (input as any)?.rules ?? input
+
+  if (typeof source === 'string') {
+    try {
+      return JSON.parse(source)
+    } catch {
+      return {}
+    }
+  }
+
+  return source && typeof source === 'object' ? source as Partial<RulesForm> : {}
+}
+
+function normalizeRules(input: unknown): RulesForm {
+  const source = getRulesPayload(input)
+  const values = { ...defaultRulesValues }
+
+  for (const key of Object.keys(values) as RuleField[]) {
+    values[key] = source[key] === true
+  }
+
+  return values
+}
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/rules`)
 
-const validationSchema = toTypedSchema(rulesSchema)
-
-const { handleSubmit, values } = useForm<RulesForm>({
-  validationSchema,
-  initialValues: (existing.value as RulesForm) ?? {
-    electricityAcknowledged: false,
-    vehicleAcknowledged: false,
-    wasteAcknowledged: false,
-    networkAcknowledged: false,
-    fireIsolationAcknowledged: false,
-    equipmentAcknowledged: false,
-    advertisingAcknowledged: false,
-    otherRemindersAcknowledged: false,
-  },
-})
-
-const electricityAcknowledged = useField<boolean>('electricityAcknowledged')
-const vehicleAcknowledged = useField<boolean>('vehicleAcknowledged')
-const wasteAcknowledged = useField<boolean>('wasteAcknowledged')
-const networkAcknowledged = useField<boolean>('networkAcknowledged')
-const fireIsolationAcknowledged = useField<boolean>('fireIsolationAcknowledged')
-const equipmentAcknowledged = useField<boolean>('equipmentAcknowledged')
-const advertisingAcknowledged = useField<boolean>('advertisingAcknowledged')
-const otherRemindersAcknowledged = useField<boolean>('otherRemindersAcknowledged')
+const rulesForm = reactive<RulesForm>(normalizeRules(existing.value))
+const rulesData = computed<RulesForm>(() => ({ ...rulesForm }))
 
 // Expandable sections
 const expandedSections = ref<Record<string, boolean>>({})
@@ -57,28 +83,31 @@ function toggleSection(key: string) {
 
 // Auto-save
 async function saveFn(data: RulesForm) {
-  await $fetch(`/api/applications/${applicationId}/rules`, {
-    method: 'PUT',
-    body: data,
+  await $fetch(`/api/applications/${applicationId}/auto-save`, {
+    method: 'POST',
+    body: {
+      section: 'rules',
+      data,
+    },
   })
 }
 
 const { isDirty, isSaving, lastSavedAt, saveNow } = useAutoSave({
-  data: computed(() => values as RulesForm),
+  data: rulesData,
   saveFn,
 })
 
 const { completionPercent } = useFormProgress(
   rulesSchema,
-  computed(() => values as Record<string, unknown>),
+  computed(() => rulesForm as Record<string, unknown>),
 )
 
 // Rules content
-const ruleSections = [
+const ruleSections: RuleSection[] = [
   {
     key: 'electricity',
     title: '用電',
-    field: electricityAcknowledged,
+    field: 'electricityAcknowledged',
     items: [
       '用電量需於協調會前提供，園區依實際用量收費',
       '不得私接電源，違者園區有權立即斷電',
@@ -90,7 +119,7 @@ const ruleSections = [
   {
     key: 'vehicle',
     title: '車輛',
-    field: vehicleAcknowledged,
+    field: 'vehicleAcknowledged',
     items: [
       '車輛進出園區需事先申請通行證',
       '園區內限速 10 公里，禁止鳴喇叭',
@@ -102,7 +131,7 @@ const ruleSections = [
   {
     key: 'waste',
     title: '垃圾',
-    field: wasteAcknowledged,
+    field: 'wasteAcknowledged',
     items: [
       '活動產生之垃圾由申請單位自行清運',
       '禁止將垃圾棄置於園區公共區域',
@@ -114,7 +143,7 @@ const ruleSections = [
   {
     key: 'network',
     title: '網路',
-    field: networkAcknowledged,
+    field: 'networkAcknowledged',
     items: [
       '園區提供有線網路接點，需自備網路設備',
       '無線網路僅供基本使用，不保證頻寬',
@@ -125,7 +154,7 @@ const ruleSections = [
   {
     key: 'fireIsolation',
     title: '消防隔離',
-    field: fireIsolationAcknowledged,
+    field: 'fireIsolationAcknowledged',
     items: [
       '消防隔離時段為 07:00-22:00',
       '需提前 3 個工作天申請消防隔離',
@@ -137,7 +166,7 @@ const ruleSections = [
   {
     key: 'equipment',
     title: '園區設備借用',
-    field: equipmentAcknowledged,
+    field: 'equipmentAcknowledged',
     items: [
       '設備借用需於進場時登記領取',
       '設備如有損壞需照價賠償',
@@ -148,7 +177,7 @@ const ruleSections = [
   {
     key: 'advertising',
     title: '廣告',
-    field: advertisingAcknowledged,
+    field: 'advertisingAcknowledged',
     items: [
       '園區內張貼廣告需經園區核准',
       '不得於建築物外牆、地面噴漆或張貼',
@@ -159,7 +188,7 @@ const ruleSections = [
   {
     key: 'otherReminders',
     title: '其他提醒事項',
-    field: otherRemindersAcknowledged,
+    field: 'otherRemindersAcknowledged',
     items: [
       '園區開放時間為每日 08:00-22:00',
       '活動音量不得超過環保局規定標準',
@@ -171,11 +200,41 @@ const ruleSections = [
   },
 ]
 
+const allRulesChecked = computed(() =>
+  ruleSections.every(section => rulesForm[section.field]),
+)
+
+watch(
+  allRulesChecked,
+  isComplete => setRulesAcknowledgementComplete(isComplete),
+  { immediate: true },
+)
+
+watch(
+  rulesData,
+  value => setRulesAcknowledgementData(value),
+  { immediate: true, deep: true },
+)
+
 // Navigation
-const onSubmit = handleSubmit(async (formValues) => {
+async function onSubmit() {
+  const formValues = { ...rulesForm }
+
+  if (!allRulesChecked.value) {
+    for (const section of ruleSections) {
+      if (!rulesForm[section.field]) {
+        expandedSections.value[section.key] = true
+      }
+    }
+
+    await saveFn(formValues)
+    notificationStore.add('warning', ruleAcknowledgementTitle, ruleAcknowledgementMessage, 7000)
+    return
+  }
+
   await saveFn(formValues)
-  navigateTo(`/apply/${applicationId}/basic-info`)
-})
+  await navigateTo(`/apply/${applicationId}/basic-info`)
+}
 </script>
 
 <template>
@@ -214,7 +273,7 @@ const onSubmit = handleSubmit(async (formValues) => {
           <div class="flex items-center gap-3">
             <h3 class="text-base font-semibold text-neutral-800">{{ section.title }}</h3>
             <LucideCheck
-              v-if="section.field.value.value"
+              v-if="rulesForm[section.field]"
               class="h-4 w-4 text-green-600"
             />
           </div>
@@ -244,7 +303,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
               <label class="flex items-center gap-3 cursor-pointer rounded-lg border border-gray-200 bg-gray-50 px-4 py-3">
                 <input
-                  v-model="section.field.value.value"
+                  v-model="rulesForm[section.field]"
                   type="checkbox"
                   class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
                 />

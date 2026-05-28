@@ -24,7 +24,7 @@ export default defineNuxtRouteMiddleware((to) => {
   if (!userRole || !allowedRoles.includes(userRole)) {
     throw createError({
       statusCode: 403,
-      statusMessage: '您沒有權限存取此頁面',
+      message: '您沒有權限存取此頁面',
     })
   }
 })

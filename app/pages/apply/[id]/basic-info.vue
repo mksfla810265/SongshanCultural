@@ -70,6 +70,11 @@ const admissionType = useField<string>('admissionType')
 const activityDescription = useField<string>('activityDescription')
 const unifiedBusinessNumber = useField<string>('unifiedBusinessNumber')
 
+function onUnifiedBusinessNumberInput() {
+  const currentValue = unifiedBusinessNumber.value.value ?? ''
+  unifiedBusinessNumber.value.value = currentValue.replace(/\D/g, '').slice(0, 8)
+}
+
 // Auto-save
 async function saveFn(data: BasicInfoForm) {
   await $fetch(`/api/applications/${applicationId}/basic-info`, {
@@ -152,9 +157,12 @@ const onSubmit = handleSubmit(async (formValues) => {
               id="unifiedBusinessNumber"
               v-model="unifiedBusinessNumber.value.value"
               type="text"
+              inputmode="numeric"
               maxlength="8"
+              pattern="\d{8}"
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
               placeholder="請輸入統一編號"
+              @input="onUnifiedBusinessNumberInput"
             />
           </FormField>
         </div>

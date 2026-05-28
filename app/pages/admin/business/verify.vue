@@ -82,6 +82,9 @@ const { data: approvedRaw, status: approvedStatus, refresh: refreshApprovedList 
 const selectedVenues = computed(() => VENUES.filter((venue) => form.venueIds.includes(venue.id)))
 const canAddPhone = computed(() => form.contactPhones.every((phone) => phone.trim().length > 0))
 const hasContactPhone = computed(() => form.contactPhones.some((phone) => phone.trim().length > 0))
+const businessNumberPattern = /^\d{8}$/
+const hasBusinessNumber = computed(() => form.businessNumber.trim().length > 0)
+const businessNumberValid = computed(() => !hasBusinessNumber.value || businessNumberPattern.test(form.businessNumber.trim()))
 
 function getApprovedTime(item: ApprovedApplicationItem) {
   return item.businessVerifiedAt || item.updatedAt || ''
@@ -151,6 +154,7 @@ const canApprove = computed(() => {
     form.activityName.trim()
       && dateRangesValid.value
       && form.organizationName.trim()
+      && businessNumberValid.value
       && form.contactName.trim()
       && hasContactPhone.value
       && canAddPhone.value
@@ -184,6 +188,10 @@ function getValidationMessages() {
     }
   }
 
+  if (hasBusinessNumber.value && !businessNumberValid.value) {
+    messages.push('統一編號需為 8 位數字')
+  }
+
   if (!hasContactPhone.value) {
     messages.push('連絡電話至少一個')
   } else if (!canAddPhone.value) {
@@ -212,6 +220,11 @@ function removePhone(index: number) {
     return
   }
   form.contactPhones.splice(index, 1)
+}
+
+function onBusinessNumberInput() {
+  // Keep text format to preserve leading zeros.
+  form.businessNumber = form.businessNumber.replace(/\D/g, '').slice(0, 8)
 }
 
 function resetFilters() {
@@ -505,8 +518,11 @@ async function approveApplication() {
                 v-model="form.businessNumber"
                 type="text"
                 inputmode="numeric"
+                maxlength="8"
+                pattern="\d{8}"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                 placeholder="請輸入統一編號"
+                @input="onBusinessNumberInput"
               />
             </label>
 

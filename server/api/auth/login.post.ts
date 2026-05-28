@@ -8,7 +8,7 @@ export default defineEventHandler(async (event) => {
   if (!body?.email || !body?.password) {
     throw createError({
       statusCode: 400,
-      statusMessage: '請輸入電子郵件和密碼',
+      message: '請輸入電子郵件和密碼',
     })
   }
 
@@ -26,7 +26,7 @@ export default defineEventHandler(async (event) => {
   if (!token) {
     throw createError({
       statusCode: 502,
-      statusMessage: '後端回應缺少認證 Token',
+      message: '後端回應缺少認證 Token',
     })
   }
 

@@ -7,7 +7,7 @@ export default defineEventHandler(async (event) => {
   if (!token) {
     throw createError({
       statusCode: 401,
-      statusMessage: '未登入',
+      message: '未登入',
     })
   }
 

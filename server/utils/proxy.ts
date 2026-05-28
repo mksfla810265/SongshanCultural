@@ -128,7 +128,7 @@ export async function proxyToBackend(
       const data = response._data
       throw createError({
         statusCode: status,
-        statusMessage: (data as any)?.message || `Backend responded with ${status}`,
+        message: (data as any)?.message || `Backend responded with ${status}`,
         data,
       })
     }
@@ -144,7 +144,7 @@ export async function proxyToBackend(
     console.error('[proxy] Backend request failed:', err.message)
     throw createError({
       statusCode: 502,
-      statusMessage: 'Backend service unavailable',
+      message: 'Backend service unavailable',
     })
   }
 }

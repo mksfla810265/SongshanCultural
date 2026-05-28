@@ -19,7 +19,11 @@ export const basicInfoSchema = z.object({
   activityType: z.string().min(1, '請選擇活動類型'),
   admissionType: z.string().min(1, '請選擇入場方式'),
   activityDescription: z.string().min(1, '請輸入活動說明簡報'),
-  unifiedBusinessNumber: z.string().length(8, '統一編號須為8碼').optional(),
+  unifiedBusinessNumber: z
+    .string()
+    .regex(/^\d{8}$/, '統一編號需為8位數字')
+    .or(z.literal(''))
+    .optional(),
 })
 
 export type BasicInfoForm = z.infer<typeof basicInfoSchema>

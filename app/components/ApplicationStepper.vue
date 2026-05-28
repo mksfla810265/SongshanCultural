@@ -6,6 +6,14 @@ const props = defineProps<{
 }>()
 
 const route = useRoute()
+const notificationStore = useNotificationStore()
+const {
+  isRulesAcknowledgementComplete,
+  rulesAcknowledgementData,
+  hasIncompleteRules,
+  ruleAcknowledgementTitle,
+  ruleAcknowledgementMessage,
+} = useRulesNavigationGuard(props.applicationId)
 
 // TODO: fetch application data to evaluate conditional steps
 const applicationData = ref<any>({})
@@ -28,8 +36,47 @@ const completionStatus = ref<Record<string, boolean>>({})
 
 function getStepStatus(key: string): 'current' | 'complete' | 'incomplete' {
   if (key === currentStepKey.value) return 'current'
+  if (key === 'rules' && isRulesAcknowledgementComplete.value) return 'complete'
   if (completionStatus.value[key]) return 'complete'
   return 'incomplete'
+}
+
+function shouldBlockRulesNavigation(index: number) {
+  return currentStepKey.value === 'rules'
+    && index >= 1
+    && index <= 11
+    && hasIncompleteRules.value
+}
+
+async function saveRulesBeforeLeaving() {
+  await $fetch(`/api/applications/${props.applicationId}/auto-save`, {
+    method: 'POST',
+    body: {
+      section: 'rules',
+      data: rulesAcknowledgementData.value,
+    },
+  })
+}
+
+async function handleStepClick(event: MouseEvent, index: number, navigate: (event?: MouseEvent) => void) {
+  if (shouldBlockRulesNavigation(index)) {
+    event.preventDefault()
+    notificationStore.add('warning', ruleAcknowledgementTitle, ruleAcknowledgementMessage, 7000)
+    return
+  }
+
+  if (currentStepKey.value === 'rules' && index >= 1 && index <= 11 && isRulesAcknowledgementComplete.value) {
+    event.preventDefault()
+
+    try {
+      await saveRulesBeforeLeaving()
+    } catch {
+      notificationStore.add('error', '儲存失敗', '場地使用規範暫存失敗，請稍後再試', 7000)
+      return
+    }
+  }
+
+  navigate()
 }
 </script>
 
@@ -51,12 +98,18 @@ function getStepStatus(key: string): 'current' | 'complete' | 'incomplete' {
 
       <NuxtLink
         :to="`/apply/${applicationId}/${step.key}`"
-        class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors"
-        :class="{
-          'bg-teal-50 font-medium text-teal-700': getStepStatus(step.key) === 'current',
-          'text-gray-700 hover:bg-gray-50': getStepStatus(step.key) !== 'current',
-        }"
+        custom
+        v-slot="{ href, navigate }"
       >
+        <a
+          :href="href"
+          class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors"
+          :class="{
+            'bg-teal-50 font-medium text-teal-700': getStepStatus(step.key) === 'current',
+            'text-gray-700 hover:bg-gray-50': getStepStatus(step.key) !== 'current',
+          }"
+          @click="handleStepClick($event, index, navigate)"
+        >
         <!-- Step indicator -->
         <span
           class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-medium"
@@ -80,6 +133,7 @@ function getStepStatus(key: string): 'current' | 'complete' | 'incomplete' {
         >
           必填
         </span>
+        </a>
       </NuxtLink>
     </template>
 
