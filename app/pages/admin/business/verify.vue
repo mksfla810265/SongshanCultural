@@ -98,6 +98,7 @@ const { data: approvedRaw, status: approvedStatus, refresh: refreshApprovedList 
 const selectedVenues = computed(() => VENUES.filter((venue) => form.venueIds.includes(venue.id)))
 const canAddPhone = computed(() => form.contactPhones.every((phone) => phone.trim().length > 0))
 const hasContactPhone = computed(() => form.contactPhones.some((phone) => phone.trim().length > 0))
+const isEditMode = computed(() => form.applicationId.trim().length > 0)
 
 function getApprovedTime(item: ApprovedApplicationItem) {
   return item.businessVerifiedAt || item.updatedAt || ''
@@ -747,6 +748,7 @@ async function approveApplication() {
 
         <div class="flex flex-col-reverse gap-3 border-t border-gray-200 pt-6 sm:flex-row sm:justify-end">
           <button
+            v-if="!isEditMode"
             type="button"
             class="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
             @click="resetForm"
@@ -761,7 +763,7 @@ async function approveApplication() {
           >
             <LucideLoader2 v-if="submitting" class="h-4 w-4 animate-spin" />
             <LucideBadgeCheck v-else class="h-4 w-4" />
-            核准申請
+            {{ isEditMode ? '修改資料' : '核准申請' }}
           </button>
         </div>
       </form>
