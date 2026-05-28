@@ -8,6 +8,7 @@ definePageMeta({ layout: 'applicant' })
 
 const route = useRoute()
 const applicationId = route.params.id as string
+const notificationStore = useNotificationStore()
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/basic-info`)
 
@@ -34,6 +35,12 @@ const { handleSubmit, values } = useForm<BasicInfoForm>({
   },
 })
 
+const minSelectableDate = computed(() => {
+  const today = new Date()
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+  return tomorrow.toISOString().slice(0, 10)
+})
+
 const organizationName = useField<string>('organizationName')
 const activityName = useField<string>('activityName')
 const venueIds = useField<string[]>('venueIds')
@@ -53,9 +60,104 @@ const admissionType = useField<string>('admissionType')
 const activityDescription = useField<string>('activityDescription')
 const unifiedBusinessNumber = useField<string>('unifiedBusinessNumber')
 
+const dateFieldPrevious = reactive<Record<string, string>>({
+  moveInStartDate: values.moveInStartDate ?? '',
+  moveInEndDate: values.moveInEndDate ?? '',
+  activityStartDate: values.activityStartDate ?? '',
+  activityEndDate: values.activityEndDate ?? '',
+  moveOutStartDate: values.moveOutStartDate ?? '',
+  moveOutEndDate: values.moveOutEndDate ?? '',
+})
+
+const hasInitialDateData = computed(() =>
+  [
+    values.moveInStartDate,
+    values.moveInEndDate,
+    values.activityStartDate,
+    values.activityEndDate,
+    values.moveOutStartDate,
+    values.moveOutEndDate,
+  ].some((v) => Boolean(v)),
+)
+
 function onUnifiedBusinessNumberInput() {
   const currentValue = unifiedBusinessNumber.value.value ?? ''
   unifiedBusinessNumber.value.value = currentValue.replace(/\D/g, '').slice(0, 8)
+}
+
+function hasOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string) {
+  return aStart <= bEnd && bStart <= aEnd
+}
+
+function setDateField(
+  field: keyof Pick<BasicInfoForm, 'moveInStartDate' | 'moveInEndDate' | 'activityStartDate' | 'activityEndDate' | 'moveOutStartDate' | 'moveOutEndDate'>,
+  value: string,
+) {
+  switch (field) {
+    case 'moveInStartDate': moveInStartDate.value.value = value; break
+    case 'moveInEndDate': moveInEndDate.value.value = value; break
+    case 'activityStartDate': activityStartDate.value.value = value; break
+    case 'activityEndDate': activityEndDate.value.value = value; break
+    case 'moveOutStartDate': moveOutStartDate.value.value = value; break
+    case 'moveOutEndDate': moveOutEndDate.value.value = value; break
+  }
+}
+
+function getDateField(
+  field: keyof Pick<BasicInfoForm, 'moveInStartDate' | 'moveInEndDate' | 'activityStartDate' | 'activityEndDate' | 'moveOutStartDate' | 'moveOutEndDate'>,
+) {
+  switch (field) {
+    case 'moveInStartDate': return moveInStartDate.value.value ?? ''
+    case 'moveInEndDate': return moveInEndDate.value.value ?? ''
+    case 'activityStartDate': return activityStartDate.value.value ?? ''
+    case 'activityEndDate': return activityEndDate.value.value ?? ''
+    case 'moveOutStartDate': return moveOutStartDate.value.value ?? ''
+    case 'moveOutEndDate': return moveOutEndDate.value.value ?? ''
+  }
+}
+
+function validateDateField(
+  field: keyof Pick<BasicInfoForm, 'moveInStartDate' | 'moveInEndDate' | 'activityStartDate' | 'activityEndDate' | 'moveOutStartDate' | 'moveOutEndDate'>,
+) {
+  const value = getDateField(field)
+  if (!value) return true
+
+  const rollbackValue = hasInitialDateData.value ? (dateFieldPrevious[field] ?? '') : ''
+
+  if (value < minSelectableDate.value) {
+    setDateField(field, rollbackValue)
+    notificationStore.add('warning', '日期不可用', '日期必須大於今日', 4000)
+    return false
+  }
+
+  const ranges = [
+    { start: moveInStartDate.value.value ?? '', end: moveInEndDate.value.value ?? '', label: '進場' },
+    { start: activityStartDate.value.value ?? '', end: activityEndDate.value.value ?? '', label: '活動' },
+    { start: moveOutStartDate.value.value ?? '', end: moveOutEndDate.value.value ?? '', label: '撤場' },
+  ]
+
+  for (const range of ranges) {
+    if ((range.start && !range.end) || (!range.start && range.end)) continue
+    if (range.start && range.end && range.start > range.end) {
+      setDateField(field, rollbackValue)
+      notificationStore.add('warning', '日期不可用', `${range.label}起日不可晚於訖日`, 5000)
+      return false
+    }
+  }
+
+  const completedRanges = ranges.filter((r) => r.start && r.end)
+  for (let i = 0; i < completedRanges.length; i++) {
+    for (let j = i + 1; j < completedRanges.length; j++) {
+      if (hasOverlap(completedRanges[i].start, completedRanges[i].end, completedRanges[j].start, completedRanges[j].end)) {
+        setDateField(field, rollbackValue)
+        notificationStore.add('warning', '日期重疊', `${completedRanges[i].label}與${completedRanges[j].label}時間不可重疊`, 5000)
+        return false
+      }
+    }
+  }
+
+  dateFieldPrevious[field] = value
+  return true
 }
 
 async function saveFn(data: BasicInfoForm) {
@@ -156,12 +258,12 @@ const onSubmit = handleSubmit(async (formValues) => {
 
       <FormSection title="活動日期">
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <FormField label="進場起日" name="moveInStartDate" required><input v-model="moveInStartDate.value.value" type="date" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
-          <FormField label="進場訖日" name="moveInEndDate" required><input v-model="moveInEndDate.value.value" type="date" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
-          <FormField label="活動起日" name="activityStartDate" required><input v-model="activityStartDate.value.value" type="date" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
-          <FormField label="活動訖日" name="activityEndDate" required><input v-model="activityEndDate.value.value" type="date" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
-          <FormField label="撤場起日" name="moveOutStartDate" required><input v-model="moveOutStartDate.value.value" type="date" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
-          <FormField label="撤場訖日" name="moveOutEndDate" required><input v-model="moveOutEndDate.value.value" type="date" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
+          <FormField label="進場起日" name="moveInStartDate" required><input v-model="moveInStartDate.value.value" type="date" :min="minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('moveInStartDate')" /></FormField>
+          <FormField label="進場訖日" name="moveInEndDate" required><input v-model="moveInEndDate.value.value" type="date" :min="moveInStartDate.value.value || minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('moveInEndDate')" /></FormField>
+          <FormField label="活動起日" name="activityStartDate" required><input v-model="activityStartDate.value.value" type="date" :min="minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('activityStartDate')" /></FormField>
+          <FormField label="活動訖日" name="activityEndDate" required><input v-model="activityEndDate.value.value" type="date" :min="activityStartDate.value.value || minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('activityEndDate')" /></FormField>
+          <FormField label="撤場起日" name="moveOutStartDate" required><input v-model="moveOutStartDate.value.value" type="date" :min="minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('moveOutStartDate')" /></FormField>
+          <FormField label="撤場訖日" name="moveOutEndDate" required><input v-model="moveOutEndDate.value.value" type="date" :min="moveOutStartDate.value.value || minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('moveOutEndDate')" /></FormField>
         </div>
       </FormSection>
 
@@ -210,4 +312,3 @@ const onSubmit = handleSubmit(async (formValues) => {
     </form>
   </div>
 </template>
-
