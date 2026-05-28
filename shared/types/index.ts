@@ -62,10 +62,12 @@ export interface BasicInfo {
   organizationName: string
   activityName: string
   venueIds: string[]
-  moveInDate: string
-  moveOutDate: string
+  moveInStartDate: string
+  moveInEndDate: string
   activityStartDate: string
   activityEndDate: string
+  moveOutStartDate: string
+  moveOutEndDate: string
   primaryContact: Contact
   secondaryContact: Contact
   activityType: ActivityType

@@ -23,11 +23,11 @@ export function useConditionalFields(applicationData: Ref<ConditionalFieldsInput
 
   /** Calculate rental duration in days */
   const rentalDays = computed(() => {
-    const { moveInDate, moveOutDate } = applicationData.value.basicInfo
-    if (!moveInDate || !moveOutDate) return 0
+    const { moveInStartDate, moveOutEndDate } = applicationData.value.basicInfo
+    if (!moveInStartDate || !moveOutEndDate) return 0
 
-    const start = new Date(moveInDate)
-    const end = new Date(moveOutDate)
+    const start = new Date(moveInStartDate)
+    const end = new Date(moveOutEndDate)
     const diffMs = end.getTime() - start.getTime()
     return Math.ceil(diffMs / (1000 * 60 * 60 * 24))
   })
