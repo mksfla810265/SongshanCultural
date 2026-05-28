@@ -143,16 +143,33 @@ function isDateRangeValid(start: string, end: string) {
   return Boolean(start && end && start <= end)
 }
 
+function hasDateRangeOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string) {
+  return aStart <= bEnd && bStart <= aEnd
+}
+
 const dateRangesValid = computed(() => {
   return isDateRangeValid(form.applyDateMoveInStart, form.applyDateMoveInEnd)
     && isDateRangeValid(form.applyDateActivityStart, form.applyDateActivityEnd)
     && isDateRangeValid(form.applyDateMoveOutStart, form.applyDateMoveOutEnd)
 })
 
+const dateRangesNonOverlapping = computed(() => {
+  const moveInValid = isDateRangeValid(form.applyDateMoveInStart, form.applyDateMoveInEnd)
+  const activityValid = isDateRangeValid(form.applyDateActivityStart, form.applyDateActivityEnd)
+  const moveOutValid = isDateRangeValid(form.applyDateMoveOutStart, form.applyDateMoveOutEnd)
+
+  if (!moveInValid || !activityValid || !moveOutValid) return true
+
+  return !hasDateRangeOverlap(form.applyDateMoveInStart, form.applyDateMoveInEnd, form.applyDateActivityStart, form.applyDateActivityEnd)
+    && !hasDateRangeOverlap(form.applyDateMoveInStart, form.applyDateMoveInEnd, form.applyDateMoveOutStart, form.applyDateMoveOutEnd)
+    && !hasDateRangeOverlap(form.applyDateActivityStart, form.applyDateActivityEnd, form.applyDateMoveOutStart, form.applyDateMoveOutEnd)
+})
+
 const canApprove = computed(() => {
   return Boolean(
     form.activityName.trim()
       && dateRangesValid.value
+      && dateRangesNonOverlapping.value
       && form.organizationName.trim()
       && businessNumberValid.value
       && form.contactName.trim()
@@ -186,6 +203,10 @@ function getValidationMessages() {
     } else if (range.start > range.end) {
       messages.push(`${range.label}不可訖日早於起日`)
     }
+  }
+
+  if (!dateRangesNonOverlapping.value) {
+    messages.push('進場、活動、撤場時間不可重疊')
   }
 
   if (hasBusinessNumber.value && !businessNumberValid.value) {
@@ -347,7 +368,7 @@ async function approveApplication() {
             v-model="filters.keyword"
             type="text"
             class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-            placeholder="申請案 ID / 申請單位 / 活動名稱"
+            placeholder="申請單位 / 活動名稱"
           />
         </label>
 
@@ -423,7 +444,6 @@ async function approveApplication() {
           <thead class="bg-gray-50">
             <tr>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">核准時間</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">申請案 ID</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">申請單位</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動名稱</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動期間</th>
@@ -434,9 +454,6 @@ async function approveApplication() {
             <tr v-for="application in approvedApplications" :key="application.id" class="hover:bg-gray-50">
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
                 {{ formatDateTime(getApprovedTime(application)) }}
-              </td>
-              <td class="whitespace-nowrap px-4 py-3 text-sm font-medium text-gray-900">
-                {{ application.id }}
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
                 {{ application.basicInfo?.organizationName || '-' }}
@@ -482,16 +499,6 @@ async function approveApplication() {
           </div>
 
           <div class="grid gap-5 sm:grid-cols-2">
-            <label class="block">
-              <span class="mb-1 block text-sm font-medium text-gray-700">申請案 ID</span>
-              <input
-                v-model="form.applicationId"
-                type="text"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                placeholder="選填，若同活動多筆建議填寫"
-              />
-            </label>
-
             <label class="block sm:col-span-2">
               <span class="mb-1 block text-sm font-medium text-gray-700">活動名稱 <span class="text-red-500">*</span></span>
               <input
