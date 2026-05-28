@@ -34,11 +34,27 @@ interface ApprovedApplicationItem {
   status: string
   updatedAt?: string | null
   businessVerifiedAt?: string | null
+  applicant?: {
+    id?: string | null
+    name?: string | null
+  } | null
   basicInfo?: {
     organizationName?: string | null
+    unifiedBusinessNumber?: string | null
     activityName?: string | null
+    activityDescription?: string | null
+    venueIds?: string[] | null
+    moveInStartDate?: string | null
+    moveInEndDate?: string | null
     activityStartDate?: string | null
     activityEndDate?: string | null
+    moveOutStartDate?: string | null
+    moveOutEndDate?: string | null
+    primaryContact?: {
+      name?: string | null
+      phone?: string | null
+    } | null
+    phoneList?: string[] | null
   } | null
 }
 
@@ -82,9 +98,6 @@ const { data: approvedRaw, status: approvedStatus, refresh: refreshApprovedList 
 const selectedVenues = computed(() => VENUES.filter((venue) => form.venueIds.includes(venue.id)))
 const canAddPhone = computed(() => form.contactPhones.every((phone) => phone.trim().length > 0))
 const hasContactPhone = computed(() => form.contactPhones.some((phone) => phone.trim().length > 0))
-const businessNumberPattern = /^\d{8}$/
-const hasBusinessNumber = computed(() => form.businessNumber.trim().length > 0)
-const businessNumberValid = computed(() => !hasBusinessNumber.value || businessNumberPattern.test(form.businessNumber.trim()))
 
 function getApprovedTime(item: ApprovedApplicationItem) {
   return item.businessVerifiedAt || item.updatedAt || ''
@@ -143,35 +156,17 @@ function isDateRangeValid(start: string, end: string) {
   return Boolean(start && end && start <= end)
 }
 
-function hasDateRangeOverlap(aStart: string, aEnd: string, bStart: string, bEnd: string) {
-  return aStart <= bEnd && bStart <= aEnd
-}
-
 const dateRangesValid = computed(() => {
   return isDateRangeValid(form.applyDateMoveInStart, form.applyDateMoveInEnd)
     && isDateRangeValid(form.applyDateActivityStart, form.applyDateActivityEnd)
     && isDateRangeValid(form.applyDateMoveOutStart, form.applyDateMoveOutEnd)
 })
 
-const dateRangesNonOverlapping = computed(() => {
-  const moveInValid = isDateRangeValid(form.applyDateMoveInStart, form.applyDateMoveInEnd)
-  const activityValid = isDateRangeValid(form.applyDateActivityStart, form.applyDateActivityEnd)
-  const moveOutValid = isDateRangeValid(form.applyDateMoveOutStart, form.applyDateMoveOutEnd)
-
-  if (!moveInValid || !activityValid || !moveOutValid) return true
-
-  return !hasDateRangeOverlap(form.applyDateMoveInStart, form.applyDateMoveInEnd, form.applyDateActivityStart, form.applyDateActivityEnd)
-    && !hasDateRangeOverlap(form.applyDateMoveInStart, form.applyDateMoveInEnd, form.applyDateMoveOutStart, form.applyDateMoveOutEnd)
-    && !hasDateRangeOverlap(form.applyDateActivityStart, form.applyDateActivityEnd, form.applyDateMoveOutStart, form.applyDateMoveOutEnd)
-})
-
 const canApprove = computed(() => {
   return Boolean(
     form.activityName.trim()
       && dateRangesValid.value
-      && dateRangesNonOverlapping.value
       && form.organizationName.trim()
-      && businessNumberValid.value
       && form.contactName.trim()
       && hasContactPhone.value
       && canAddPhone.value
@@ -205,14 +200,6 @@ function getValidationMessages() {
     }
   }
 
-  if (!dateRangesNonOverlapping.value) {
-    messages.push('進場、活動、撤場時間不可重疊')
-  }
-
-  if (hasBusinessNumber.value && !businessNumberValid.value) {
-    messages.push('統一編號需為 8 位數字')
-  }
-
   if (!hasContactPhone.value) {
     messages.push('連絡電話至少一個')
   } else if (!canAddPhone.value) {
@@ -243,11 +230,6 @@ function removePhone(index: number) {
   form.contactPhones.splice(index, 1)
 }
 
-function onBusinessNumberInput() {
-  // Keep text format to preserve leading zeros.
-  form.businessNumber = form.businessNumber.replace(/\D/g, '').slice(0, 8)
-}
-
 function resetFilters() {
   filters.keyword = ''
   filters.approvedStart = ''
@@ -256,9 +238,28 @@ function resetFilters() {
 
 function openCreateForm(application?: ApprovedApplicationItem) {
   if (application) {
+    const basicInfo = application.basicInfo
     form.applicationId = application.id
-    form.activityName = application.basicInfo?.activityName ?? ''
-    form.organizationName = application.basicInfo?.organizationName ?? ''
+    form.activityName = basicInfo?.activityName ?? ''
+    form.organizationName = basicInfo?.organizationName ?? ''
+    form.businessNumber = basicInfo?.unifiedBusinessNumber ?? ''
+    form.activityFormat = basicInfo?.activityDescription ?? ''
+    form.venueIds = [...(basicInfo?.venueIds ?? [])]
+    form.applyDateMoveInStart = basicInfo?.moveInStartDate ?? ''
+    form.applyDateMoveInEnd = basicInfo?.moveInEndDate ?? ''
+    form.applyDateActivityStart = basicInfo?.activityStartDate ?? ''
+    form.applyDateActivityEnd = basicInfo?.activityEndDate ?? ''
+    form.applyDateMoveOutStart = basicInfo?.moveOutStartDate ?? ''
+    form.applyDateMoveOutEnd = basicInfo?.moveOutEndDate ?? ''
+    form.contactName = basicInfo?.primaryContact?.name ?? ''
+    form.responsiblePerson = application.applicant?.name ?? ''
+
+    const phones = (basicInfo?.phoneList?.length
+      ? [...basicInfo.phoneList]
+      : [basicInfo?.primaryContact?.phone ?? ''])
+      .filter((phone) => phone !== '')
+
+    form.contactPhones = phones.length > 0 ? phones : ['']
   }
   showCreateForm.value = true
 }
@@ -471,7 +472,7 @@ async function approveApplication() {
                   @click="openCreateForm(application)"
                 >
                   <LucideSquarePen class="h-3.5 w-3.5" />
-                  帶入新增
+                  調整
                 </button>
               </td>
             </tr>
@@ -525,11 +526,8 @@ async function approveApplication() {
                 v-model="form.businessNumber"
                 type="text"
                 inputmode="numeric"
-                maxlength="8"
-                pattern="\d{8}"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                 placeholder="請輸入統一編號"
-                @input="onBusinessNumberInput"
               />
             </label>
 
