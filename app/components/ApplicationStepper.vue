@@ -35,43 +35,53 @@ function getStepStatus(key: string): 'current' | 'complete' | 'incomplete' {
 
 <template>
   <div class="space-y-1">
-    <h3 class="mb-3 px-2 text-xs font-semibold uppercase tracking-wider text-gray-400">
-      申請步驟
-    </h3>
-    <NuxtLink
+    <template
       v-for="(step, index) in visibleSteps"
       :key="step.key"
-      :to="`/apply/${applicationId}/${step.key}`"
-      class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors"
-      :class="{
-        'bg-teal-50 font-medium text-teal-700': getStepStatus(step.key) === 'current',
-        'text-gray-700 hover:bg-gray-50': getStepStatus(step.key) !== 'current',
-      }"
     >
-      <!-- Step indicator -->
-      <span
-        class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-medium"
+      <h3
+        v-if="index === 0 || index === 1"
+        class="mb-3 px-2 text-xs font-semibold uppercase tracking-wider text-gray-400"
         :class="{
-          'bg-teal-700 text-white': getStepStatus(step.key) === 'current',
-          'bg-green-100 text-green-700': getStepStatus(step.key) === 'complete',
-          'bg-amber-100 text-amber-700': getStepStatus(step.key) === 'incomplete' && step.required,
-          'bg-gray-100 text-gray-500': getStepStatus(step.key) === 'incomplete' && !step.required,
+          'mt-4': index === 1,
         }"
       >
-        <LucideCheck v-if="getStepStatus(step.key) === 'complete'" class="h-3.5 w-3.5" />
-        <span v-else>{{ index + 1 }}</span>
-      </span>
+        {{ index === 0 ? '必要須知' : '申請步驟' }}
+      </h3>
 
-      <span class="truncate">{{ step.label }}</span>
-
-      <!-- Required badge -->
-      <span
-        v-if="step.required && getStepStatus(step.key) === 'incomplete'"
-        class="ml-auto shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
+      <NuxtLink
+        :to="`/apply/${applicationId}/${step.key}`"
+        class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors"
+        :class="{
+          'bg-teal-50 font-medium text-teal-700': getStepStatus(step.key) === 'current',
+          'text-gray-700 hover:bg-gray-50': getStepStatus(step.key) !== 'current',
+        }"
       >
-        必填
-      </span>
-    </NuxtLink>
+        <!-- Step indicator -->
+        <span
+          class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-medium"
+          :class="{
+            'bg-teal-700 text-white': getStepStatus(step.key) === 'current',
+            'bg-green-100 text-green-700': getStepStatus(step.key) === 'complete',
+            'bg-amber-100 text-amber-700': getStepStatus(step.key) === 'incomplete' && step.required,
+            'bg-gray-100 text-gray-500': getStepStatus(step.key) === 'incomplete' && !step.required,
+          }"
+        >
+          <LucideCheck v-if="getStepStatus(step.key) === 'complete'" class="h-3.5 w-3.5" />
+          <span v-else>{{ index + 1 }}</span>
+        </span>
+
+        <span class="truncate">{{ step.label }}</span>
+
+        <!-- Required badge -->
+        <span
+          v-if="step.required && getStepStatus(step.key) === 'incomplete'"
+          class="ml-auto shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
+        >
+          必填
+        </span>
+      </NuxtLink>
+    </template>
 
     <!-- Preview link -->
     <div class="mt-4 border-t border-gray-100 pt-4">

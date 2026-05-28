@@ -10,7 +10,7 @@ async function createApplication() {
   isCreating.value = true
   try {
     const result = await $fetch('/api/applications', { method: 'POST', body: {} })
-    navigateTo(`/apply/${(result as any).id}/basic-info`)
+    navigateTo(`/apply/${(result as any).id}/rules`)
   } catch (e) {
     useNotificationStore().add('error', '建立失敗', '無法建立新的申請案')
   } finally {
@@ -56,7 +56,7 @@ async function createApplication() {
       <NuxtLink
         v-for="app in (applications as any[])"
         :key="app.id"
-        :to="`/apply/${app.id}/basic-info`"
+        :to="`/apply/${app.id}/rules`"
         class="block rounded-xl border border-gray-200 bg-white p-5 shadow-sm hover:border-teal-200 hover:shadow-md transition-all"
       >
         <div class="flex items-center justify-between">

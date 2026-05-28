@@ -41,6 +41,12 @@ function hasFireProtectionVenue(application: Partial<Application>): boolean {
 /** All form steps for the applicant application flow */
 export const FORM_STEPS: FormStep[] = [
   {
+    key: 'rules',
+    label: '場地使用規範',
+    path: '/apply/rules',
+    required: true,
+  },
+  {
     key: 'basic-info',
     label: '基本資料',
     path: '/apply/basic-info',
@@ -120,12 +126,6 @@ export const FORM_STEPS: FormStep[] = [
     key: 'inspection',
     label: '場地檢查',
     path: '/apply/inspection',
-    required: true,
-  },
-  {
-    key: 'rules',
-    label: '場地使用規範',
-    path: '/apply/rules',
     required: true,
   },
   {
