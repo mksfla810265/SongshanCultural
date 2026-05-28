@@ -37,6 +37,7 @@ interface ApprovedApplicationItem {
   applicant?: {
     id?: string | null
     name?: string | null
+    email?: string | null
   } | null
   basicInfo?: {
     organizationName?: string | null
@@ -504,7 +505,7 @@ async function approveApplication() {
     <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
       <div class="mb-4 flex items-center gap-2">
         <LucideListChecks class="h-5 w-5 text-teal-700" />
-        <h2 class="text-lg font-semibold text-gray-900">最新已核准申請單位</h2>
+        <h2 class="text-lg font-semibold text-gray-900">最新已核准活動單位</h2>
       </div>
 
       <div v-if="approvedStatus === 'pending'" class="flex justify-center py-10">
@@ -526,6 +527,7 @@ async function approveApplication() {
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">申請單位</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動名稱</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動期間</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">Email</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">操作</th>
             </tr>
           </thead>
@@ -542,6 +544,9 @@ async function approveApplication() {
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
                 {{ formatPeriod(application) }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
+                {{ application.applicant?.email || '-' }}
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-right">
                 <button
