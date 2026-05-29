@@ -11,30 +11,12 @@ export interface FormStep {
   conditionFn?: (application: Partial<Application>) => boolean
 }
 
-/** Check whether any selected venue is indoor */
-function hasIndoorVenue(application: Partial<Application>): boolean {
-  const venueIds = application.basicInfo?.venueIds ?? []
-  return venueIds.some((id) => {
-    const venue = VENUES.find((v) => v.id === id)
-    return venue?.category === 'indoor'
-  })
-}
-
 /** Check whether any selected venue is outdoor */
 function hasOutdoorVenue(application: Partial<Application>): boolean {
   const venueIds = application.basicInfo?.venueIds ?? []
   return venueIds.some((id) => {
     const venue = VENUES.find((v) => v.id === id)
     return venue?.category === 'outdoor'
-  })
-}
-
-/** Check whether any selected venue has fire protection facilities */
-function hasFireProtectionVenue(application: Partial<Application>): boolean {
-  const venueIds = application.basicInfo?.venueIds ?? []
-  return venueIds.some((id) => {
-    const venue = VENUES.find((v) => v.id === id)
-    return venue?.hasFireProtection === true
   })
 }
 
@@ -81,27 +63,24 @@ export const FORM_STEPS: FormStep[] = [
     label: '用電需求',
     path: '/apply/electricity',
     required: true,
-    conditionFn: hasIndoorVenue,
-  },
-  {
-    key: 'vehicle',
-    label: '車輛進出',
-    path: '/apply/vehicle',
-    required: false,
   },
   {
     key: 'fire-protection',
     label: '消防安全',
     path: '/apply/fire-protection',
     required: true,
-    conditionFn: hasFireProtectionVenue,
   },
   {
     key: 'fire-isolation',
     label: '防火區劃',
     path: '/apply/fire-isolation',
     required: true,
-    conditionFn: hasFireProtectionVenue,
+  },
+  {
+    key: 'vehicle',
+    label: '車輛進出',
+    path: '/apply/vehicle',
+    required: false,
   },
   {
     key: 'outdoor',
