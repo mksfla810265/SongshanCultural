@@ -3,7 +3,7 @@ import { z } from 'zod'
 export const contactSchema = z.object({
   name: z.string().min(1, '請輸入姓名'),
   phone: z.string().min(1, '請輸入聯絡電話'),
-  lineId: z.string().optional(),
+  lineId: z.string().min(1, '請輸入 LINE ID'),
 })
 
 export const basicInfoSchema = z.object({

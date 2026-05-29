@@ -23,23 +23,8 @@ function normalizeDateInput(value: unknown): string {
   return `${y}-${m}-${d}`
 }
 
-const normalizedExisting = existing.value
-  ? {
-      ...(existing.value as BasicInfoForm),
-      moveInStartDate: normalizeDateInput((existing.value as any).moveInStartDate),
-      moveInEndDate: normalizeDateInput((existing.value as any).moveInEndDate),
-      activityStartDate: normalizeDateInput((existing.value as any).activityStartDate),
-      activityEndDate: normalizeDateInput((existing.value as any).activityEndDate),
-      moveOutStartDate: normalizeDateInput((existing.value as any).moveOutStartDate),
-      moveOutEndDate: normalizeDateInput((existing.value as any).moveOutEndDate),
-    }
-  : null
-
-const validationSchema = toTypedSchema(basicInfoSchema)
-
-const { handleSubmit, values, setValues } = useForm<BasicInfoForm>({
-  validationSchema,
-  initialValues: normalizedExisting ?? {
+function getDefaultBasicInfoValues(): BasicInfoForm {
+  return {
     organizationName: '',
     activityName: '',
     venueIds: [],
@@ -55,22 +40,46 @@ const { handleSubmit, values, setValues } = useForm<BasicInfoForm>({
     admissionType: '',
     activityDescription: '',
     unifiedBusinessNumber: '',
-  },
+  }
+}
+
+function normalizeBasicInfoValues(value: unknown): BasicInfoForm {
+  const defaults = getDefaultBasicInfoValues()
+  if (!value) return defaults
+
+  const data = value as Partial<BasicInfoForm>
+  return {
+    ...defaults,
+    ...data,
+    primaryContact: {
+      ...defaults.primaryContact,
+      ...(data.primaryContact ?? {}),
+    },
+    secondaryContact: {
+      ...defaults.secondaryContact,
+      ...(data.secondaryContact ?? {}),
+    },
+    moveInStartDate: normalizeDateInput((data as any).moveInStartDate),
+    moveInEndDate: normalizeDateInput((data as any).moveInEndDate),
+    activityStartDate: normalizeDateInput((data as any).activityStartDate),
+    activityEndDate: normalizeDateInput((data as any).activityEndDate),
+    moveOutStartDate: normalizeDateInput((data as any).moveOutStartDate),
+    moveOutEndDate: normalizeDateInput((data as any).moveOutEndDate),
+  }
+}
+
+const validationSchema = toTypedSchema(basicInfoSchema)
+
+const { handleSubmit, values, setValues } = useForm<BasicInfoForm>({
+  validationSchema,
+  initialValues: normalizeBasicInfoValues(existing.value),
 })
 
 watch(
   () => existing.value,
   (next) => {
     if (!next) return
-    setValues({
-      ...(next as BasicInfoForm),
-      moveInStartDate: normalizeDateInput((next as any).moveInStartDate),
-      moveInEndDate: normalizeDateInput((next as any).moveInEndDate),
-      activityStartDate: normalizeDateInput((next as any).activityStartDate),
-      activityEndDate: normalizeDateInput((next as any).activityEndDate),
-      moveOutStartDate: normalizeDateInput((next as any).moveOutStartDate),
-      moveOutEndDate: normalizeDateInput((next as any).moveOutEndDate),
-    })
+    setValues(normalizeBasicInfoValues(next))
   },
   { immediate: true },
 )
@@ -363,10 +372,25 @@ function toggleVenue(venueId: string) {
 const activityTypes = ['展覽', '演出', '市集', '講座', '工作坊', '其他']
 const admissionTypes = ['免費', '售票', '邀請制', '其他']
 
-const onSubmit = handleSubmit(async (formValues) => {
-  await saveFn(formValues)
-  await navigateTo(`/apply/${applicationId}/venue-layout`)
-})
+const isSubmitting = ref(false)
+
+const onSubmit = handleSubmit(
+  async (formValues) => {
+    isSubmitting.value = true
+    try {
+      await saveFn(formValues)
+      await navigateTo(`/apply/${applicationId}/venue-layout`)
+    } catch (error) {
+      console.error('[basic-info] submit failed:', error)
+      notificationStore.add('error', '儲存失敗', '請稍後再試', 5000)
+    } finally {
+      isSubmitting.value = false
+    }
+  },
+  () => {
+    notificationStore.add('warning', '無法前往下一步', '請確認必填欄位已填寫完成', 5000)
+  },
+)
 </script>
 
 <template>
@@ -446,7 +470,7 @@ const onSubmit = handleSubmit(async (formValues) => {
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <FormField label="聯絡人姓名" name="primaryContact.name" required><input v-model="primaryContactName.value.value" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
             <FormField label="聯絡電話" name="primaryContact.phone" required><input v-model="primaryContactPhone.value.value" type="tel" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
-            <FormField label="Line ID" name="primaryContact.lineId"><input v-model="primaryContactLineId.value.value" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
+            <FormField label="LINE ID" name="primaryContact.lineId" required><input v-model="primaryContactLineId.value.value" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
           </div>
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FormField label="備援聯絡人" name="secondaryContact.name"><input v-model="secondaryContactName.value.value" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
@@ -459,13 +483,13 @@ const onSubmit = handleSubmit(async (formValues) => {
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <FormField label="活動類型" name="activityType" required>
             <select v-model="activityType.value.value" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
-              <option value="" disabled>請選擇</option>
+              <option value="" disabled>請選擇活動類型(必填)</option>
               <option v-for="t in activityTypes" :key="t" :value="t">{{ t }}</option>
             </select>
           </FormField>
           <FormField label="入場方式" name="admissionType" required>
             <select v-model="admissionType.value.value" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
-              <option value="" disabled>請選擇</option>
+              <option value="" disabled>請選擇入場方式(必填)</option>
               <option v-for="t in admissionTypes" :key="t" :value="t">{{ t }}</option>
             </select>
           </FormField>
@@ -479,8 +503,8 @@ const onSubmit = handleSubmit(async (formValues) => {
         <NuxtLink :to="`/apply/${applicationId}/rules`" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
           上一步
         </NuxtLink>
-        <button type="submit" class="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 transition-colors">
-          下一步
+        <button type="submit" class="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 transition-colors disabled:cursor-not-allowed disabled:opacity-50" :disabled="isSubmitting">
+          {{ isSubmitting ? '儲存中...' : '下一步' }}
         </button>
       </div>
     </form>
