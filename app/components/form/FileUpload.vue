@@ -3,7 +3,9 @@ export interface FileInfo {
   id?: string
   name: string
   size: number
+  mimeType?: string
   url?: string
+  downloadUrl?: string
   progress?: number
   error?: string
 }
@@ -20,7 +22,7 @@ const props = withDefaults(
   }>(),
   {
     accept: '*',
-    maxSize: 20 * 1024 * 1024,
+    maxSize: 25 * 1024 * 1024,
     multiple: false,
     modelValue: null,
     label: '',
@@ -29,6 +31,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:modelValue': [files: FileInfo[] | string | null]
+  preview: [file: FileInfo]
+  download: [file: FileInfo]
 }>()
 
 // Internal list — always an array regardless of v-model shape
@@ -69,6 +73,28 @@ function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function isPdfFile(file: FileInfo) {
+  return file.mimeType === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+}
+
+function canPreviewPdf(file: FileInfo) {
+  return isPdfFile(file) && Boolean(file.id || file.url) && !file.error && file.progress !== 0
+}
+
+function canDownloadFile(file: FileInfo) {
+  return Boolean(file.id || file.url || file.downloadUrl) && !file.error && file.progress !== 0
+}
+
+function previewFile(file: FileInfo) {
+  if (!canPreviewPdf(file)) return
+  emit('preview', file)
+}
+
+function downloadFile(file: FileInfo) {
+  if (!canDownloadFile(file)) return
+  emit('download', file)
 }
 
 function triggerInput() {
@@ -136,7 +162,7 @@ async function uploadFile(file: File) {
     const formData = new FormData()
     formData.append('file', file)
 
-    const response = await $fetch<{ id?: string; fileId?: string; url?: string }>('/api/upload', {
+    const response = await $fetch<{ id?: string; fileId?: string; url?: string; downloadUrl?: string; mimeType?: string }>('/api/upload', {
       method: 'POST',
       body: formData,
       onUploadProgress(event: any) {
@@ -149,6 +175,8 @@ async function uploadFile(file: File) {
 
     entry.id = response.id ?? response.fileId
     entry.url = response.url
+    entry.downloadUrl = response.downloadUrl
+    entry.mimeType = response.mimeType
     entry.progress = 100
     files.value = [...files.value]
     emitChange()
@@ -230,8 +258,29 @@ function removeFile(index: number) {
         </div>
 
         <button
+          v-if="canPreviewPdf(file)"
+          type="button"
+          class="rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-teal-700"
+          title="瀏覽 PDF"
+          @click.stop="previewFile(file)"
+        >
+          <LucideEye class="h-4 w-4" />
+        </button>
+
+        <button
+          v-if="canDownloadFile(file)"
+          type="button"
+          class="rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-teal-700"
+          title="下載檔案"
+          @click.stop="downloadFile(file)"
+        >
+          <LucideDownload class="h-4 w-4" />
+        </button>
+
+        <button
           type="button"
           class="rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-red-600"
+          title="移除檔案"
           @click.stop="removeFile(index)"
         >
           <LucideX class="h-4 w-4" />

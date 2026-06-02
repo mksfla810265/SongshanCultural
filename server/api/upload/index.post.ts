@@ -1,7 +1,7 @@
 import { defineEventHandler, readMultipartFormData, createError } from 'h3'
 import { proxyToBackend } from '../../utils/proxy'
 
-const MAX_FILE_SIZE = 20 * 1024 * 1024 // 20 MB
+const MAX_FILE_SIZE = 25 * 1024 * 1024 // 25 MB
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -48,7 +48,7 @@ export default defineEventHandler(async (event) => {
     if (part.data.length > MAX_FILE_SIZE) {
       throw createError({
         statusCode: 400,
-        message: `檔案大小超過限制 (最大 20MB): ${part.filename}`,
+        message: `檔案大小超過限制 (最大 25MB): ${part.filename}`,
       })
     }
   }

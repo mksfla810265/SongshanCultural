@@ -122,10 +122,27 @@ export interface BusinessVerifyDateRange {
   end: string
 }
 
+/** Business verify per-venue date ranges */
+export interface BusinessVerifyVenueDates {
+  venueId: string
+  venueName?: string
+  moveIn: BusinessVerifyDateRange
+  activity: BusinessVerifyDateRange
+  moveOut: BusinessVerifyDateRange
+  other?: string
+}
+
+/** Business verify contact group */
+export interface BusinessVerifyContact {
+  name: string
+  phone: string
+}
+
 /** Request payload for POST /admin/business/verify */
 export interface BusinessVerifyRequest {
   applicationId?: string
   activityName: string
+  venueApplicationDates: BusinessVerifyVenueDates[]
   applicationDates: {
     moveIn: BusinessVerifyDateRange
     activity: BusinessVerifyDateRange
@@ -133,13 +150,13 @@ export interface BusinessVerifyRequest {
     other?: string
   }
   organizationName: string
-  businessNumber?: string
-  contactName: string
-  contactPhones: string[]
+  businessNumber: string
+  businessContacts: BusinessVerifyContact[]
   responsiblePerson: string
   activityFormat: string
   venueIds: string[]
   venueNames?: string[]
+  attachmentFileIds?: string[]
   approved: boolean
   approvedAt?: string
 }
