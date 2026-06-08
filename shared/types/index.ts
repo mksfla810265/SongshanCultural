@@ -1,11 +1,18 @@
 /** User role in the venue management system */
 export type Role =
   | 'applicant'
-  | 'venue_ops'
-  | 'security'
-  | 'electrical'
-  | 'business'
-  | 'case_closure'
+  | 'operations_manager'
+  | 'operations_staff'
+  | 'venue_manager'
+  | 'venue_staff'
+  | 'security_manager'
+  | 'security_staff'
+  | 'electrical_manager'
+  | 'electrical_staff'
+  | 'business_manager'
+  | 'business_staff'
+  | 'case_closure_manager'
+  | 'case_closure_staff'
   | 'admin'
 
 /** Application lifecycle status */

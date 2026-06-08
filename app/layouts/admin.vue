@@ -1,4 +1,13 @@
 <script setup lang="ts">
+import {
+  DEPARTMENT_RESOURCES,
+  ROLE_LABELS,
+  ROLE_DEPARTMENTS,
+  isManagerRole,
+  type DepartmentKey,
+} from '~~/shared/constants/roles'
+import type { Resource } from '~~/shared/constants/roles'
+
 const { user } = useAuth()
 const { can } = usePermission()
 const uiStore = useUiStore()
@@ -7,12 +16,46 @@ interface NavItem {
   label: string
   icon: string
   to: string
-  resource: string
+  resource: Resource
   children?: NavItem[]
+}
+
+const roleLabel = computed(() => user.value ? ROLE_LABELS[user.value.role] : '')
+const currentDepartment = computed(() => user.value ? ROLE_DEPARTMENTS[user.value.role] : null)
+const canManageDepartment = computed(() => user.value?.role === 'admin' || isManagerRole(user.value?.role))
+
+function managementChildren(basePath: string, resource: Resource): NavItem[] {
+  const department = (Object.entries(DEPARTMENT_RESOURCES) as [DepartmentKey, Resource][])
+    .find(([, departmentResource]) => departmentResource === resource)?.[0]
+
+  if (
+    !canManageDepartment.value
+    || (user.value?.role !== 'admin' && department !== currentDepartment.value)
+  ) {
+    return []
+  }
+
+  return [
+    { label: '帳號管理', icon: 'users', to: `${basePath}/accounts`, resource },
+    { label: '活動指派', icon: 'user-check', to: `${basePath}/assignments`, resource },
+  ]
 }
 
 const navGroups = computed<NavItem[]>(() => {
   const items: NavItem[] = []
+
+  if (can('read', 'operations')) {
+    items.push({
+      label: '維運',
+      icon: 'wrench',
+      to: '/admin/operations',
+      resource: 'operations',
+      children: [
+        { label: '維運總覽', icon: 'layout-dashboard', to: '/admin/operations', resource: 'operations' },
+        ...managementChildren('/admin/operations', 'operations'),
+      ],
+    })
+  }
 
   if (can('read', 'venue-ops')) {
     items.push({
@@ -24,6 +67,7 @@ const navGroups = computed<NavItem[]>(() => {
         { label: '活動單位資料', icon: 'search', to: '/admin/venue-ops', resource: 'venue-ops' },
         { label: '場務排班', icon: 'calendar-days', to: '/admin/venue-ops/schedule', resource: 'venue-ops' },
         { label: '檔期行事曆', icon: 'calendar', to: '/admin/venue-ops/calendar', resource: 'venue-ops' },
+        ...managementChildren('/admin/venue-ops', 'venue-ops'),
       ],
     })
   }
@@ -37,6 +81,7 @@ const navGroups = computed<NavItem[]>(() => {
       children: [
         { label: '點交點回時程表', icon: 'clock', to: '/admin/security/handover-schedule', resource: 'security' },
         { label: '場地使用負責人員', icon: 'users', to: '/admin/security/personnel', resource: 'security' },
+        ...managementChildren('/admin/security', 'security'),
       ],
     })
   }
@@ -52,6 +97,7 @@ const navGroups = computed<NavItem[]>(() => {
         { label: '空調', icon: 'thermometer', to: '/admin/electrical/air-conditioning', resource: 'electrical' },
         { label: '生態池水位', icon: 'droplets', to: '/admin/electrical/pond', resource: 'electrical' },
         { label: '機電排班', icon: 'calendar-days', to: '/admin/electrical/staff-schedule', resource: 'electrical' },
+        ...managementChildren('/admin/electrical', 'electrical'),
       ],
     })
   }
@@ -67,6 +113,7 @@ const navGroups = computed<NavItem[]>(() => {
         { label: '場地實際使用時間表', icon: 'clock', to: '/admin/business/usage-times', resource: 'business' },
         { label: '租燈和垃圾清運費用', icon: 'receipt', to: '/admin/business/fees', resource: 'business' },
         { label: '廣告位置', icon: 'megaphone', to: '/admin/business/advertising', resource: 'business' },
+        ...managementChildren('/admin/business', 'business'),
       ],
     })
   }
@@ -77,63 +124,62 @@ const navGroups = computed<NavItem[]>(() => {
       icon: 'file-check',
       to: '/admin/case-closure',
       resource: 'case-closure',
+      children: [
+        { label: '結案作業', icon: 'file-check', to: '/admin/case-closure', resource: 'case-closure' },
+        ...managementChildren('/admin/case-closure', 'case-closure'),
+      ],
     })
   }
 
-  // Shared items
-  items.push({
-    label: '園區異常回報',
-    icon: 'alert-triangle',
-    to: '/admin/anomaly',
-    resource: 'anomaly',
-  })
+  if (can('read', 'anomaly')) {
+    items.push({ label: '異常事件通報', icon: 'alert-triangle', to: '/admin/anomaly', resource: 'anomaly' })
+  }
 
   if (can('read', 'search')) {
-    items.push({
-      label: '活動單位資料查詢',
-      icon: 'search',
-      to: '/admin/search',
-      resource: 'search',
-    })
+    items.push({ label: '活動單位資料查詢', icon: 'search', to: '/admin/search', resource: 'search' })
   }
 
-  items.push(
-    { label: '每日活動', icon: 'list', to: '/admin/daily', resource: 'daily' },
-    { label: '人流統計', icon: 'bar-chart-2', to: '/admin/visitor-count', resource: 'visitor-count' },
-  )
+  if (can('read', 'daily')) {
+    items.push({ label: '每日活動', icon: 'list', to: '/admin/daily', resource: 'daily' })
+  }
+
+  if (can('read', 'visitor-count')) {
+    items.push({ label: '參觀人數', icon: 'bar-chart-2', to: '/admin/visitor-count', resource: 'visitor-count' })
+  }
 
   return items
 })
 
-const expandedGroup = ref<string | null>(null)
+const expandedGroup = ref<string | null>(currentDepartment.value ?? null)
 
 function toggleGroup(label: string) {
   expandedGroup.value = expandedGroup.value === label ? null : label
+}
+
+function iconComponent(icon: string) {
+  return `Lucide${icon.split('-').map((s) => s[0].toUpperCase() + s.slice(1)).join('')}`
 }
 </script>
 
 <template>
   <div class="min-h-screen bg-gray-50">
-    <!-- Top Header -->
     <header class="sticky top-0 z-40 border-b border-gray-200 bg-white shadow-sm">
       <div class="flex h-16 items-center justify-between px-4 lg:px-6">
         <div class="flex items-center gap-3">
           <button
-            class="lg:hidden rounded-md p-2 text-gray-500 hover:bg-gray-100"
+            class="rounded-md p-2 text-gray-500 hover:bg-gray-100 lg:hidden"
             @click="uiStore.sidebarCollapsed = !uiStore.sidebarCollapsed"
           >
             <LucideMenu class="h-5 w-5" />
           </button>
           <NuxtLink to="/admin" class="flex items-center gap-2">
             <LucideBuilding2 class="h-6 w-6 text-teal-700" />
-            <span class="text-lg font-semibold text-gray-900 hidden sm:inline">
-              園區管理後臺
-            </span>
+            <span class="hidden text-lg font-semibold text-gray-900 sm:inline">活動場域管理系統</span>
           </NuxtLink>
         </div>
         <div class="flex items-center gap-4">
           <span v-if="user" class="text-sm text-gray-600">
-            {{ user.name }}（{{ user.role }})
+            {{ user.name }}（{{ roleLabel }}）
           </span>
           <button
             class="rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100"
@@ -146,7 +192,6 @@ function toggleGroup(label: string) {
     </header>
 
     <div class="flex">
-      <!-- Sidebar -->
       <aside
         class="fixed inset-y-0 left-0 top-16 z-30 w-60 transform border-r border-gray-200 bg-white transition-transform lg:translate-x-0"
         :class="uiStore.sidebarCollapsed ? '-translate-x-full' : 'translate-x-0'"
@@ -158,20 +203,19 @@ function toggleGroup(label: string) {
             active-class="bg-teal-50 text-teal-700"
           >
             <LucideLayoutDashboard class="h-4 w-4" />
-            儀表板
+            總覽
           </NuxtLink>
 
           <div class="mx-3 my-2 border-t border-gray-100" />
 
           <div v-for="item in navGroups" :key="item.label">
-            <!-- Group with children -->
-            <template v-if="item.children">
+            <template v-if="item.children?.length">
               <button
                 class="mx-3 flex w-[calc(100%-24px)] items-center justify-between rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100"
                 @click="toggleGroup(item.label)"
               >
                 <span class="flex items-center gap-2">
-                  <component :is="`Lucide${item.icon.split('-').map((s: string) => s[0].toUpperCase() + s.slice(1)).join('')}`" class="h-4 w-4" />
+                  <component :is="iconComponent(item.icon)" class="h-4 w-4" />
                   {{ item.label }}
                 </span>
                 <LucideChevronDown
@@ -187,32 +231,31 @@ function toggleGroup(label: string) {
                   class="mx-3 flex items-center gap-2 rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100"
                   active-class="bg-teal-50 text-teal-700"
                 >
+                  <component :is="iconComponent(child.icon)" class="h-3.5 w-3.5" />
                   {{ child.label }}
                 </NuxtLink>
               </div>
             </template>
 
-            <!-- Single item -->
             <NuxtLink
               v-else
               :to="item.to"
               class="mx-3 flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100"
               active-class="bg-teal-50 text-teal-700"
             >
+              <component :is="iconComponent(item.icon)" class="h-4 w-4" />
               {{ item.label }}
             </NuxtLink>
           </div>
         </nav>
       </aside>
 
-      <!-- Backdrop for mobile -->
       <div
         v-if="!uiStore.sidebarCollapsed"
         class="fixed inset-0 top-16 z-20 bg-black/50 lg:hidden"
         @click="uiStore.sidebarCollapsed = true"
       />
 
-      <!-- Main Content -->
       <main class="flex-1 lg:ml-60">
         <div class="p-4 lg:p-8">
           <slot />
