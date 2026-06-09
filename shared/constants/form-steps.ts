@@ -29,6 +29,12 @@ export const FORM_STEPS: FormStep[] = [
     required: true,
   },
   {
+    key: 'regulations',
+    label: '相關法規',
+    path: '/apply/regulations',
+    required: true,
+  },
+  {
     key: 'basic-info',
     label: '基本資料',
     path: '/apply/basic-info',
@@ -105,12 +111,6 @@ export const FORM_STEPS: FormStep[] = [
     key: 'inspection',
     label: '場地檢查',
     path: '/apply/inspection',
-    required: true,
-  },
-  {
-    key: 'regulations',
-    label: '相關法規',
-    path: '/apply/regulations',
     required: true,
   },
   {

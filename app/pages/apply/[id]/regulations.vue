@@ -7,14 +7,21 @@ definePageMeta({ layout: 'applicant' })
 
 const route = useRoute()
 const applicationId = route.params.id as string
+const notificationStore = useNotificationStore()
+const {
+  regulationsAcknowledgementTitle,
+  regulationsAcknowledgementMessage,
+  setRegulationsAcknowledgementComplete,
+  setRegulationsAcknowledgementData,
+} = useRegulationsNavigationGuard(applicationId)
 
 const regulationsSchema = z.object({
-  venueDrawingsAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
-  venueItemsAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
-  venueSafetyAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
-  outdoorRegulationsAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
-  venueManagementAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
-  adSlotsAcknowledged: z.boolean().refine(val => val === true, { message: '請確認已閱讀' }),
+  venueDrawingsAcknowledged: z.boolean().refine(val => val === true, { message: regulationsAcknowledgementMessage }),
+  venueItemsAcknowledged: z.boolean().refine(val => val === true, { message: regulationsAcknowledgementMessage }),
+  venueSafetyAcknowledged: z.boolean().refine(val => val === true, { message: regulationsAcknowledgementMessage }),
+  outdoorRegulationsAcknowledged: z.boolean().refine(val => val === true, { message: regulationsAcknowledgementMessage }),
+  venueManagementAcknowledged: z.boolean().refine(val => val === true, { message: regulationsAcknowledgementMessage }),
+  adSlotsAcknowledged: z.boolean().refine(val => val === true, { message: regulationsAcknowledgementMessage }),
 })
 
 type RegulationsForm = z.infer<typeof regulationsSchema>
@@ -41,6 +48,14 @@ const venueSafetyAcknowledged = useField<boolean>('venueSafetyAcknowledged')
 const outdoorRegulationsAcknowledged = useField<boolean>('outdoorRegulationsAcknowledged')
 const venueManagementAcknowledged = useField<boolean>('venueManagementAcknowledged')
 const adSlotsAcknowledged = useField<boolean>('adSlotsAcknowledged')
+const regulationsData = computed<RegulationsForm>(() => ({
+  venueDrawingsAcknowledged: venueDrawingsAcknowledged.value.value === true,
+  venueItemsAcknowledged: venueItemsAcknowledged.value.value === true,
+  venueSafetyAcknowledged: venueSafetyAcknowledged.value.value === true,
+  outdoorRegulationsAcknowledged: outdoorRegulationsAcknowledged.value.value === true,
+  venueManagementAcknowledged: venueManagementAcknowledged.value.value === true,
+  adSlotsAcknowledged: adSlotsAcknowledged.value.value === true,
+}))
 
 const expandedSections = ref<Record<string, boolean>>({})
 
@@ -147,10 +162,45 @@ const regulationSections = [
   },
 ]
 
+const allRegulationsChecked = computed(() =>
+  regulationSections.every(section => section.field.value.value),
+)
+
+watch(
+  allRegulationsChecked,
+  isComplete => setRegulationsAcknowledgementComplete(isComplete),
+  { immediate: true },
+)
+
+watch(
+  regulationsData,
+  value => setRegulationsAcknowledgementData(value),
+  { immediate: true, deep: true },
+)
+
+function expandIncompleteRegulations() {
+  for (const section of regulationSections) {
+    if (!section.field.value.value) {
+      expandedSections.value[section.key] = true
+    }
+  }
+}
+
 // Navigation
 const onSubmit = handleSubmit(async (formValues) => {
+  if (!allRegulationsChecked.value) {
+    expandIncompleteRegulations()
+    await saveFn(regulationsData.value)
+    notificationStore.add('warning', regulationsAcknowledgementTitle, regulationsAcknowledgementMessage, 7000)
+    return
+  }
+
   await saveFn(formValues)
-  navigateTo(`/apply/${applicationId}/faq`)
+  navigateTo(`/apply/${applicationId}/basic-info`)
+}, async () => {
+  expandIncompleteRegulations()
+  await saveFn(regulationsData.value)
+  notificationStore.add('warning', regulationsAcknowledgementTitle, regulationsAcknowledgementMessage, 7000)
 })
 </script>
 
@@ -234,7 +284,7 @@ const onSubmit = handleSubmit(async (formValues) => {
       <!-- Navigation -->
       <div class="flex items-center justify-between border-t border-gray-200 pt-6">
         <NuxtLink
-          :to="`/apply/${applicationId}/inspection`"
+          :to="`/apply/${applicationId}/rules`"
           class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
         >
           上一步

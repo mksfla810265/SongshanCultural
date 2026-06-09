@@ -233,7 +233,7 @@ async function onSubmit() {
   }
 
   await saveFn(formValues)
-  await navigateTo(`/apply/${applicationId}/basic-info`)
+  await navigateTo(`/apply/${applicationId}/regulations`)
 }
 </script>
 

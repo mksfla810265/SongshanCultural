@@ -500,7 +500,7 @@ const onSubmit = handleSubmit(
       </FormSection>
 
       <div class="flex items-center justify-end gap-3 border-t border-gray-200 pt-6">
-        <NuxtLink :to="`/apply/${applicationId}/rules`" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
+        <NuxtLink :to="`/apply/${applicationId}/regulations`" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
           上一步
         </NuxtLink>
         <button type="submit" class="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 transition-colors disabled:cursor-not-allowed disabled:opacity-50" :disabled="isSubmitting">

@@ -82,7 +82,7 @@ const { completionPercent } = useFormProgress(
 // Navigation
 const onSubmit = handleSubmit(async (formValues) => {
   await saveFn(formValues)
-  navigateTo(`/apply/${applicationId}/regulations`)
+  navigateTo(`/apply/${applicationId}/faq`)
 })
 </script>
 

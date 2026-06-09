@@ -14,6 +14,13 @@ const {
   ruleAcknowledgementTitle,
   ruleAcknowledgementMessage,
 } = useRulesNavigationGuard(props.applicationId)
+const {
+  isRegulationsAcknowledgementComplete,
+  regulationsAcknowledgementData,
+  hasIncompleteRegulations,
+  regulationsAcknowledgementTitle,
+  regulationsAcknowledgementMessage,
+} = useRegulationsNavigationGuard(props.applicationId)
 
 // TODO: fetch application data to evaluate conditional steps
 const applicationData = ref<any>({})
@@ -37,6 +44,7 @@ const completionStatus = ref<Record<string, boolean>>({})
 function getStepStatus(key: string): 'current' | 'complete' | 'incomplete' {
   if (key === currentStepKey.value) return 'current'
   if (key === 'rules' && isRulesAcknowledgementComplete.value) return 'complete'
+  if (key === 'regulations' && isRegulationsAcknowledgementComplete.value) return 'complete'
   if (completionStatus.value[key]) return 'complete'
   return 'incomplete'
 }
@@ -44,16 +52,24 @@ function getStepStatus(key: string): 'current' | 'complete' | 'incomplete' {
 function shouldBlockRulesNavigation(index: number) {
   return currentStepKey.value === 'rules'
     && index >= 1
-    && index <= 11
     && hasIncompleteRules.value
 }
 
-async function saveRulesBeforeLeaving() {
+function shouldBlockRegulationsNavigation(index: number) {
+  return currentStepKey.value === 'regulations'
+    && index >= 2
+    && hasIncompleteRegulations.value
+}
+
+async function saveAcknowledgementBeforeLeaving(
+  section: 'rules' | 'regulations',
+  data: object,
+) {
   await $fetch(`/api/applications/${props.applicationId}/auto-save`, {
     method: 'POST',
     body: {
-      section: 'rules',
-      data: rulesAcknowledgementData.value,
+      section,
+      data,
     },
   })
 }
@@ -65,13 +81,30 @@ async function handleStepClick(event: MouseEvent, index: number, navigate: (even
     return
   }
 
-  if (currentStepKey.value === 'rules' && index >= 1 && index <= 11 && isRulesAcknowledgementComplete.value) {
+  if (shouldBlockRegulationsNavigation(index)) {
+    event.preventDefault()
+    notificationStore.add('warning', regulationsAcknowledgementTitle, regulationsAcknowledgementMessage, 7000)
+    return
+  }
+
+  if (currentStepKey.value === 'rules' && index >= 1 && isRulesAcknowledgementComplete.value) {
     event.preventDefault()
 
     try {
-      await saveRulesBeforeLeaving()
+      await saveAcknowledgementBeforeLeaving('rules', rulesAcknowledgementData.value)
     } catch {
       notificationStore.add('error', '儲存失敗', '場地使用規範暫存失敗，請稍後再試', 7000)
+      return
+    }
+  }
+
+  if (currentStepKey.value === 'regulations' && index >= 2 && isRegulationsAcknowledgementComplete.value) {
+    event.preventDefault()
+
+    try {
+      await saveAcknowledgementBeforeLeaving('regulations', regulationsAcknowledgementData.value)
+    } catch {
+      notificationStore.add('error', '儲存失敗', '相關法規暫存失敗，請稍後再試', 7000)
       return
     }
   }
@@ -87,10 +120,10 @@ async function handleStepClick(event: MouseEvent, index: number, navigate: (even
       :key="step.key"
     >
       <h3
-        v-if="index === 0 || index === 1"
+        v-if="index === 0 || index === 2"
         class="mb-3 px-2 text-xs font-semibold uppercase tracking-wider text-gray-400"
         :class="{
-          'mt-4': index === 1,
+          'mt-4': index === 2,
         }"
       >
         {{ index === 0 ? '必要須知' : '申請步驟' }}
@@ -141,10 +174,17 @@ async function handleStepClick(event: MouseEvent, index: number, navigate: (even
     <div class="mt-4 border-t border-gray-100 pt-4">
       <NuxtLink
         :to="`/apply/${applicationId}/preview`"
-        class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+        custom
+        v-slot="{ href, navigate }"
       >
-        <LucideEye class="h-4 w-4" />
-        預覽申請
+        <a
+          :href="href"
+          class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          @click="handleStepClick($event, Number.POSITIVE_INFINITY, navigate)"
+        >
+          <LucideEye class="h-4 w-4" />
+          預覽申請
+        </a>
       </NuxtLink>
     </div>
   </div>
