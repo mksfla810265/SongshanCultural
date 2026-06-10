@@ -19,9 +19,9 @@ export default defineNuxtRouteMiddleware((to) => {
   }
 
   const authStore = useAuthStore()
-  const userRole = authStore.role
+  const userRoles = authStore.roles
 
-  if (!userRole || !allowedRoles.includes(userRole)) {
+  if (userRoles.length === 0 || !userRoles.some((role) => allowedRoles.includes(role))) {
     throw createError({
       statusCode: 403,
       message: '您沒有權限存取此頁面',

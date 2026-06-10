@@ -46,6 +46,7 @@ export default defineEventHandler(async (event) => {
       id: payload.sub ?? payload.userId ?? payload.id,
       email: payload.email,
       role: payload.role,
+      roles: payload.roles ?? (payload.role ? [payload.role] : []),
       name: payload.name,
     }
   } catch {

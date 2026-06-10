@@ -20,9 +20,12 @@ interface NavItem {
   children?: NavItem[]
 }
 
-const roleLabel = computed(() => user.value ? ROLE_LABELS[user.value.role] : '')
-const currentDepartment = computed(() => user.value ? ROLE_DEPARTMENTS[user.value.role] : null)
-const canManageDepartment = computed(() => user.value?.role === 'admin' || isManagerRole(user.value?.role))
+const userRoles = computed(() => user.value?.roles?.length ? user.value.roles : (user.value?.role ? [user.value.role] : []))
+const roleLabel = computed(() => userRoles.value.map((role) => ROLE_LABELS[role]).join('、'))
+const currentDepartments = computed(() => userRoles.value
+  .map((role) => ROLE_DEPARTMENTS[role])
+  .filter(Boolean) as DepartmentKey[])
+const canManageDepartment = computed(() => userRoles.value.includes('admin') || userRoles.value.some((role) => isManagerRole(role)))
 
 function managementChildren(basePath: string, resource: Resource): NavItem[] {
   const department = (Object.entries(DEPARTMENT_RESOURCES) as [DepartmentKey, Resource][])
@@ -30,13 +33,12 @@ function managementChildren(basePath: string, resource: Resource): NavItem[] {
 
   if (
     !canManageDepartment.value
-    || (user.value?.role !== 'admin' && department !== currentDepartment.value)
+    || (!userRoles.value.includes('admin') && (!department || !currentDepartments.value.includes(department)))
   ) {
     return []
   }
 
   return [
-    { label: '帳號管理', icon: 'users', to: `${basePath}/accounts`, resource },
     { label: '活動指派', icon: 'user-check', to: `${basePath}/assignments`, resource },
   ]
 }
@@ -59,14 +61,14 @@ const navGroups = computed<NavItem[]>(() => {
 
   if (can('read', 'venue-ops')) {
     items.push({
-      label: '場務',
+      label: '場地',
       icon: 'clipboard-list',
       to: '/admin/venue-ops',
       resource: 'venue-ops',
       children: [
-        { label: '活動單位資料', icon: 'search', to: '/admin/venue-ops', resource: 'venue-ops' },
-        { label: '場務排班', icon: 'calendar-days', to: '/admin/venue-ops/schedule', resource: 'venue-ops' },
-        { label: '檔期行事曆', icon: 'calendar', to: '/admin/venue-ops/calendar', resource: 'venue-ops' },
+        { label: '活動查詢', icon: 'search', to: '/admin/venue-ops', resource: 'venue-ops' },
+        { label: '場地時程', icon: 'calendar-days', to: '/admin/venue-ops/schedule', resource: 'venue-ops' },
+        { label: '行事曆', icon: 'calendar', to: '/admin/venue-ops/calendar', resource: 'venue-ops' },
         ...managementChildren('/admin/venue-ops', 'venue-ops'),
       ],
     })
@@ -79,7 +81,7 @@ const navGroups = computed<NavItem[]>(() => {
       to: '/admin/security',
       resource: 'security',
       children: [
-        { label: '點交點回時程表', icon: 'clock', to: '/admin/security/handover-schedule', resource: 'security' },
+        { label: '點交點回時程', icon: 'clock', to: '/admin/security/handover-schedule', resource: 'security' },
         { label: '場地使用負責人員', icon: 'users', to: '/admin/security/personnel', resource: 'security' },
         ...managementChildren('/admin/security', 'security'),
       ],
@@ -95,7 +97,7 @@ const navGroups = computed<NavItem[]>(() => {
       children: [
         { label: '機電時程表', icon: 'clock', to: '/admin/electrical/schedule', resource: 'electrical' },
         { label: '空調', icon: 'thermometer', to: '/admin/electrical/air-conditioning', resource: 'electrical' },
-        { label: '生態池水位', icon: 'droplets', to: '/admin/electrical/pond', resource: 'electrical' },
+        { label: '水池', icon: 'droplets', to: '/admin/electrical/pond', resource: 'electrical' },
         { label: '機電排班', icon: 'calendar-days', to: '/admin/electrical/staff-schedule', resource: 'electrical' },
         ...managementChildren('/admin/electrical', 'electrical'),
       ],
@@ -109,10 +111,10 @@ const navGroups = computed<NavItem[]>(() => {
       to: '/admin/business',
       resource: 'business',
       children: [
-        { label: '活動單位申請核准', icon: 'clipboard-check', to: '/admin/business/verify', resource: 'business' },
+        { label: '活動單位申請', icon: 'clipboard-check', to: '/admin/business/verify', resource: 'business' },
         { label: '場地實際使用時間表', icon: 'clock', to: '/admin/business/usage-times', resource: 'business' },
-        { label: '租燈和垃圾清運費用', icon: 'receipt', to: '/admin/business/fees', resource: 'business' },
-        { label: '廣告位置', icon: 'megaphone', to: '/admin/business/advertising', resource: 'business' },
+        { label: '費用', icon: 'receipt', to: '/admin/business/fees', resource: 'business' },
+        { label: '廣宣', icon: 'megaphone', to: '/admin/business/advertising', resource: 'business' },
         ...managementChildren('/admin/business', 'business'),
       ],
     })
@@ -131,12 +133,16 @@ const navGroups = computed<NavItem[]>(() => {
     })
   }
 
+  if (userRoles.value.includes('admin')) {
+    items.push({ label: '帳號管理', icon: 'users', to: '/admin/accounts', resource: 'admin' })
+  }
+
   if (can('read', 'anomaly')) {
-    items.push({ label: '異常事件通報', icon: 'alert-triangle', to: '/admin/anomaly', resource: 'anomaly' })
+    items.push({ label: '異常紀錄', icon: 'alert-triangle', to: '/admin/anomaly', resource: 'anomaly' })
   }
 
   if (can('read', 'search')) {
-    items.push({ label: '活動單位資料查詢', icon: 'search', to: '/admin/search', resource: 'search' })
+    items.push({ label: '活動查詢', icon: 'search', to: '/admin/search', resource: 'search' })
   }
 
   if (can('read', 'daily')) {
@@ -144,13 +150,13 @@ const navGroups = computed<NavItem[]>(() => {
   }
 
   if (can('read', 'visitor-count')) {
-    items.push({ label: '參觀人數', icon: 'bar-chart-2', to: '/admin/visitor-count', resource: 'visitor-count' })
+    items.push({ label: '人流統計', icon: 'bar-chart-2', to: '/admin/visitor-count', resource: 'visitor-count' })
   }
 
   return items
 })
 
-const expandedGroup = ref<string | null>(currentDepartment.value ?? null)
+const expandedGroup = ref<string | null>(currentDepartments.value[0] ?? null)
 
 function toggleGroup(label: string) {
   expandedGroup.value = expandedGroup.value === label ? null : label
@@ -174,7 +180,7 @@ function iconComponent(icon: string) {
           </button>
           <NuxtLink to="/admin" class="flex items-center gap-2">
             <LucideBuilding2 class="h-6 w-6 text-teal-700" />
-            <span class="hidden text-lg font-semibold text-gray-900 sm:inline">活動場域管理系統</span>
+            <span class="hidden text-lg font-semibold text-gray-900 sm:inline">松山文創園區場地管理系統</span>
           </NuxtLink>
         </div>
         <div class="flex items-center gap-4">

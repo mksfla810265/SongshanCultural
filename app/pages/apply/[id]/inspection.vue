@@ -40,9 +40,7 @@ const hasOutdoor = computed(() => {
 })
 
 const hasAdSlot = computed(() => {
-  // Determined by whether the applicant purchased ad slots
-  const app = applicationData.value as any
-  return !!app?.promotion?.bannerDesktopFileId || !!app?.promotion?.bannerMobileFileId
+  return false
 })
 
 // Fields
@@ -261,7 +259,7 @@ const onSubmit = handleSubmit(async (formValues) => {
       <!-- Navigation -->
       <div class="flex items-center justify-between border-t border-gray-200 pt-6">
         <NuxtLink
-          :to="`/apply/${applicationId}/promotion`"
+          :to="`/apply/${applicationId}/outdoor`"
           class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
         >
           上一步

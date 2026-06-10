@@ -1,5 +1,7 @@
 import type { Role } from '../types'
 
+export type { Role } from '../types'
+
 export const ROLE_LABELS: Record<Role, string> = {
   applicant: '活動單位',
   operations_manager: '維運管理人員',
@@ -60,6 +62,22 @@ export const ROLE_DEPARTMENTS = Object.fromEntries(
 ) as Partial<Record<Role, DepartmentKey>>
 
 export const MANAGER_ROLES = Object.values(DEPARTMENT_ROLES).map((roles) => roles.manager)
+
+export const ACCOUNT_MANAGEMENT_ROLES: Role[] = [
+  'admin',
+  'operations_manager',
+  'operations_staff',
+  'venue_manager',
+  'venue_staff',
+  'security_manager',
+  'security_staff',
+  'electrical_manager',
+  'electrical_staff',
+  'business_manager',
+  'business_staff',
+  'case_closure_manager',
+  'case_closure_staff',
+]
 
 export type PermissionAction = 'read' | 'write' | 'approve'
 

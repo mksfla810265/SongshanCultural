@@ -9,6 +9,7 @@ export const useAuthStore = defineStore('auth', {
   getters: {
     isAuthenticated: (state): boolean => !!state.user,
     role: (state): Role | null => state.user?.role ?? null,
+    roles: (state): Role[] => state.user?.roles?.length ? state.user.roles : (state.user?.role ? [state.user.role] : []),
     userId: (state): string | null => state.user?.id ?? null,
   },
 

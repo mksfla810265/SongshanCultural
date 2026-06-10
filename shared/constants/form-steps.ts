@@ -24,13 +24,13 @@ function hasOutdoorVenue(application: Partial<Application>): boolean {
 export const FORM_STEPS: FormStep[] = [
   {
     key: 'rules',
-    label: '場地使用規範',
+    label: '場地使用規則',
     path: '/apply/rules',
     required: true,
   },
   {
     key: 'regulations',
-    label: '相關法規',
+    label: '場地使用規範',
     path: '/apply/regulations',
     required: true,
   },
@@ -48,7 +48,7 @@ export const FORM_STEPS: FormStep[] = [
   },
   {
     key: 'personnel',
-    label: '人員配置',
+    label: '負責人員',
     path: '/apply/personnel',
     required: true,
   },
@@ -72,13 +72,13 @@ export const FORM_STEPS: FormStep[] = [
   },
   {
     key: 'fire-protection',
-    label: '消防安全',
+    label: '消防防護',
     path: '/apply/fire-protection',
     required: true,
   },
   {
     key: 'fire-isolation',
-    label: '防火區劃',
+    label: '消防隔離',
     path: '/apply/fire-isolation',
     required: true,
   },
@@ -94,18 +94,6 @@ export const FORM_STEPS: FormStep[] = [
     path: '/apply/outdoor',
     required: true,
     conditionFn: hasOutdoorVenue,
-  },
-  {
-    key: 'coordination',
-    label: '協調事項',
-    path: '/apply/coordination',
-    required: false,
-  },
-  {
-    key: 'promotion',
-    label: '宣傳計畫',
-    path: '/apply/promotion',
-    required: false,
   },
   {
     key: 'inspection',

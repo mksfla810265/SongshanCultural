@@ -9,19 +9,17 @@ const isSubmitting = ref(false)
 const showConfirm = ref(false)
 
 const sections = [
-  { key: 'basicInfo', label: '申請單位基本資料' },
+  { key: 'basicInfo', label: '活動基本資料' },
   { key: 'venueLayout', label: '場地配置圖面' },
   { key: 'personnel', label: '場地使用負責人員' },
-  { key: 'insurance', label: '公共意外責任保險單' },
-  { key: 'activityFlow', label: '活動和施工流程' },
-  { key: 'electricity', label: '用電申請' },
-  { key: 'vehicle', label: '車輛申請' },
+  { key: 'insurance', label: '保險資料' },
+  { key: 'activityFlow', label: '活動流程' },
+  { key: 'electricity', label: '用電需求' },
+  { key: 'vehicle', label: '車輛進出' },
   { key: 'fireProtection', label: '消防防護計畫' },
-  { key: 'fireIsolation', label: '消防隔離申請' },
-  { key: 'outdoor', label: '戶外裝置' },
-  { key: 'coordination', label: '協調會時間' },
-  { key: 'promotion', label: '官網宣傳資料' },
-  { key: 'inspection', label: '園區檢核時間' },
+  { key: 'fireIsolation', label: '消防隔離需求' },
+  { key: 'outdoor', label: '戶外場地' },
+  { key: 'inspection', label: '場地檢查時間' },
 ]
 
 function getSectionStatus(key: string): 'complete' | 'partial' | 'empty' {
@@ -30,14 +28,18 @@ function getSectionStatus(key: string): 'complete' | 'partial' | 'empty' {
   return 'complete'
 }
 
+function sectionPath(key: string): string {
+  return key.replace(/([A-Z])/g, '-$1').toLowerCase()
+}
+
 async function submitApplication() {
   isSubmitting.value = true
   try {
     await $fetch(`/api/applications/${applicationId.value}/submit`, { method: 'POST' })
-    useNotificationStore().add('success', '送出成功', '申請案已成功送出')
+    useNotificationStore().add('success', '送出成功', '申請案已送出')
     navigateTo('/apply')
   } catch {
-    useNotificationStore().add('error', '送出失敗', '請確認所有必填項目已完成')
+    useNotificationStore().add('error', '送出失敗', '請確認必填資料是否完成')
   } finally {
     isSubmitting.value = false
     showConfirm.value = false
@@ -47,15 +49,14 @@ async function submitApplication() {
 
 <template>
   <div>
-    <h1 class="mb-2 text-2xl font-bold text-gray-900">預覽申請</h1>
-    <p class="mb-6 text-sm text-gray-500">請確認所有資料正確後送出申請</p>
+    <h1 class="mb-2 text-2xl font-bold text-gray-900">送出前確認</h1>
+    <p class="mb-6 text-sm text-gray-500">請確認各項申請資料後送出。</p>
 
     <div v-if="status === 'pending'" class="flex justify-center py-12">
       <LucideLoader2 class="h-8 w-8 animate-spin text-teal-700" />
     </div>
 
     <template v-else-if="application">
-      <!-- Section status cards -->
       <div class="space-y-3">
         <div
           v-for="section in sections"
@@ -78,7 +79,7 @@ async function submitApplication() {
             <span class="font-medium text-gray-900">{{ section.label }}</span>
           </div>
           <NuxtLink
-            :to="`/apply/${applicationId}/${section.key.replace(/([A-Z])/g, '-$1').toLowerCase()}`"
+            :to="`/apply/${applicationId}/${sectionPath(section.key)}`"
             class="text-sm text-teal-600 hover:text-teal-700"
           >
             編輯
@@ -86,21 +87,20 @@ async function submitApplication() {
         </div>
       </div>
 
-      <!-- Submit -->
       <div class="mt-8 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
         <h2 class="text-lg font-semibold text-gray-900">送出申請</h2>
         <p class="mt-2 text-sm text-gray-500">
-          送出後將無法修改，園區人員將會審核您的申請。
+          送出後將進入園區審核流程。
         </p>
         <div class="mt-4 flex gap-3">
           <NuxtLink
             :to="`/apply/${applicationId}/faq`"
             class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
           >
-            返回編輯
+            返回修改
           </NuxtLink>
           <button
-            class="rounded-lg bg-teal-700 px-6 py-2 text-sm font-medium text-white hover:bg-teal-800 transition-colors"
+            class="rounded-lg bg-teal-700 px-6 py-2 text-sm font-medium text-white transition-colors hover:bg-teal-800"
             @click="showConfirm = true"
           >
             送出申請
@@ -108,13 +108,12 @@ async function submitApplication() {
         </div>
       </div>
 
-      <!-- Confirmation dialog -->
       <Teleport to="body">
         <div v-if="showConfirm" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
           <div class="mx-4 w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
             <h3 class="text-lg font-semibold text-gray-900">確認送出</h3>
             <p class="mt-2 text-sm text-gray-600">
-              確定要送出此申請案嗎？送出後將無法修改內容。
+              請確認資料已完整填寫，送出後將進入審核流程。
             </p>
             <div class="mt-5 flex justify-end gap-3">
               <button
@@ -129,7 +128,7 @@ async function submitApplication() {
                 @click="submitApplication"
               >
                 <LucideLoader2 v-if="isSubmitting" class="h-4 w-4 animate-spin" />
-                確定送出
+                確認送出
               </button>
             </div>
           </div>

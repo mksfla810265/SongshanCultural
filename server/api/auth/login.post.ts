@@ -44,6 +44,7 @@ export default defineEventHandler(async (event) => {
       email: userData.email,
       name: userData.name,
       role: userData.role,
+      roles: userData.roles ?? (userData.role ? [userData.role] : []),
       ...(!userData.id && !userData.userId ? {} : {}),
     },
   }
