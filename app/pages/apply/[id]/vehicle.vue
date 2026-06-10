@@ -12,21 +12,50 @@ const { data: existing } = await useFetch(`/api/applications/${applicationId}/ve
 
 const validationSchema = toTypedSchema(vehicleSchema)
 
+type LicensePlateEntry = VehicleForm['licensePlates'][number]
+
+function emptyLicensePlateEntry(): LicensePlateEntry {
+  return { plateNumber: '', name: '' }
+}
+
+function normalizeLicensePlates(value: unknown): LicensePlateEntry[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    return [emptyLicensePlateEntry()]
+  }
+
+  return value.map((item) => {
+    if (typeof item === 'string') {
+      return { plateNumber: item, name: '' }
+    }
+
+    if (item && typeof item === 'object') {
+      const entry = item as Partial<LicensePlateEntry>
+      return {
+        plateNumber: entry.plateNumber ?? '',
+        name: entry.name ?? '',
+      }
+    }
+
+    return emptyLicensePlateEntry()
+  })
+}
+
+const existingVehicle = existing.value as Partial<VehicleForm> | null
+const initialValues = {
+  needsVehicleAccess: existingVehicle?.needsVehicleAccess ?? false,
+  vehicleRules: existingVehicle?.vehicleRules ?? {
+    weightLimit5Tons: false,
+    parkingDirection: false,
+    overflowParking: false,
+    noSidewalkEntry: false,
+    speedLimit20: false,
+  },
+  licensePlates: normalizeLicensePlates(existingVehicle?.licensePlates),
+}
+
 const { handleSubmit, values } = useForm<VehicleForm>({
   validationSchema,
-  initialValues: (existing.value as VehicleForm) ?? {
-    needsVehicleAccess: false,
-    vehicleRules: {
-      weightLimit5Tons: false,
-      parkingDirection: false,
-      overflowParking: false,
-      noSidewalkEntry: false,
-      speedLimit20: false,
-    },
-    licensePlates: [''],
-    vehicleEntryTime: '',
-    vehicleMoveBefore10am: false,
-  },
+  initialValues,
 })
 
 // Fields
@@ -46,34 +75,38 @@ const vehicleRuleItems = [
   { field: ruleSpeedLimit, label: '園區內車速不得超過時速20公里' },
 ]
 
-const licensePlates = useField<string[]>('licensePlates')
-const vehicleEntryTime = useField<string>('vehicleEntryTime')
-const vehicleMoveBefore10am = useField<boolean>('vehicleMoveBefore10am')
+const licensePlates = useField<LicensePlateEntry[]>('licensePlates')
+
+const canAddPlate = computed(() =>
+  (licensePlates.value.value ?? []).every(item => item.plateNumber.trim() && item.name.trim())
+)
 
 // License plate management
 function addPlate() {
+  if (!canAddPlate.value) {
+    return
+  }
+
   const plates = licensePlates.value.value ?? []
-  licensePlates.value.value = [...plates, '']
+  licensePlates.value.value = [...plates, emptyLicensePlateEntry()]
 }
 
 function removePlate(index: number) {
   const plates = licensePlates.value.value ?? []
   if (plates.length > 1) {
-    licensePlates.value.value = plates.filter((_: string, i: number) => i !== index)
+    licensePlates.value.value = plates.filter((_: LicensePlateEntry, i: number) => i !== index)
   }
 }
 
-function updatePlate(index: number, value: string) {
+function updatePlate(index: number, field: keyof LicensePlateEntry, value: string) {
   const plates = [...(licensePlates.value.value ?? [])]
-  plates[index] = value.toUpperCase()
+  plates[index] = {
+    ...emptyLicensePlateEntry(),
+    ...plates[index],
+    [field]: field === 'plateNumber' ? value.toUpperCase() : value,
+  }
   licensePlates.value.value = plates
 }
-
-// Entry time options
-const entryTimeOptions = [
-  { value: '10-20', label: '10:00 - 20:00（一般時段）' },
-  { value: '6-10-20-24', label: '06:00 - 10:00 / 20:00 - 24:00（延長時段）' },
-]
 
 // All rules checked
 const allRulesChecked = computed(() =>
@@ -181,20 +214,31 @@ const onSubmit = handleSubmit(async (formValues) => {
             <div
               v-for="(plate, index) in (licensePlates.value.value ?? [])"
               :key="index"
-              class="flex items-center gap-3"
+              class="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
             >
-              <div class="flex-1">
+              <FormField label="車牌號碼" :name="`licensePlates.${index}.plateNumber`" required>
                 <input
-                  :value="plate"
+                  :value="plate.plateNumber"
                   type="text"
                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm uppercase tracking-wider focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                   placeholder="例如：ABC-1234"
-                  @input="updatePlate(index, ($event.target as HTMLInputElement).value)"
+                  @input="updatePlate(index, 'plateNumber', ($event.target as HTMLInputElement).value)"
                 />
-              </div>
+              </FormField>
+
+              <FormField label="姓名" :name="`licensePlates.${index}.name`" required>
+                <input
+                  :value="plate.name"
+                  type="text"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  placeholder="請輸入姓名"
+                  @input="updatePlate(index, 'name', ($event.target as HTMLInputElement).value)"
+                />
+              </FormField>
+
               <button
                 type="button"
-                class="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-30"
+                class="self-end rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-30"
                 :disabled="(licensePlates.value.value ?? []).length <= 1"
                 @click="removePlate(index)"
               >
@@ -204,12 +248,15 @@ const onSubmit = handleSubmit(async (formValues) => {
 
             <button
               type="button"
-              class="flex items-center gap-2 rounded-lg border border-dashed border-gray-300 px-4 py-2.5 text-sm text-gray-500 hover:border-teal-400 hover:text-teal-600 transition-colors w-full justify-center"
+              class="flex items-center gap-2 rounded-lg border border-dashed border-gray-300 px-4 py-2.5 text-sm text-gray-500 hover:border-teal-400 hover:text-teal-600 transition-colors w-full justify-center disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-gray-300 disabled:hover:text-gray-500"
+              :disabled="!canAddPlate"
               @click="addPlate"
             >
               <LucidePlus class="h-4 w-4" />
-              新增車牌
+              新增車牌與姓名
             </button>
+
+            <p v-if="!canAddPlate" class="text-xs text-amber-600">請先填妥目前所有車牌與姓名組合，再新增下一組。</p>
           </div>
 
           <div class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-700">
@@ -217,41 +264,6 @@ const onSubmit = handleSubmit(async (formValues) => {
               車牌號碼將用於車牌辨識系統。請務必確認車牌號碼正確，否則車輛將無法進入園區。
             </p>
           </div>
-        </FormSection>
-
-        <!-- Vehicle Entry Time -->
-        <FormSection title="車輛進場時間" class="mt-6">
-          <FormField label="車輛進場時段" name="vehicleEntryTime" required>
-            <div class="space-y-2">
-              <label
-                v-for="option in entryTimeOptions"
-                :key="option.value"
-                class="flex items-center gap-3 rounded-lg border p-3 cursor-pointer transition-colors"
-                :class="vehicleEntryTime.value.value === option.value
-                  ? 'border-teal-500 bg-teal-50'
-                  : 'border-gray-200 hover:bg-gray-50'"
-              >
-                <input
-                  type="radio"
-                  v-model="vehicleEntryTime.value.value"
-                  :value="option.value"
-                  class="border-gray-300 text-teal-600 focus:ring-teal-500"
-                />
-                <span class="text-sm">{{ option.label }}</span>
-              </label>
-            </div>
-          </FormField>
-
-          <label class="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 mt-4">
-            <input
-              type="checkbox"
-              v-model="vehicleMoveBefore10am.value.value"
-              class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-            />
-            <span class="text-sm text-amber-800">
-              已知悉車輛須於上午 10:00 前移出園區（活動開館日）
-            </span>
-          </label>
         </FormSection>
       </ConditionalField>
 

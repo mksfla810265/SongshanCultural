@@ -20,6 +20,8 @@ const REGULATION_KEYS = [
   'adSlotsAcknowledged',
 ] as const
 
+const FREELY_ACCESSIBLE_STEP_KEYS = new Set(['coordination'])
+
 function getApplyStep(path: string) {
   const match = path.match(/^\/apply\/([^/]+)\/([^/?#]+)/)
   if (!match) return null
@@ -46,6 +48,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const routeStep = getApplyStep(to.path)
   if (!routeStep) return
+  if (FREELY_ACCESSIBLE_STEP_KEYS.has(routeStep.stepKey)) return
 
   const targetIndex = getStepIndex(routeStep.stepKey)
   if (targetIndex <= 0) return

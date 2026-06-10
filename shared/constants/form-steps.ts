@@ -30,9 +30,15 @@ export const FORM_STEPS: FormStep[] = [
   },
   {
     key: 'regulations',
-    label: '場地使用規範',
+    label: '場地相關法規',
     path: '/apply/regulations',
     required: true,
+  },
+  {
+    key: 'coordination',
+    label: '協調時間',
+    path: '/apply/coordination',
+    required: false,
   },
   {
     key: 'basic-info',

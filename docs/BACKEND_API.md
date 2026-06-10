@@ -593,9 +593,10 @@ POST /applications/{id}/copy
     noSidewalkEntry: boolean
     speedLimit20: boolean
   }
-  licensePlates: string[]
-  vehicleEntryTime: '10-20' | '6-10-20-24' | ''
-  vehicleMoveBefore10am: boolean
+  licensePlates: Array<{
+    plateNumber: string
+    name: string
+  }>
 }
 ```
 

@@ -4,19 +4,6 @@ definePageMeta({
 })
 
 const { data: applications, status } = useFetch('/api/applications')
-const isCreating = ref(false)
-
-async function createApplication() {
-  isCreating.value = true
-  try {
-    const result = await $fetch('/api/applications', { method: 'POST', body: {} })
-    navigateTo(`/apply/${(result as any).id}/rules`)
-  } catch (e) {
-    useNotificationStore().add('error', '建立失敗', '無法建立新的申請案')
-  } finally {
-    isCreating.value = false
-  }
-}
 </script>
 
 <template>
@@ -26,14 +13,6 @@ async function createApplication() {
         <h1 class="text-2xl font-bold text-gray-900">場地使用申請</h1>
         <p class="mt-1 text-sm text-gray-500">管理您的場地使用申請案</p>
       </div>
-      <button
-        :disabled="isCreating"
-        class="flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50 transition-colors"
-        @click="createApplication"
-      >
-        <LucidePlus class="h-4 w-4" />
-        新增申請
-      </button>
     </div>
 
     <!-- Loading state -->

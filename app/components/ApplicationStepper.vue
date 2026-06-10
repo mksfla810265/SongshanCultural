@@ -32,6 +32,8 @@ const visibleSteps = computed(() => {
   })
 })
 
+const freelyAccessibleStepKeys = new Set(['coordination'])
+
 const currentStepKey = computed(() => {
   const path = route.path
   const segments = path.split('/')
@@ -49,15 +51,26 @@ function getStepStatus(key: string): 'current' | 'complete' | 'incomplete' {
   return 'incomplete'
 }
 
-function shouldBlockRulesNavigation(index: number) {
+function getStepNumber(index: number) {
+  return visibleSteps.value
+    .slice(0, index + 1)
+    .filter(step => !freelyAccessibleStepKeys.has(step.key))
+    .length
+}
+
+function shouldBlockRulesNavigation(index: number, stepKey: string) {
+  if (freelyAccessibleStepKeys.has(stepKey)) return false
+
   return currentStepKey.value === 'rules'
     && index >= 1
     && hasIncompleteRules.value
 }
 
-function shouldBlockRegulationsNavigation(index: number) {
+function shouldBlockRegulationsNavigation(index: number, stepKey: string) {
+  if (freelyAccessibleStepKeys.has(stepKey)) return false
+
   return currentStepKey.value === 'regulations'
-    && index >= 2
+    && index >= 3
     && hasIncompleteRegulations.value
 }
 
@@ -74,20 +87,20 @@ async function saveAcknowledgementBeforeLeaving(
   })
 }
 
-async function handleStepClick(event: MouseEvent, index: number, navigate: (event?: MouseEvent) => void) {
-  if (shouldBlockRulesNavigation(index)) {
+async function handleStepClick(event: MouseEvent, index: number, stepKey: string, navigate: (event?: MouseEvent) => void) {
+  if (shouldBlockRulesNavigation(index, stepKey)) {
     event.preventDefault()
     notificationStore.add('warning', ruleAcknowledgementTitle, ruleAcknowledgementMessage, 7000)
     return
   }
 
-  if (shouldBlockRegulationsNavigation(index)) {
+  if (shouldBlockRegulationsNavigation(index, stepKey)) {
     event.preventDefault()
     notificationStore.add('warning', regulationsAcknowledgementTitle, regulationsAcknowledgementMessage, 7000)
     return
   }
 
-  if (currentStepKey.value === 'rules' && index >= 1 && isRulesAcknowledgementComplete.value) {
+  if (currentStepKey.value === 'rules' && index >= 1 && !freelyAccessibleStepKeys.has(stepKey) && isRulesAcknowledgementComplete.value) {
     event.preventDefault()
 
     try {
@@ -98,7 +111,7 @@ async function handleStepClick(event: MouseEvent, index: number, navigate: (even
     }
   }
 
-  if (currentStepKey.value === 'regulations' && index >= 2 && isRegulationsAcknowledgementComplete.value) {
+  if (currentStepKey.value === 'regulations' && index >= 3 && !freelyAccessibleStepKeys.has(stepKey) && isRegulationsAcknowledgementComplete.value) {
     event.preventDefault()
 
     try {
@@ -120,10 +133,10 @@ async function handleStepClick(event: MouseEvent, index: number, navigate: (even
       :key="step.key"
     >
       <h3
-        v-if="index === 0 || index === 2"
+        v-if="index === 0 || step.key === 'basic-info'"
         class="mb-3 px-2 text-xs font-semibold uppercase tracking-wider text-gray-400"
         :class="{
-          'mt-4': index === 2,
+          'mt-4': step.key === 'basic-info',
         }"
       >
         {{ index === 0 ? '必要須知' : '申請步驟' }}
@@ -141,7 +154,7 @@ async function handleStepClick(event: MouseEvent, index: number, navigate: (even
             'bg-teal-50 font-medium text-teal-700': getStepStatus(step.key) === 'current',
             'text-gray-700 hover:bg-gray-50': getStepStatus(step.key) !== 'current',
           }"
-          @click="handleStepClick($event, index, navigate)"
+          @click="handleStepClick($event, index, step.key, navigate)"
         >
         <!-- Step indicator -->
         <span
@@ -154,7 +167,8 @@ async function handleStepClick(event: MouseEvent, index: number, navigate: (even
           }"
         >
           <LucideCheck v-if="getStepStatus(step.key) === 'complete'" class="h-3.5 w-3.5" />
-          <span v-else>{{ index + 1 }}</span>
+          <LucideClock v-else-if="step.key === 'coordination'" class="h-3.5 w-3.5" />
+          <span v-else>{{ getStepNumber(index) }}</span>
         </span>
 
         <span class="truncate">{{ step.label }}</span>
@@ -180,7 +194,7 @@ async function handleStepClick(event: MouseEvent, index: number, navigate: (even
         <a
           :href="href"
           class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-          @click="handleStepClick($event, Number.POSITIVE_INFINITY, navigate)"
+          @click="handleStepClick($event, Number.POSITIVE_INFINITY, 'preview', navigate)"
         >
           <LucideEye class="h-4 w-4" />
           預覽申請

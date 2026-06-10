@@ -13,11 +13,24 @@ export const vehicleSchema = z.object({
   }),
 
   // 車號（最晚進場3日前提供）
-  licensePlates: z.array(z.string()).default([]),
+  licensePlates: z.array(z.object({
+    plateNumber: z.string().trim(),
+    name: z.string().trim(),
+  })).default([]),
+}).superRefine((data, ctx) => {
+  if (!data.needsVehicleAccess) {
+    return
+  }
 
-  // 車輛進場時間
-  vehicleEntryTime: z.enum(['10-20', '6-10-20-24', '']).default(''),
-  vehicleMoveBefore10am: z.boolean().default(false),
+  data.licensePlates.forEach((item, index) => {
+    if (!item.plateNumber || !item.name) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['licensePlates', index],
+        message: '請填妥車牌與姓名',
+      })
+    }
+  })
 })
 
 export type VehicleForm = z.infer<typeof vehicleSchema>

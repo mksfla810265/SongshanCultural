@@ -241,7 +241,7 @@ async function onSubmit() {
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">場地使用常用規則</h1>
+        <h1 class="text-2xl font-bold text-gray-900">場地使用規則</h1>
         <p class="mt-1 text-sm text-gray-500">請詳閱以下規則並逐項確認</p>
       </div>
       <div class="flex items-center gap-3">
