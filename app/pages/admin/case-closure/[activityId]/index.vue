@@ -1,265 +1,244 @@
 <script setup lang="ts">
 definePageMeta({ layout: 'admin' })
 
+type ClosureStatus =
+  | 'applicant-filling'
+  | 'pending'
+  | 'review-ops'
+  | 'review-accounting'
+  | 'review-final'
+  | 'completed'
+
+type CaseClosureDetail = {
+  activityId: string
+  activityName?: string
+  organizationName?: string
+  venueName?: string
+  activityPeriod?: string
+  moveOutEndDate?: string
+  closureDueDate?: string
+  closureStatus: ClosureStatus
+  actualUsageTime?: unknown
+  additionalACTime?: unknown
+  extraGarbageBags?: unknown
+  violations?: unknown[]
+  evaluationNotes?: string
+  applicantSignature?: string
+  timestamp?: string
+  approvalChain?: Array<{
+    role: string
+    approved: boolean
+    approver?: string
+    comment?: string
+    timestamp?: string
+  }>
+}
+
 const route = useRoute()
 const activityId = computed(() => route.params.activityId as string)
 
-const { data: caseData, status, refresh } = useFetch(
+const { data: caseData, status, refresh } = useFetch<CaseClosureDetail>(
   computed(() => `/api/admin/case-closure/${activityId.value}`),
 )
 
-const currentTime = ref(new Date().toLocaleString('zh-TW'))
-let timer: ReturnType<typeof setInterval>
-onMounted(() => {
-  timer = setInterval(() => {
-    currentTime.value = new Date().toLocaleString('zh-TW')
-  }, 1000)
-})
-onUnmounted(() => clearInterval(timer))
+const switchingStatus = ref<ClosureStatus | null>(null)
 
-const evaluation = ref('')
-const signature = ref('')
-const submitting = ref(false)
-
-// Approval chain: 維運 -> 業務 -> 會計 -> 決行
-const approvalSteps = [
-  { key: 'ops', label: '維運', icon: 'Settings' },
-  { key: 'business', label: '業務', icon: 'Briefcase' },
-  { key: 'accounting', label: '會計', icon: 'Calculator' },
-  { key: 'final', label: '決行', icon: 'CheckCircle' },
+const statusOptions: Array<{ value: ClosureStatus, label: string, icon: string }> = [
+  { value: 'applicant-filling', label: '活動單位填寫中', icon: 'LucidePencilLine' },
+  { value: 'pending', label: '待結案', icon: 'LucideClock3' },
+  { value: 'review-ops', label: '維運審核中', icon: 'LucideSettings' },
+  { value: 'review-accounting', label: '會計審核中', icon: 'LucideCalculator' },
+  { value: 'review-final', label: '決行審核中', icon: 'LucideCheckCircle2' },
+  { value: 'completed', label: '已結案', icon: 'LucideBadgeCheck' },
 ]
 
-watch(caseData, (val) => {
-  if (val) {
-    evaluation.value = (val as any).evaluation || ''
-  }
-}, { immediate: true })
+const statusLabels = Object.fromEntries(statusOptions.map(item => [item.value, item.label])) as Record<ClosureStatus, string>
 
-async function submitCaseClosure() {
-  submitting.value = true
+const statusColors: Record<ClosureStatus, string> = {
+  'applicant-filling': 'bg-gray-50 text-gray-700 ring-gray-200',
+  pending: 'bg-amber-50 text-amber-700 ring-amber-100',
+  'review-ops': 'bg-blue-50 text-blue-700 ring-blue-100',
+  'review-accounting': 'bg-cyan-50 text-cyan-700 ring-cyan-100',
+  'review-final': 'bg-orange-50 text-orange-700 ring-orange-100',
+  completed: 'bg-green-50 text-green-700 ring-green-100',
+}
+
+const roleLabels: Record<string, string> = {
+  operations: '維運',
+  accounting: '會計',
+  executive: '決行',
+}
+
+const summaryItems = computed(() => {
+  const item = caseData.value
+
+  return [
+    { label: '活動名稱', value: item?.activityName },
+    { label: '活動單位', value: item?.organizationName },
+    { label: '使用場地', value: item?.venueName },
+    { label: '活動期間', value: item?.activityPeriod },
+    { label: '撤場迄日', value: item?.moveOutEndDate },
+    { label: '結案期限', value: item?.closureDueDate },
+  ]
+})
+
+const closureItems = computed(() => {
+  const item = caseData.value
+
+  return [
+    { label: '實際使用時間', value: formatValue(item?.actualUsageTime) },
+    { label: '加開空調時間', value: formatValue(item?.additionalACTime) },
+    { label: '追加垃圾袋', value: formatValue(item?.extraGarbageBags) },
+    { label: '違規紀錄', value: formatValue(item?.violations) },
+    { label: '評估備註', value: item?.evaluationNotes || '未填寫' },
+    { label: '活動單位簽名', value: item?.applicantSignature ? '已簽名' : '未簽名' },
+    { label: '填寫時間', value: formatDateTime(item?.timestamp) },
+  ]
+})
+
+async function switchStatus(nextStatus: ClosureStatus) {
+  if (caseData.value?.closureStatus === nextStatus) {
+    return
+  }
+
+  switchingStatus.value = nextStatus
   try {
-    await $fetch(`/api/admin/case-closure/${activityId.value}`, {
-      method: 'PUT',
-      body: {
-        evaluation: evaluation.value,
-        signature: signature.value,
-        timestamp: new Date().toISOString(),
-      },
+    await $fetch(`/api/admin/case-closure/${activityId.value}/status`, {
+      method: 'POST',
+      body: { status: nextStatus },
     })
-    refresh()
+    await refresh()
   } finally {
-    submitting.value = false
+    switchingStatus.value = null
   }
 }
 
-async function approveStep(step: string) {
-  await $fetch(`/api/admin/case-closure/${activityId.value}/approve`, {
-    method: 'POST',
-    body: {
-      step,
-      timestamp: new Date().toISOString(),
-    },
-  })
-  refresh()
+function formatValue(value: unknown): string {
+  if (value === null || value === undefined || value === '') {
+    return '未填寫'
+  }
+
+  if (Array.isArray(value) && value.length === 0) {
+    return '未填寫'
+  }
+
+  if (typeof value === 'object') {
+    return JSON.stringify(value, null, 2)
+  }
+
+  return String(value)
+}
+
+function formatDateTime(value?: string): string {
+  if (!value) {
+    return '未填寫'
+  }
+
+  return new Date(value).toLocaleString('zh-TW')
 }
 </script>
 
 <template>
   <div>
-    <!-- Loading -->
     <div v-if="status === 'pending'" class="flex justify-center py-12">
       <LucideLoader2 class="h-8 w-8 animate-spin text-teal-700" />
     </div>
 
     <template v-else-if="caseData">
-      <!-- Header -->
       <div class="mb-6">
         <NuxtLink to="/admin/case-closure" class="mb-2 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700">
           <LucideArrowLeft class="h-4 w-4" />
           返回結案列表
         </NuxtLink>
-        <h1 class="text-2xl font-bold text-gray-900">結案詳情</h1>
-        <p class="mt-1 text-sm text-gray-500">供內部人員填寫</p>
-      </div>
-
-      <!-- Current Time -->
-      <div class="mb-4 rounded-lg bg-gray-50 px-4 py-2 text-sm text-gray-600">
-        <span class="font-medium">現在時間：</span>{{ currentTime }}
-      </div>
-
-      <!-- Activity Summary (auto-filled) -->
-      <div class="mb-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 class="mb-4 text-lg font-semibold text-gray-900">活動摘要</h2>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <span class="text-xs text-gray-400">活動名稱</span>
-            <p class="text-sm font-medium text-gray-900">{{ (caseData as any).activityName }}</p>
+            <h1 class="text-2xl font-bold text-gray-900">結案資訊</h1>
+            <p class="mt-1 text-sm text-gray-500">檢視活動資料、結案填寫內容與目前審核狀態。</p>
           </div>
-          <div>
-            <span class="text-xs text-gray-400">申請單位</span>
-            <p class="text-sm font-medium text-gray-700">{{ (caseData as any).organizationName }}</p>
-          </div>
-          <div>
-            <span class="text-xs text-gray-400">活動期間</span>
-            <p class="text-sm font-medium text-gray-700">{{ (caseData as any).activityPeriod }}</p>
-          </div>
-          <div>
-            <span class="text-xs text-gray-400">使用場地</span>
-            <p class="text-sm font-medium text-gray-700">{{ (caseData as any).venueName }}</p>
-          </div>
+          <span
+            class="inline-flex w-fit rounded-full px-3 py-1 text-xs font-medium ring-1"
+            :class="statusColors[caseData.closureStatus]"
+          >
+            {{ statusLabels[caseData.closureStatus] }}
+          </span>
         </div>
       </div>
 
-      <!-- Synced Data -->
-      <div class="mb-6 space-y-4">
-        <!-- Actual Usage Times -->
-        <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h3 class="mb-3 font-semibold text-gray-900">場地實際使用時間</h3>
-          <div v-if="(caseData as any).usageTimes?.length > 0" class="overflow-hidden rounded-lg border border-gray-100">
-            <table class="min-w-full divide-y divide-gray-200">
-              <thead class="bg-gray-50">
-                <tr>
-                  <th class="px-3 py-2 text-left text-xs font-medium text-gray-500">日期</th>
-                  <th class="px-3 py-2 text-left text-xs font-medium text-gray-500">開門</th>
-                  <th class="px-3 py-2 text-left text-xs font-medium text-gray-500">關門</th>
-                  <th class="px-3 py-2 text-left text-xs font-medium text-gray-500">狀態</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-gray-100">
-                <tr v-for="t in (caseData as any).usageTimes" :key="t.date">
-                  <td class="px-3 py-2 text-sm text-gray-900">{{ t.date }}</td>
-                  <td class="px-3 py-2 text-sm" :class="t.openAnomaly ? 'text-red-600 font-medium' : 'text-gray-700'">{{ t.openTime }}</td>
-                  <td class="px-3 py-2 text-sm" :class="t.closeAnomaly ? 'text-red-600 font-medium' : 'text-gray-700'">{{ t.closeTime }}</td>
-                  <td class="px-3 py-2 text-sm">
-                    <span v-if="t.openAnomaly || t.closeAnomaly" class="text-xs text-red-600">異常</span>
-                    <span v-else class="text-xs text-green-600">正常</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+      <section class="mb-6 rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
+        <h2 class="mb-4 text-lg font-semibold text-gray-900">活動資訊</h2>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div v-for="item in summaryItems" :key="item.label">
+            <span class="text-xs text-gray-400">{{ item.label }}</span>
+            <p class="mt-1 whitespace-pre-wrap text-sm font-medium text-gray-800">{{ item.value || '未填寫' }}</p>
           </div>
-          <p v-else class="text-sm text-gray-400">無使用時間紀錄</p>
         </div>
+      </section>
 
-        <!-- AC Extra Time -->
-        <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h3 class="mb-3 font-semibold text-gray-900">加開空調時間</h3>
-          <p class="text-sm text-gray-500">同步自機電空調系統</p>
-          <div v-if="(caseData as any).extraAcTimes?.length > 0" class="mt-3 space-y-2">
-            <div
-              v-for="ac in (caseData as any).extraAcTimes"
-              :key="ac.id"
-              class="rounded-lg bg-blue-50 px-4 py-2 text-sm text-blue-800"
-            >
-              {{ ac.venueName }}：{{ ac.startTime }} - {{ ac.endTime }} ({{ ac.date }})
-            </div>
+      <section class="mb-6 rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
+        <h2 class="mb-4 text-lg font-semibold text-gray-900">結案填寫內容</h2>
+        <div class="divide-y divide-gray-100">
+          <div
+            v-for="item in closureItems"
+            :key="item.label"
+            class="grid gap-2 py-3 sm:grid-cols-[160px_1fr]"
+          >
+            <span class="text-sm font-medium text-gray-500">{{ item.label }}</span>
+            <pre class="whitespace-pre-wrap break-words font-sans text-sm text-gray-800">{{ item.value }}</pre>
           </div>
-          <p v-else class="mt-2 text-sm text-gray-400">無加開空調紀錄</p>
         </div>
+      </section>
 
-        <!-- Extra Garbage Bags -->
-        <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h3 class="mb-3 font-semibold text-gray-900">加購垃圾袋</h3>
-          <p class="text-sm text-gray-500">同步自場務系統</p>
-          <p class="mt-2 text-sm text-gray-700">
-            數量：<span class="font-medium">{{ (caseData as any).garbageBags?.quantity ?? 0 }}</span> 個，
-            金額：<span class="font-medium">NT$ {{ (caseData as any).garbageBags?.totalPrice ?? 0 }}</span>
-          </p>
+      <section class="mb-6 rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
+        <h2 class="mb-4 text-lg font-semibold text-gray-900">狀態切換</h2>
+        <div class="flex flex-wrap gap-2">
+          <button
+            v-for="option in statusOptions"
+            :key="option.value"
+            type="button"
+            class="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors disabled:opacity-60"
+            :class="caseData.closureStatus === option.value
+              ? 'border-teal-700 bg-teal-700 text-white'
+              : 'border-gray-200 bg-white text-gray-700 hover:border-teal-200 hover:bg-teal-50'"
+            :disabled="switchingStatus !== null"
+            @click="switchStatus(option.value)"
+          >
+            <LucideLoader2 v-if="switchingStatus === option.value" class="h-4 w-4 animate-spin" />
+            <component :is="option.icon" v-else class="h-4 w-4" />
+            {{ option.label }}
+          </button>
         </div>
+      </section>
 
-        <!-- Violations -->
-        <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h3 class="mb-3 font-semibold text-gray-900">勸導單</h3>
-          <p class="text-sm text-gray-500">同步自場務系統</p>
-          <div v-if="(caseData as any).violations?.length > 0" class="mt-3 space-y-2">
-            <div
-              v-for="v in (caseData as any).violations"
-              :key="v.id"
-              class="rounded-lg bg-amber-50 px-4 py-2 text-sm text-amber-800"
-            >
-              {{ v.date }} - {{ v.description }}
-            </div>
-          </div>
-          <p v-else class="mt-2 text-sm text-gray-400">無勸導紀錄</p>
-        </div>
-      </div>
-
-      <!-- Evaluation -->
-      <div class="mb-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-        <h3 class="mb-3 font-semibold text-gray-900">場地使用後評估建議</h3>
-        <textarea
-          v-model="evaluation"
-          rows="5"
-          placeholder="請輸入場地使用後評估建議..."
-          class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-        />
-      </div>
-
-      <!-- Signature -->
-      <div class="mb-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-        <h3 class="mb-3 font-semibold text-gray-900">申請單位簽名</h3>
-        <p class="mb-3 text-sm text-gray-500">請活動單位人員簽名後確認</p>
-        <FormSignaturePad
-          v-model="signature"
-          label="申請單位簽名"
-          :width="500"
-          :height="200"
-        />
-      </div>
-
-      <!-- Submit -->
-      <div class="mb-8">
-        <button
-          type="button"
-          class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-6 py-2.5 text-sm font-medium text-white hover:bg-teal-800 transition-colors disabled:opacity-50"
-          :disabled="submitting || !evaluation"
-          @click="submitCaseClosure"
-        >
-          <LucideLoader2 v-if="submitting" class="h-4 w-4 animate-spin" />
-          <LucideSave v-else class="h-4 w-4" />
-          儲存結案資料
-        </button>
-      </div>
-
-      <!-- Approval Chain -->
-      <div class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-        <h3 class="mb-4 font-semibold text-gray-900">結案審核流程</h3>
-        <p class="mb-4 text-sm text-gray-500">結案資料讓以下單位人員審核，系統紀錄審核時間</p>
-
-        <div class="flex items-center gap-2">
-          <template v-for="(step, idx) in approvalSteps" :key="step.key">
-            <!-- Connector -->
-            <div v-if="idx > 0" class="h-0.5 w-8 bg-gray-200" :class="{ 'bg-green-400': (caseData as any).approvals?.[step.key] }" />
-
-            <!-- Step -->
-            <div
-              class="flex flex-col items-center gap-2 rounded-lg border p-4 min-w-[120px]"
-              :class="(caseData as any).approvals?.[step.key] ? 'border-green-200 bg-green-50' : 'border-gray-200'"
-            >
-              <component
-                :is="`Lucide${step.icon}`"
-                class="h-6 w-6"
-                :class="(caseData as any).approvals?.[step.key] ? 'text-green-600' : 'text-gray-400'"
-              />
-              <span class="text-sm font-medium" :class="(caseData as any).approvals?.[step.key] ? 'text-green-700' : 'text-gray-600'">
-                {{ step.label }}
-              </span>
-              <template v-if="(caseData as any).approvals?.[step.key]">
-                <span class="text-xs text-green-600">已審核</span>
-                <span class="text-xs text-gray-400">{{ (caseData as any).approvals[step.key].time }}</span>
-              </template>
-              <button
-                v-else
-                type="button"
-                class="rounded-md bg-teal-700 px-3 py-1 text-xs font-medium text-white hover:bg-teal-800 transition-colors"
-                @click="approveStep(step.key)"
+      <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
+        <h2 class="mb-4 text-lg font-semibold text-gray-900">審核紀錄</h2>
+        <div v-if="caseData.approvalChain?.length" class="space-y-3">
+          <div
+            v-for="step in caseData.approvalChain"
+            :key="step.role"
+            class="rounded-lg border border-gray-100 bg-gray-50 p-4"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <p class="font-medium text-gray-900">{{ roleLabels[step.role] || step.role }}</p>
+              <span
+                class="rounded-full px-2.5 py-1 text-xs font-medium"
+                :class="step.approved ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'"
               >
-                審核通過
-              </button>
+                {{ step.approved ? '已核准' : '未核准' }}
+              </span>
             </div>
-          </template>
+            <p class="mt-2 text-sm text-gray-500">
+              {{ step.approver || '尚無審核人' }} · {{ formatDateTime(step.timestamp) }}
+            </p>
+            <p v-if="step.comment" class="mt-2 whitespace-pre-wrap text-sm text-gray-700">{{ step.comment }}</p>
+          </div>
         </div>
-      </div>
+        <p v-else class="text-sm text-gray-400">尚無審核紀錄。</p>
+      </section>
     </template>
+
+    <div v-else class="rounded-lg border-2 border-dashed border-gray-200 p-12 text-center">
+      <LucideFileQuestion class="mx-auto h-12 w-12 text-gray-300" />
+      <p class="mt-4 text-gray-500">找不到這筆結案資料。</p>
+    </div>
   </div>
 </template>
