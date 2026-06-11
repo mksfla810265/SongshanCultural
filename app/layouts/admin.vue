@@ -53,7 +53,7 @@ const navGroups = computed<NavItem[]>(() => {
       to: '/admin/operations',
       resource: 'operations',
       children: [
-        { label: '維運總覽', icon: 'layout-dashboard', to: '/admin/operations', resource: 'operations' },
+        { label: '被指派活動', icon: 'layout-dashboard', to: '/admin/operations', resource: 'operations' },
         ...managementChildren('/admin/operations', 'operations'),
       ],
     })

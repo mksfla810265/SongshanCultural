@@ -26,6 +26,10 @@ interface AssignmentItem {
     assignee: StaffUser
     assignedAt?: string
   } | null
+  assignments?: {
+    assignee: StaffUser
+    assignedAt?: string
+  }[]
 }
 
 const { data: staff } = useFetch<StaffUser[]>('/api/admin/staff', {
@@ -36,19 +40,21 @@ const { data: assignments, status, refresh } = useFetch<AssignmentItem[]>('/api/
   query: computed(() => ({ department: props.department })),
 })
 
-const selectedAssignees = reactive<Record<string, string>>({})
+const selectedAssignees = reactive<Record<string, string[]>>({})
 const savingId = ref<string | null>(null)
 const errorMessage = ref('')
 
 watch(assignments, (items) => {
   for (const item of items || []) {
-    selectedAssignees[item.id] = item.assignment?.assignee.id || ''
+    const assigneeIds = item.assignments?.length
+      ? item.assignments.map((assignment) => assignment.assignee.id)
+      : (item.assignment?.assignee.id ? [item.assignment.assignee.id] : [])
+
+    selectedAssignees[item.id] = assigneeIds
   }
 }, { immediate: true })
 
 async function saveAssignment(applicationId: string) {
-  if (!selectedAssignees[applicationId]) return
-
   savingId.value = applicationId
   errorMessage.value = ''
 
@@ -58,7 +64,7 @@ async function saveAssignment(applicationId: string) {
       body: {
         department: props.department,
         applicationId,
-        assigneeId: selectedAssignees[applicationId],
+        assigneeIds: selectedAssignees[applicationId] || [],
       },
     })
     await refresh()
@@ -98,16 +104,26 @@ async function saveAssignment(applicationId: string) {
             <td class="px-4 py-3 text-sm text-gray-600">{{ item.organizationName || '-' }}</td>
             <td class="px-4 py-3 text-sm text-gray-600">{{ item.activityStartDate || '-' }} ~ {{ item.activityEndDate || '-' }}</td>
             <td class="px-4 py-3">
-              <select v-model="selectedAssignees[item.id]" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
-                <option value="">未指派</option>
-                <option v-for="person in staff || []" :key="person.id" :value="person.id">
-                  {{ person.name }}（{{ ROLE_LABELS[person.role] }}）
-                </option>
-              </select>
+              <div class="grid gap-2 sm:grid-cols-2">
+                <label
+                  v-for="person in staff || []"
+                  :key="person.id"
+                  class="flex items-center gap-2 rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-700"
+                >
+                  <input
+                    v-model="selectedAssignees[item.id]"
+                    type="checkbox"
+                    :value="person.id"
+                    class="h-4 w-4 rounded border-gray-300 text-teal-700 focus:ring-teal-500"
+                  >
+                  <span>{{ person.name }}（{{ ROLE_LABELS[person.role] }}）</span>
+                </label>
+              </div>
+              <p v-if="!(staff || []).length" class="text-sm text-gray-500">目前沒有可指派人員</p>
             </td>
             <td class="px-4 py-3 text-right">
               <button
-                :disabled="savingId === item.id || !selectedAssignees[item.id]"
+                :disabled="savingId === item.id"
                 class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
                 @click="saveAssignment(item.id)"
               >

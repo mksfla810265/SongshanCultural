@@ -1,18 +1,552 @@
 <script setup lang="ts">
+import dayjs from 'dayjs'
+import { getVenueNames } from '~~/shared/constants/venues'
+import type { Role } from '~~/shared/constants/roles'
+
 definePageMeta({ layout: 'admin' })
+
+interface StaffUser {
+  id: string
+  name: string
+  email: string
+  role: Role
+}
+
+interface ActivityAssignment {
+  id: string
+  assignee: StaffUser
+  assigner?: StaffUser | null
+  assignedAt?: string
+}
+
+interface ActivityAttachment {
+  id: string
+  fileId?: string
+  section: string
+  label: string
+  name: string
+  filename?: string
+  size?: number
+  mimeType?: string
+  missing?: boolean
+}
+
+interface CoordinationMeeting {
+  meetingAt?: string | null
+  setAt?: string | null
+  setBy?: StaffUser | null
+}
+
+interface AssignedActivity {
+  id: string
+  activityName?: string
+  organizationName?: string
+  venueIds?: string[]
+  venueName?: string
+  moveInStartDate?: string
+  moveInEndDate?: string
+  activityStartDate?: string
+  activityEndDate?: string
+  moveOutStartDate?: string
+  moveOutEndDate?: string
+  primaryContact?: {
+    name?: string
+    phone?: string
+    email?: string
+  }
+  activityType?: string
+  admissionType?: string
+  activityDescription?: string
+  coordinationMeeting?: CoordinationMeeting
+  status: string
+  assignments?: ActivityAssignment[]
+  attachments?: ActivityAttachment[]
+}
+
+const today = dayjs().format('YYYY-MM-DD')
+const centerDate = ref(today)
+const selectedDate = ref(today)
+const slideDirection = ref<'left' | 'right'>('right')
+const meetingModalActivity = ref<AssignedActivity | null>(null)
+const meetingDateInput = ref('')
+const meetingHourInput = ref('09')
+const meetingMinuteInput = ref('00')
+const meetingSaving = ref(false)
+const meetingError = ref('')
+const meetingHourOptions = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
+const meetingMinuteOptions = ['00', '10', '20', '30', '40', '50']
+
+const { data: activities, status, error } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
+  query: computed(() => ({ date: selectedDate.value })),
+  watch: [selectedDate],
+})
+
+const visibleDates = computed(() =>
+  Array.from({ length: 7 }, (_, index) => dayjs(centerDate.value).add(index - 3, 'day')),
+)
+
+const weekStartDate = computed(() => visibleDates.value[0].format('YYYY-MM-DD'))
+const weekEndDate = computed(() => visibleDates.value[6].format('YYYY-MM-DD'))
+const selectedDateTitle = computed(() => dayjs(selectedDate.value).format('YYYY/MM/DD'))
+
+const { data: activityCounts } = useFetch<Record<string, number>>('/api/admin/operations/assigned-activity-counts', {
+  query: computed(() => ({
+    startDate: weekStartDate.value,
+    endDate: weekEndDate.value,
+  })),
+  watch: [weekStartDate, weekEndDate],
+  default: () => ({}),
+})
+
+function weekdayLabel(date: dayjs.Dayjs) {
+  return ['日', '一', '二', '三', '四', '五', '六'][date.day()]
+}
+
+function selectDate(date: dayjs.Dayjs) {
+  selectedDate.value = date.format('YYYY-MM-DD')
+}
+
+function shiftWeek(days: number) {
+  slideDirection.value = days > 0 ? 'right' : 'left'
+  const nextCenter = dayjs(centerDate.value).add(days, 'day').format('YYYY-MM-DD')
+  centerDate.value = nextCenter
+  selectedDate.value = nextCenter
+}
+
+function activityCount(date: dayjs.Dayjs) {
+  return activityCounts.value?.[date.format('YYYY-MM-DD')] || 0
+}
+
+function venueText(activity: AssignedActivity) {
+  if (activity.venueName) return activity.venueName
+  const names = getVenueNames(activity.venueIds || [])
+  return names.length ? names.join('、') : '-'
+}
+
+function assigneeText(activity: AssignedActivity) {
+  const names = (activity.assignments || []).map((assignment) => assignment.assignee.name)
+  return names.length ? names.join('、') : '-'
+}
+
+function assignerText(activity: AssignedActivity) {
+  const assignment = activity.assignments?.find((item) => item.assigner)
+  return assignment?.assigner?.name ? `由 ${assignment.assigner.name} 指派` : ''
+}
+
+function formatSize(bytes?: number) {
+  if (!bytes) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function downloadUrl(attachment: ActivityAttachment) {
+  return `/api/files/${attachment.fileId || attachment.id}/download`
+}
+
+function formatDateTime(value?: string | null) {
+  if (!value) return ''
+  return dayjs(value).format('YYYY/MM/DD HH:mm')
+}
+
+function roundUpToTenMinutes(value: dayjs.Dayjs) {
+  const remainder = value.minute() % 10
+  return (remainder ? value.add(10 - remainder, 'minute') : value)
+    .second(0)
+    .millisecond(0)
+}
+
+function setMeetingInputParts(value: dayjs.Dayjs) {
+  meetingDateInput.value = value.format('YYYY-MM-DD')
+  meetingHourInput.value = value.format('HH')
+  meetingMinuteInput.value = value.format('mm')
+}
+
+function defaultMeetingTime() {
+  const baseDate = dayjs(selectedDate.value)
+
+  if (baseDate.isSame(dayjs(), 'day')) {
+    return roundUpToTenMinutes(dayjs())
+  }
+
+  return baseDate.hour(9).minute(0).second(0).millisecond(0)
+}
+
+function meetingAtPayload() {
+  if (!meetingDateInput.value) return null
+  return `${meetingDateInput.value}T${meetingHourInput.value}:${meetingMinuteInput.value}`
+}
+
+function openMeetingModal(activity: AssignedActivity) {
+  meetingModalActivity.value = activity
+  setMeetingInputParts(
+    activity.coordinationMeeting?.meetingAt
+      ? dayjs(activity.coordinationMeeting.meetingAt)
+      : defaultMeetingTime(),
+  )
+  meetingError.value = ''
+}
+
+function closeMeetingModal(force = false) {
+  if (meetingSaving.value && !force) return
+  meetingModalActivity.value = null
+  meetingDateInput.value = ''
+  meetingHourInput.value = '09'
+  meetingMinuteInput.value = '00'
+  meetingError.value = ''
+}
+
+async function saveMeetingTime() {
+  if (!meetingModalActivity.value) return
+
+  meetingSaving.value = true
+  meetingError.value = ''
+
+  try {
+    const payload = await $fetch<CoordinationMeeting>(`/api/admin/operations/activities/${meetingModalActivity.value.id}/coordination-meeting`, {
+      method: 'POST',
+      body: {
+        meetingAt: meetingAtPayload(),
+      },
+    })
+
+    const target = activities.value?.find((activity) => activity.id === meetingModalActivity.value?.id)
+    if (target) {
+      target.coordinationMeeting = payload
+    }
+    closeMeetingModal(true)
+  } catch (error: any) {
+    meetingError.value = error?.data?.message || error?.message || '儲存協調會議時間失敗'
+  } finally {
+    meetingSaving.value = false
+  }
+}
 </script>
 
 <template>
   <div class="space-y-6">
     <div>
-      <h1 class="text-2xl font-semibold text-gray-900">維運總覽</h1>
+      <h1 class="text-2xl font-semibold text-gray-900">被指派活動</h1>
+      <p class="mt-1 text-sm text-gray-500">依日期查看維運被指派的活動資料</p>
     </div>
 
-    <div class="grid gap-4 md:grid-cols-2">
-      <NuxtLink to="/admin/operations/assignments" class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm hover:border-teal-300">
-        <LucideUserCheck class="h-6 w-6 text-teal-700" />
-        <h2 class="mt-3 font-semibold text-gray-900">活動指派</h2>
-      </NuxtLink>
+    <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+      <div class="grid grid-cols-[auto_1fr_auto] items-center gap-3">
+        <button
+          type="button"
+          class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-gray-200 text-gray-600 hover:border-teal-300 hover:text-teal-700"
+          title="往前七天"
+          @click="shiftWeek(-7)"
+        >
+          <LucideChevronLeft class="h-5 w-5" />
+        </button>
+
+        <div class="overflow-x-auto overflow-y-hidden">
+          <Transition :name="slideDirection === 'right' ? 'week-slide-right' : 'week-slide-left'" mode="out-in">
+            <div :key="centerDate" class="grid min-w-[28rem] grid-cols-7 gap-2">
+              <button
+                v-for="date in visibleDates"
+                :key="date.format('YYYY-MM-DD')"
+                type="button"
+                class="relative min-h-16 rounded-md border px-2 py-2 text-center transition-colors"
+                :class="[
+                  selectedDate === date.format('YYYY-MM-DD')
+                    ? 'border-teal-600 bg-teal-50 text-teal-800'
+                    : 'border-gray-200 bg-white text-gray-700 hover:border-teal-300',
+                  date.format('YYYY-MM-DD') === today ? 'ring-1 ring-teal-200' : '',
+                ]"
+                @click="selectDate(date)"
+              >
+                <span
+                  class="absolute right-1.5 top-1.5 min-w-5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-4"
+                  :class="activityCount(date) > 0 ? 'bg-teal-700 text-white' : 'bg-gray-100 text-gray-400'"
+                >
+                  {{ activityCount(date) }}
+                </span>
+                <span class="block text-xs">週{{ weekdayLabel(date) }}</span>
+                <span class="mt-1 block text-sm font-semibold">{{ date.format('MM/DD') }}</span>
+                <span v-if="date.format('YYYY-MM-DD') === today" class="mt-1 block text-[11px] text-teal-700">今天</span>
+              </button>
+            </div>
+          </Transition>
+        </div>
+
+        <button
+          type="button"
+          class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-gray-200 text-gray-600 hover:border-teal-300 hover:text-teal-700"
+          title="往後七天"
+          @click="shiftWeek(7)"
+        >
+          <LucideChevronRight class="h-5 w-5" />
+        </button>
+      </div>
     </div>
+
+    <div class="flex items-center justify-between">
+      <h2 class="text-lg font-semibold text-gray-900">{{ selectedDateTitle }} 被指派活動</h2>
+      <span class="text-sm text-gray-500">共 {{ (activities || []).length }} 筆</span>
+    </div>
+
+    <p v-if="error" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+      活動資料載入失敗
+    </p>
+
+    <div v-if="status === 'pending'" class="flex justify-center py-12">
+      <LucideLoader2 class="h-8 w-8 animate-spin text-teal-700" />
+    </div>
+
+    <div v-else-if="activities && activities.length > 0" class="space-y-4">
+      <div
+        v-for="activity in activities"
+        :key="activity.id"
+        class="rounded-lg border border-gray-200 bg-white shadow-sm"
+      >
+        <div class="border-b border-gray-100 p-5">
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h3 class="font-semibold text-gray-900">{{ activity.activityName || '未命名活動' }}</h3>
+              <p class="mt-1 text-sm text-gray-500">{{ activity.organizationName || '-' }}</p>
+            </div>
+            <div class="flex flex-col items-start gap-1 sm:items-end">
+              <span class="inline-flex w-fit rounded-md bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
+                #{{ activity.id }}
+              </span>
+              <span v-if="assignerText(activity)" class="text-xs text-gray-500">
+                {{ assignerText(activity) }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <span class="text-xs text-gray-400">活動期間</span>
+            <p class="text-sm font-medium text-gray-700">{{ activity.activityStartDate || '-' }} ~ {{ activity.activityEndDate || '-' }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">進場期間</span>
+            <p class="text-sm font-medium text-gray-700">{{ activity.moveInStartDate || '-' }} ~ {{ activity.moveInEndDate || '-' }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">撤場期間</span>
+            <p class="text-sm font-medium text-gray-700">{{ activity.moveOutStartDate || '-' }} ~ {{ activity.moveOutEndDate || '-' }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">使用場地</span>
+            <p class="text-sm font-medium text-gray-700">{{ venueText(activity) }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">主要聯絡人</span>
+            <p class="text-sm font-medium text-gray-700">{{ activity.primaryContact?.name || '-' }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">聯絡電話</span>
+            <p class="text-sm font-medium text-gray-700">{{ activity.primaryContact?.phone || '-' }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">指派人員</span>
+            <p class="text-sm font-medium text-gray-700">{{ assigneeText(activity) }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">狀態</span>
+            <p class="text-sm font-medium text-gray-700">{{ activity.status }}</p>
+          </div>
+          <div class="sm:col-span-2 lg:col-span-4">
+            <span class="text-xs text-gray-400">活動描述</span>
+            <p class="mt-1 whitespace-pre-line text-sm text-gray-700">{{ activity.activityDescription || '-' }}</p>
+          </div>
+        </div>
+
+        <div class="border-t border-gray-100 px-5 py-4">
+          <div class="mb-3 flex items-center gap-2 text-sm font-medium text-gray-800">
+            <LucidePaperclip class="h-4 w-4 text-teal-700" />
+            附件
+          </div>
+
+          <div v-if="activity.attachments?.length" class="grid gap-2 lg:grid-cols-2">
+            <div
+              v-for="attachment in activity.attachments"
+              :key="`${attachment.label}-${attachment.id}`"
+              class="flex items-center justify-between gap-3 rounded-md border border-gray-200 px-3 py-2"
+            >
+              <div class="min-w-0">
+                <p class="truncate text-sm font-medium text-gray-800">
+                  {{ attachment.label }}：{{ attachment.name }}
+                </p>
+                <p class="mt-0.5 text-xs text-gray-500">
+                  {{ attachment.section }}
+                  <span v-if="formatSize(attachment.size)"> · {{ formatSize(attachment.size) }}</span>
+                  <span v-if="attachment.missing" class="text-red-600"> · 檔案不存在</span>
+                </p>
+              </div>
+
+              <a
+                v-if="!attachment.missing"
+                :href="downloadUrl(attachment)"
+                :download="attachment.name"
+                class="inline-flex shrink-0 items-center gap-1 rounded-md border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:border-teal-300 hover:text-teal-700"
+              >
+                <LucideDownload class="h-3.5 w-3.5" />
+                下載
+              </a>
+            </div>
+          </div>
+
+          <p v-else class="text-sm text-gray-500">此活動沒有附件</p>
+        </div>
+
+        <div class="border-t border-gray-100 px-5 py-4">
+          <div class="mb-3 flex items-center gap-2 text-sm font-medium text-gray-800">
+            <LucideSettings class="h-4 w-4 text-teal-700" />
+            操作
+          </div>
+
+          <div class="flex w-full flex-col gap-3 rounded-md border border-gray-200 bg-gray-50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between lg:max-w-xl">
+            <div>
+              <p class="text-sm font-medium text-gray-800">協調會議時間</p>
+              <p class="mt-1 text-sm text-gray-600">
+                <span v-if="activity.coordinationMeeting?.meetingAt">
+                  {{ formatDateTime(activity.coordinationMeeting.meetingAt) }}
+                  <span v-if="activity.coordinationMeeting.setBy?.name" class="text-xs text-gray-500">
+                    · 由 {{ activity.coordinationMeeting.setBy.name }} 設定
+                  </span>
+                </span>
+                <span v-else>尚未設定</span>
+              </p>
+            </div>
+
+            <button
+              type="button"
+              class="inline-flex w-fit items-center gap-2 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
+              @click="openMeetingModal(activity)"
+            >
+              <LucideCalendarClock class="h-4 w-4" />
+              設定時間
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-else class="rounded-lg border-2 border-dashed border-gray-200 p-12 text-center">
+      <LucideCalendarX class="mx-auto h-12 w-12 text-gray-300" />
+      <p class="mt-4 text-gray-500">此日期沒有被指派活動</p>
+    </div>
+
+    <Teleport to="body">
+      <div
+        v-if="meetingModalActivity"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+        @click.self="closeMeetingModal"
+      >
+        <div class="w-full max-w-md rounded-lg bg-white shadow-xl">
+          <div class="border-b border-gray-100 px-5 py-4">
+            <div class="flex items-start justify-between gap-4">
+              <div>
+                <h2 class="text-lg font-semibold text-gray-900">設定協調會議時間</h2>
+                <p class="mt-1 text-sm text-gray-500">{{ meetingModalActivity.activityName || '未命名活動' }}</p>
+              </div>
+              <button
+                type="button"
+                class="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                @click="closeMeetingModal"
+              >
+                <LucideX class="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-4 px-5 py-4">
+            <div class="grid gap-3 sm:grid-cols-[1fr_6rem_6rem]">
+              <div>
+              <span class="mb-1 block text-sm font-medium text-gray-700">會議日期與時間</span>
+              <input
+                v-model="meetingDateInput"
+                type="date"
+                class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              >
+              </div>
+
+              <div>
+                <span class="mb-1 block text-sm font-medium text-gray-700">時</span>
+                <select
+                  v-model="meetingHourInput"
+                  class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                >
+                  <option v-for="hour in meetingHourOptions" :key="hour" :value="hour">
+                    {{ hour }}
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <span class="mb-1 block text-sm font-medium text-gray-700">分</span>
+                <select
+                  v-model="meetingMinuteInput"
+                  class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                >
+                  <option v-for="minute in meetingMinuteOptions" :key="minute" :value="minute">
+                    {{ minute }}
+                  </option>
+                </select>
+              </div>
+            </div>
+
+            <p v-if="meetingError" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {{ meetingError }}
+            </p>
+          </div>
+
+          <div class="flex items-center justify-end gap-2 border-t border-gray-100 px-5 py-4">
+            <button
+              type="button"
+              class="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              :disabled="meetingSaving"
+              @click="closeMeetingModal"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
+              :disabled="meetingSaving"
+              @click="saveMeetingTime"
+            >
+              <LucideLoader2 v-if="meetingSaving" class="h-4 w-4 animate-spin" />
+              儲存
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
+
+<style scoped>
+.week-slide-right-enter-active,
+.week-slide-right-leave-active,
+.week-slide-left-enter-active,
+.week-slide-left-leave-active {
+  transition: opacity 180ms ease, transform 220ms ease;
+}
+
+.week-slide-right-enter-from {
+  opacity: 0;
+  transform: translateX(24px);
+}
+
+.week-slide-right-leave-to {
+  opacity: 0;
+  transform: translateX(-24px);
+}
+
+.week-slide-left-enter-from {
+  opacity: 0;
+  transform: translateX(-24px);
+}
+
+.week-slide-left-leave-to {
+  opacity: 0;
+  transform: translateX(24px);
+}
+</style>
