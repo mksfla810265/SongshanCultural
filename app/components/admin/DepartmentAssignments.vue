@@ -33,7 +33,7 @@ interface AssignmentItem {
 }
 
 const { data: staff } = useFetch<StaffUser[]>('/api/admin/staff', {
-  query: computed(() => ({ department: props.department })),
+  query: computed(() => ({ department: props.department, includeAdmins: true })),
 })
 
 const { data: assignments, status, refresh } = useFetch<AssignmentItem[]>('/api/admin/assignments', {

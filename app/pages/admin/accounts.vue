@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ACCOUNT_MANAGEMENT_ROLES, type Role } from '~~/shared/constants/roles'
+import { ACCOUNT_MANAGEMENT_ROLES, ROLE_LABELS, type Role } from '~~/shared/constants/roles'
 
 definePageMeta({
   layout: 'admin',
@@ -16,40 +16,18 @@ interface StaffUser {
   isActive: boolean
 }
 
-const roleLabels: Record<Role, string> = {
-  applicant: '申請人',
-  admin: '管理員',
-  operations_manager: '維運管理人員',
-  operations_staff: '維運一般人員',
-  venue_manager: '場地管理人員',
-  venue_staff: '場地一般人員',
-  security_manager: '保全管理人員',
-  security_staff: '保全一般人員',
-  electrical_manager: '機電管理人員',
-  electrical_staff: '機電一般人員',
-  business_manager: '業務管理人員',
-  business_staff: '業務一般人員',
-  case_closure_manager: '結案管理人員',
-  case_closure_staff: '結案一般人員',
-}
-
 const roleGroups = [
-  { label: '系統', roles: ['admin'] as Role[] },
+  { label: '管理員', roles: ['admin'] as Role[] },
   { label: '維運', roles: ['operations_manager', 'operations_staff'] as Role[] },
-  { label: '場地', roles: ['venue_manager', 'venue_staff'] as Role[] },
-  { label: '保全', roles: ['security_manager', 'security_staff'] as Role[] },
-  { label: '機電', roles: ['electrical_manager', 'electrical_staff'] as Role[] },
+  { label: '場務', roles: ['venue_ops'] as Role[] },
+  { label: '保全', roles: ['security'] as Role[] },
+  { label: '機電', roles: ['electrical'] as Role[] },
   { label: '業務', roles: ['business_manager', 'business_staff'] as Role[] },
-  { label: '結案', roles: ['case_closure_manager', 'case_closure_staff'] as Role[] },
 ]
 
 const managerToStaff: Partial<Record<Role, Role>> = {
   operations_manager: 'operations_staff',
-  venue_manager: 'venue_staff',
-  security_manager: 'security_staff',
-  electrical_manager: 'electrical_staff',
   business_manager: 'business_staff',
-  case_closure_manager: 'case_closure_staff',
 }
 
 const { data: staff, status, refresh } = useFetch<StaffUser[]>('/api/admin/staff')
@@ -105,12 +83,12 @@ function isRoleLocked(role: Role): boolean {
 
 function coveredStaffLabel(role: Role): string {
   const staffRole = managerToStaff[role]
-  return staffRole ? roleLabels[staffRole] : ''
+  return staffRole ? ROLE_LABELS[staffRole] : ''
 }
 
 async function createUser() {
   if (form.roles.length === 0) {
-    errorMessage.value = '請至少勾選一種角色'
+    errorMessage.value = '請至少選擇一個權限'
     return
   }
 
@@ -144,22 +122,22 @@ async function createUser() {
   <div class="space-y-6">
     <div>
       <h1 class="text-2xl font-semibold text-gray-900">帳號管理</h1>
-      <p class="mt-1 text-sm text-gray-500">只有管理員可以新增帳號；管理人員已包含該單位一般人員權限。</p>
+      <p class="mt-1 text-sm text-gray-500">管理後臺人員帳號與權限</p>
     </div>
 
     <form class="rounded-lg border border-gray-200 bg-white p-5" @submit.prevent="createUser">
       <div class="grid gap-4 md:grid-cols-3">
         <label class="space-y-1">
           <span class="text-sm font-medium text-gray-700">姓名</span>
-          <input v-model="form.name" required class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" />
+          <input v-model="form.name" required class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
         </label>
         <label class="space-y-1">
-          <span class="text-sm font-medium text-gray-700">帳號</span>
-          <input v-model="form.email" required type="email" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" />
+          <span class="text-sm font-medium text-gray-700">Email</span>
+          <input v-model="form.email" required type="email" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
         </label>
         <label class="space-y-1">
           <span class="text-sm font-medium text-gray-700">密碼</span>
-          <input v-model="form.password" required type="password" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" />
+          <input v-model="form.password" required type="password" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
         </label>
       </div>
 
@@ -174,52 +152,69 @@ async function createUser() {
                 :checked="hasRole(role)"
                 :disabled="isRoleLocked(role)"
                 @change="toggleRole(role, ($event.target as HTMLInputElement).checked)"
-              />
+              >
               <span>
-                <span class="font-medium text-gray-800">{{ roleLabels[role] }}</span>
+                <span class="font-medium text-gray-800">{{ ROLE_LABELS[role] }}</span>
                 <span v-if="managerToStaff[role]" class="block text-xs text-gray-500">包含 {{ coveredStaffLabel(role) }} 權限</span>
-                <span v-if="isCoveredByManager(role)" class="block text-xs text-teal-700">已由管理人員角色涵蓋</span>
               </span>
             </label>
           </div>
         </fieldset>
       </div>
 
-      <div class="mt-5 flex items-center gap-3">
-        <button type="submit" :disabled="saving" class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50">
-          <LucideUserPlus class="h-4 w-4" />
+      <p v-if="errorMessage" class="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+        {{ errorMessage }}
+      </p>
+
+      <div class="mt-5 flex justify-end">
+        <button
+          type="submit"
+          :disabled="saving"
+          class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60"
+        >
+          <LucideLoader2 v-if="saving" class="h-4 w-4 animate-spin" />
           新增帳號
         </button>
-        <p v-if="errorMessage" class="text-sm text-red-600">{{ errorMessage }}</p>
       </div>
     </form>
 
-    <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
-      <table class="min-w-full divide-y divide-gray-200">
-        <thead class="bg-gray-50">
-          <tr>
-            <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">姓名</th>
-            <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">帳號</th>
-            <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">角色</th>
-            <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500">狀態</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr v-if="status === 'pending'">
-            <td colspan="4" class="px-4 py-6 text-center text-sm text-gray-500">載入中</td>
-          </tr>
-          <tr v-for="item in staff || []" :key="item.id">
-            <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ item.name }}</td>
-            <td class="px-4 py-3 text-sm text-gray-600">{{ item.email }}</td>
-            <td class="px-4 py-3 text-sm text-gray-600">
-              {{ roleList(item).map((role) => roleLabels[role]).join('、') }}
-            </td>
-            <td class="px-4 py-3 text-sm" :class="item.isActive ? 'text-green-700' : 'text-gray-500'">
-              {{ item.isActive ? '啟用' : '停用' }}
-            </td>
-          </tr>
-        </tbody>
-      </table>
+    <div class="rounded-lg border border-gray-200 bg-white">
+      <div class="border-b border-gray-100 px-5 py-4">
+        <h2 class="font-semibold text-gray-900">帳號列表</h2>
+      </div>
+
+      <div v-if="status === 'pending'" class="flex justify-center py-10">
+        <LucideLoader2 class="h-7 w-7 animate-spin text-teal-700" />
+      </div>
+
+      <div v-else class="divide-y divide-gray-100">
+        <div v-for="staffUser in staff || []" :key="staffUser.id" class="grid gap-3 px-5 py-4 md:grid-cols-[1fr_1.5fr_2fr_auto] md:items-center">
+          <div>
+            <p class="font-medium text-gray-900">{{ staffUser.name }}</p>
+            <p class="text-xs text-gray-500">#{{ staffUser.id }}</p>
+          </div>
+          <p class="text-sm text-gray-600">{{ staffUser.email }}</p>
+          <div class="flex flex-wrap gap-1.5">
+            <span
+              v-for="role in roleList(staffUser)"
+              :key="role"
+              class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700"
+            >
+              {{ ROLE_LABELS[role] }}
+            </span>
+          </div>
+          <span
+            class="w-fit rounded-full px-2 py-0.5 text-xs font-medium"
+            :class="staffUser.isActive ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'"
+          >
+            {{ staffUser.isActive ? '啟用' : '停用' }}
+          </span>
+        </div>
+
+        <p v-if="!(staff || []).length" class="px-5 py-10 text-center text-sm text-gray-500">
+          尚無帳號資料
+        </p>
+      </div>
     </div>
   </div>
 </template>

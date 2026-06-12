@@ -79,6 +79,7 @@ const meetingMinuteOptions = ['00', '10', '20', '30', '40', '50']
 const { data: activities, status, error } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
   query: computed(() => ({ date: selectedDate.value })),
   watch: [selectedDate],
+  default: () => [],
 })
 
 const visibleDates = computed(() =>
@@ -98,6 +99,22 @@ const { data: activityCounts } = useFetch<Record<string, number>>('/api/admin/op
   default: () => ({}),
 })
 
+const { data: todayActivityCounts } = useFetch<Record<string, number>>('/api/admin/operations/assigned-activity-counts', {
+  query: {
+    startDate: today,
+    endDate: today,
+  },
+  default: () => ({}),
+})
+
+const currentAssignedActivityCount = computed(() => {
+  if (selectedDate.value === today) {
+    return activities.value.length
+  }
+
+  return activityCounts.value?.[today] ?? todayActivityCounts.value?.[today] ?? 0
+})
+
 function weekdayLabel(date: dayjs.Dayjs) {
   return ['日', '一', '二', '三', '四', '五', '六'][date.day()]
 }
@@ -108,9 +125,13 @@ function selectDate(date: dayjs.Dayjs) {
 
 function shiftWeek(days: number) {
   slideDirection.value = days > 0 ? 'right' : 'left'
-  const nextCenter = dayjs(centerDate.value).add(days, 'day').format('YYYY-MM-DD')
-  centerDate.value = nextCenter
-  selectedDate.value = nextCenter
+  const selectedOffset = Math.max(
+    -3,
+    Math.min(3, dayjs(selectedDate.value).diff(dayjs(centerDate.value), 'day')),
+  )
+  const nextCenter = dayjs(centerDate.value).add(days, 'day')
+  centerDate.value = nextCenter.format('YYYY-MM-DD')
+  selectedDate.value = nextCenter.add(selectedOffset, 'day').format('YYYY-MM-DD')
 }
 
 function activityCount(date: dayjs.Dayjs) {
@@ -164,7 +185,6 @@ function setMeetingInputParts(value: dayjs.Dayjs) {
 
 function defaultMeetingTime() {
   const baseDate = dayjs(selectedDate.value)
-
   if (baseDate.isSame(dayjs(), 'day')) {
     return roundUpToTenMinutes(dayjs())
   }
@@ -226,8 +246,14 @@ async function saveMeetingTime() {
 <template>
   <div class="space-y-6">
     <div>
-      <h1 class="text-2xl font-semibold text-gray-900">被指派活動</h1>
-      <p class="mt-1 text-sm text-gray-500">依日期查看維運被指派的活動資料</p>
+      <div class="flex flex-wrap items-center gap-3">
+        <h1 class="text-2xl font-semibold text-gray-900">被指派活動</h1>
+        <span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-3 py-1 text-sm font-semibold text-teal-700 ring-1 ring-teal-100">
+          <LucideCalendarCheck class="h-4 w-4" />
+          {{ currentAssignedActivityCount }}
+        </span>
+      </div>
+      <p class="mt-1 text-sm text-gray-500">依日期查看自己被指派的活動資料</p>
     </div>
 
     <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
@@ -284,7 +310,7 @@ async function saveMeetingTime() {
 
     <div class="flex items-center justify-between">
       <h2 class="text-lg font-semibold text-gray-900">{{ selectedDateTitle }} 被指派活動</h2>
-      <span class="text-sm text-gray-500">共 {{ (activities || []).length }} 筆</span>
+      <span class="text-sm text-gray-500">共 {{ activities.length }} 件</span>
     </div>
 
     <p v-if="error" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -295,14 +321,14 @@ async function saveMeetingTime() {
       <LucideLoader2 class="h-8 w-8 animate-spin text-teal-700" />
     </div>
 
-    <div v-else-if="activities && activities.length > 0" class="space-y-4">
+    <div v-else-if="activities.length > 0" class="space-y-4">
       <div
         v-for="activity in activities"
         :key="activity.id"
         class="rounded-lg border border-gray-200 bg-white shadow-sm"
       >
         <div class="border-b border-gray-100 p-5">
-          <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h3 class="font-semibold text-gray-900">{{ activity.activityName || '未命名活動' }}</h3>
               <p class="mt-1 text-sm text-gray-500">{{ activity.organizationName || '-' }}</p>
@@ -314,21 +340,28 @@ async function saveMeetingTime() {
               <span v-if="assignerText(activity)" class="text-xs text-gray-500">
                 {{ assignerText(activity) }}
               </span>
+              <NuxtLink
+                :to="`/admin/venue-ops/${activity.id}`"
+                class="mt-2 inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
+              >
+                <LucideExternalLink class="h-4 w-4" />
+                查看詳情
+              </NuxtLink>
             </div>
           </div>
         </div>
 
         <div class="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <span class="text-xs text-gray-400">活動期間</span>
+            <span class="text-xs text-gray-400">活動日期</span>
             <p class="text-sm font-medium text-gray-700">{{ activity.activityStartDate || '-' }} ~ {{ activity.activityEndDate || '-' }}</p>
           </div>
           <div>
-            <span class="text-xs text-gray-400">進場期間</span>
+            <span class="text-xs text-gray-400">進場日期</span>
             <p class="text-sm font-medium text-gray-700">{{ activity.moveInStartDate || '-' }} ~ {{ activity.moveInEndDate || '-' }}</p>
           </div>
           <div>
-            <span class="text-xs text-gray-400">撤場期間</span>
+            <span class="text-xs text-gray-400">退場日期</span>
             <p class="text-sm font-medium text-gray-700">{{ activity.moveOutStartDate || '-' }} ~ {{ activity.moveOutEndDate || '-' }}</p>
           </div>
           <div>
@@ -352,7 +385,7 @@ async function saveMeetingTime() {
             <p class="text-sm font-medium text-gray-700">{{ activity.status }}</p>
           </div>
           <div class="sm:col-span-2 lg:col-span-4">
-            <span class="text-xs text-gray-400">活動描述</span>
+            <span class="text-xs text-gray-400">活動說明</span>
             <p class="mt-1 whitespace-pre-line text-sm text-gray-700">{{ activity.activityDescription || '-' }}</p>
           </div>
         </div>
@@ -392,7 +425,7 @@ async function saveMeetingTime() {
             </div>
           </div>
 
-          <p v-else class="text-sm text-gray-500">此活動沒有附件</p>
+          <p v-else class="text-sm text-gray-500">尚無附件</p>
         </div>
 
         <div class="border-t border-gray-100 px-5 py-4">
@@ -430,7 +463,7 @@ async function saveMeetingTime() {
 
     <div v-else class="rounded-lg border-2 border-dashed border-gray-200 p-12 text-center">
       <LucideCalendarX class="mx-auto h-12 w-12 text-gray-300" />
-      <p class="mt-4 text-gray-500">此日期沒有被指派活動</p>
+      <p class="mt-4 text-gray-500">該日期沒有被指派活動</p>
     </div>
 
     <Teleport to="body">
@@ -459,12 +492,12 @@ async function saveMeetingTime() {
           <div class="space-y-4 px-5 py-4">
             <div class="grid gap-3 sm:grid-cols-[1fr_6rem_6rem]">
               <div>
-              <span class="mb-1 block text-sm font-medium text-gray-700">會議日期與時間</span>
-              <input
-                v-model="meetingDateInput"
-                type="date"
-                class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-              >
+                <span class="mb-1 block text-sm font-medium text-gray-700">日期</span>
+                <input
+                  v-model="meetingDateInput"
+                  type="date"
+                  class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                >
               </div>
 
               <div>

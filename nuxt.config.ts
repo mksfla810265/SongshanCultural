@@ -1,6 +1,5 @@
 import tailwindcss from '@tailwindcss/vite'
 
-// https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
@@ -26,8 +25,8 @@ export default defineNuxtConfig({
     apiBaseUrl: process.env.API_BASE_URL || 'http://localhost:8080',
     sessionSecret: process.env.SESSION_SECRET || 'dev-secret-change-in-production',
     public: {
-      appName: '松山文創園區場地管理系統',
-      idleTimeoutMs: 86400000, // 24 hours
+      appName: '松山文創園區場務管理系統',
+      idleTimeoutMs: 86400000,
     },
   },
 
