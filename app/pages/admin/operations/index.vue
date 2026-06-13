@@ -99,21 +99,14 @@ const { data: activityCounts } = useFetch<Record<string, number>>('/api/admin/op
   default: () => ({}),
 })
 
-const { data: todayActivityCounts } = useFetch<Record<string, number>>('/api/admin/operations/assigned-activity-counts', {
+const { data: assignedActivityTotal } = useFetch<{ total: number }>('/api/admin/operations/assigned-activity-total', {
   query: {
     startDate: today,
-    endDate: today,
   },
-  default: () => ({}),
+  default: () => ({ total: 0 }),
 })
 
-const currentAssignedActivityCount = computed(() => {
-  if (selectedDate.value === today) {
-    return activities.value.length
-  }
-
-  return activityCounts.value?.[today] ?? todayActivityCounts.value?.[today] ?? 0
-})
+const currentAssignedActivityCount = computed(() => assignedActivityTotal.value?.total ?? 0)
 
 function weekdayLabel(date: dayjs.Dayjs) {
   return ['日', '一', '二', '三', '四', '五', '六'][date.day()]

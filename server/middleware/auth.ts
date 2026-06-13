@@ -8,13 +8,6 @@ export default defineEventHandler(async (event) => {
     return
   }
 
-  if (pathname === '/api/admin/case-closure' || pathname.startsWith('/api/admin/case-closure/')) {
-    throw createError({
-      statusCode: 404,
-      message: 'Case closure module has been removed.',
-    })
-  }
-
   const publicPaths = ['/api/auth/login']
   if (publicPaths.some((path) => pathname === path)) {
     return

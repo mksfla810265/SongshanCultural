@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { INDOOR_VENUES, OUTDOOR_VENUES, VENUES } from '~~/shared/constants/venues'
-import type { BusinessVerifyRequest, BusinessVerifyResponse } from '~~/shared/types'
+import type { BusinessVerifyRequest, BusinessVerifyResponse, BusinessVerifyVenueDates } from '~~/shared/types'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
 
 definePageMeta({ layout: 'admin' })
@@ -11,6 +11,7 @@ interface DateRange {
 }
 
 interface VenueApplicationDates {
+  clientKey?: string
   venueId: string
   venueName: string
   moveIn: DateRange
@@ -260,6 +261,7 @@ function formatPeriod(item: ApprovedApplicationItem) {
 
 function emptyVenueDates(venueId: string, venueName = ''): VenueApplicationDates {
   return {
+    clientKey: createVenueDateClientKey(),
     venueId,
     venueName,
     moveIn: { start: '', end: '' },
@@ -269,6 +271,16 @@ function emptyVenueDates(venueId: string, venueName = ''): VenueApplicationDates
   }
 }
 
+function createVenueDateClientKey() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
+
+function ensureVenueDateClientKey(dates: VenueApplicationDates): VenueApplicationDates {
+  if (dates.clientKey) return dates
+  dates.clientKey = createVenueDateClientKey()
+  return dates
+}
+
 function addDays(date: string, days: number): string {
   const target = new Date(`${date}T00:00:00`)
   target.setDate(target.getDate() + days)
@@ -276,6 +288,18 @@ function addDays(date: string, days: number): string {
 }
 
 function cloneVenueDates(dates: VenueApplicationDates): VenueApplicationDates {
+  return {
+    clientKey: dates.clientKey ?? createVenueDateClientKey(),
+    venueId: dates.venueId,
+    venueName: dates.venueName,
+    moveIn: { ...dates.moveIn },
+    activity: { ...dates.activity },
+    moveOut: { ...dates.moveOut },
+    other: dates.other ?? '',
+  }
+}
+
+function toBusinessVerifyVenueDates(dates: VenueApplicationDates): BusinessVerifyVenueDates {
   return {
     venueId: dates.venueId,
     venueName: dates.venueName,
@@ -305,6 +329,7 @@ function normalizeVenueDates() {
     } else {
       form.venueApplicationDates[venue.id] = form.venueApplicationDates[venue.id].map((dates) => ({
         ...dates,
+        clientKey: dates.clientKey ?? createVenueDateClientKey(),
         venueName: venue.name,
       }))
     }
@@ -497,15 +522,30 @@ function addVenueDateEntry(venueId: string) {
   const venueName = getVenueName(venueId)
   const entry = emptyVenueDates(venueId, venueName)
   entry.other = ''
-  form.venueApplicationDates[venueId].push(entry)
+  form.venueApplicationDates[venueId] = [...form.venueApplicationDates[venueId], entry]
 }
 
 function removeVenueDateEntry(venueId: string, index: number) {
   const entries = form.venueApplicationDates[venueId]
   if (!entries || entries.length <= 1) return
   const other = entries[0]?.other ?? ''
-  entries.splice(index, 1)
-  entries[0].other = index === 0 ? other : entries[0].other
+  const nextEntries = entries.filter((_, entryIndex) => entryIndex !== index).map(ensureVenueDateClientKey)
+  if (index === 0 && nextEntries[0]) {
+    nextEntries[0].other = other
+  }
+  form.venueApplicationDates[venueId] = nextEntries
+  rebuildVenueDateSnapshots(venueId)
+}
+
+function rebuildVenueDateSnapshots(venueId: string) {
+  for (const key of Object.keys(venueDateSnapshots)) {
+    if (key.startsWith(`${venueId}:`)) {
+      delete venueDateSnapshots[key]
+    }
+  }
+  form.venueApplicationDates[venueId]?.forEach((dates, entryIndex) => {
+    venueDateSnapshots[venueDateSnapshotKey(venueId, entryIndex)] = cloneVenueDates(dates)
+  })
 }
 
 function repeatLatestVenueDateEntry(venueId: string) {
@@ -527,7 +567,8 @@ function repeatLatestVenueDateEntry(venueId: string) {
 
   const entries = form.venueApplicationDates[venueId]
   const latest = entries[entries.length - 1]
-  entries.push({
+  form.venueApplicationDates[venueId] = [...entries, {
+    clientKey: createVenueDateClientKey(),
     venueId,
     venueName: latest.venueName || getVenueName(venueId),
     moveIn: {
@@ -543,7 +584,7 @@ function repeatLatestVenueDateEntry(venueId: string) {
       end: addDays(latest.moveOut.end, days),
     },
     other: '',
-  })
+  }]
 }
 
 function addContact() {
@@ -767,7 +808,7 @@ async function approveApplication() {
 
   try {
     const venueApplicationDates = selectedVenues.value.flatMap((venue) =>
-      form.venueApplicationDates[venue.id].map((dates) => cloneVenueDates(dates)),
+      form.venueApplicationDates[venue.id].map((dates) => toBusinessVerifyVenueDates(dates)),
     )
     const firstDates = venueApplicationDates[0]
     const payload: BusinessVerifyRequest = {
@@ -1230,8 +1271,8 @@ async function approveApplication() {
 
               <div class="space-y-4 p-4">
                 <div
-                  v-for="(_, dateIndex) in getVenueDates(venue.id)"
-                  :key="`${venue.id}-${dateIndex}`"
+                  v-for="(dateEntry, dateIndex) in getVenueDates(venue.id)"
+                  :key="dateEntry.clientKey ?? `${venue.id}-${dateIndex}`"
                   class="rounded-lg border border-gray-200 bg-white"
                 >
                   <div class="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-3">
