@@ -367,12 +367,13 @@ const selectedDayEvents = computed(() => {
 
     <!-- Add entry modal -->
     <Teleport to="body">
-      <div
-        v-if="showAddModal"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
-        @click.self="showAddModal = false"
-      >
-        <div class="mx-4 w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+      <Transition name="modal-fade">
+        <div
+          v-if="showAddModal"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+          @click.self="showAddModal = false"
+        >
+        <div class="modal-panel mx-4 w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
           <div class="mb-4 flex items-center justify-between">
             <h3 class="text-lg font-semibold text-gray-900">新增排程</h3>
             <button
@@ -476,7 +477,8 @@ const selectedDayEvents = computed(() => {
             </button>
           </div>
         </div>
-      </div>
+        </div>
+      </Transition>
     </Teleport>
   </div>
 </template>

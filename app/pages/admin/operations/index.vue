@@ -467,12 +467,13 @@ async function saveMeetingTime() {
     </div>
 
     <Teleport to="body">
-      <div
-        v-if="meetingModalActivity"
-        class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
-        @click.self="closeMeetingModal"
-      >
-        <div class="w-full max-w-md rounded-lg bg-white shadow-xl">
+      <Transition name="modal-fade">
+        <div
+          v-if="meetingModalActivity"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+          @click.self="closeMeetingModal"
+        >
+        <div class="modal-panel w-full max-w-md rounded-lg bg-white shadow-xl">
           <div class="border-b border-gray-100 px-5 py-4">
             <div class="flex items-start justify-between gap-4">
               <div>
@@ -550,7 +551,8 @@ async function saveMeetingTime() {
             </button>
           </div>
         </div>
-      </div>
+        </div>
+      </Transition>
     </Teleport>
   </div>
 </template>

@@ -10,19 +10,12 @@ const formattedTime = computed(() => {
 
 <template>
   <Teleport to="body">
-    <Transition
-      enter-active-class="transition duration-200 ease-out"
-      enter-from-class="opacity-0"
-      enter-to-class="opacity-100"
-      leave-active-class="transition duration-150 ease-in"
-      leave-from-class="opacity-100"
-      leave-to-class="opacity-0"
-    >
+    <Transition name="modal-fade">
       <div
         v-if="isWarningVisible"
         class="fixed inset-0 z-[100] flex items-center justify-center bg-black/50"
       >
-        <div class="mx-4 w-full max-w-sm rounded-xl bg-white p-6 shadow-2xl">
+        <div class="modal-panel mx-4 w-full max-w-sm rounded-xl bg-white p-6 shadow-2xl">
           <div class="flex items-center gap-3 text-amber-600">
             <LucideClock class="h-6 w-6" />
             <h3 class="text-lg font-semibold">閒置逾時提醒</h3>

@@ -33,7 +33,7 @@ interface VerifyForm {
   responsiblePerson: string
   activityFormat: string
   venueIds: string[]
-  venueApplicationDates: Record<string, VenueApplicationDates>
+  venueApplicationDates: Record<string, VenueApplicationDates[]>
   attachmentFiles: FileInfo[]
 }
 
@@ -269,6 +269,12 @@ function emptyVenueDates(venueId: string, venueName = ''): VenueApplicationDates
   }
 }
 
+function addDays(date: string, days: number): string {
+  const target = new Date(`${date}T00:00:00`)
+  target.setDate(target.getDate() + days)
+  return target.toISOString().slice(0, 10)
+}
+
 function cloneVenueDates(dates: VenueApplicationDates): VenueApplicationDates {
   return {
     venueId: dates.venueId,
@@ -294,10 +300,13 @@ function onBusinessNumberInput() {
 
 function normalizeVenueDates() {
   for (const venue of selectedVenues.value) {
-    if (!form.venueApplicationDates[venue.id]) {
-      form.venueApplicationDates[venue.id] = emptyVenueDates(venue.id, venue.name)
+    if (!form.venueApplicationDates[venue.id]?.length) {
+      form.venueApplicationDates[venue.id] = [emptyVenueDates(venue.id, venue.name)]
     } else {
-      form.venueApplicationDates[venue.id].venueName = venue.name
+      form.venueApplicationDates[venue.id] = form.venueApplicationDates[venue.id].map((dates) => ({
+        ...dates,
+        venueName: venue.name,
+      }))
     }
   }
 
@@ -314,10 +323,19 @@ function getVenueDates(venueId: string) {
   return form.venueApplicationDates[venueId]
 }
 
-function rememberVenueDateSnapshot(venueId: string) {
-  const dates = form.venueApplicationDates[venueId]
+function getVenueDateEntry(venueId: string, index: number) {
+  normalizeVenueDates()
+  return form.venueApplicationDates[venueId][index]
+}
+
+function venueDateSnapshotKey(venueId: string, index: number) {
+  return `${venueId}:${index}`
+}
+
+function rememberVenueDateSnapshot(venueId: string, index: number) {
+  const dates = form.venueApplicationDates[venueId]?.[index]
   if (dates) {
-    venueDateSnapshots[venueId] = cloneVenueDates(dates)
+    venueDateSnapshots[venueDateSnapshotKey(venueId, index)] = cloneVenueDates(dates)
   }
 }
 
@@ -348,18 +366,38 @@ function validateVenueDates(dates: VenueApplicationDates, requireComplete = true
   return null
 }
 
-function clearVenueStage(venueId: string, stage: VenueDateStage) {
-  const dates = form.venueApplicationDates[venueId]
+function clearVenueStage(venueId: string, index: number, stage: VenueDateStage) {
+  const dates = form.venueApplicationDates[venueId]?.[index]
   if (!dates) return
   dates[stage].start = ''
   dates[stage].end = ''
-  venueDateSnapshots[venueId] = cloneVenueDates(dates)
+  venueDateSnapshots[venueDateSnapshotKey(venueId, index)] = cloneVenueDates(dates)
 }
 
-async function checkVenueStageConflict(venueId: string, stage: VenueDateStage) {
-  const dates = form.venueApplicationDates[venueId]
+function hasLocalVenueConflict(venueId: string, index: number, stage: VenueDateStage): boolean {
+  const target = form.venueApplicationDates[venueId]?.[index]?.[stage]
+  if (!target?.start || !target.end) return false
+
+  return (form.venueApplicationDates[venueId] ?? []).some((dates, dateIndex) => {
+    if (dateIndex === index) return false
+
+    return (['moveIn', 'activity', 'moveOut'] as VenueDateStage[]).some((otherStage) => {
+      const range = dates[otherStage]
+      return Boolean(range.start && range.end && target.start <= range.end && range.start <= target.end)
+    })
+  })
+}
+
+async function checkVenueStageConflict(venueId: string, index: number, stage: VenueDateStage) {
+  const dates = form.venueApplicationDates[venueId]?.[index]
   const range = dates?.[stage]
   if (!dates || !range?.start || !range?.end) return true
+
+  if (hasLocalVenueConflict(venueId, index, stage)) {
+    clearVenueStage(venueId, index, stage)
+    notificationStore.add('warning', '場地時間衝突', '同一場地不同時段不可重疊', 7000)
+    return false
+  }
 
   const response = await $fetch<VenueConflictResponse>('/api/admin/business/venue-conflicts', {
     query: {
@@ -372,24 +410,24 @@ async function checkVenueStageConflict(venueId: string, stage: VenueDateStage) {
 
   if (!response.conflict) return true
 
-  clearVenueStage(venueId, stage)
+  clearVenueStage(venueId, index, stage)
   notificationStore.add('warning', '場地時間衝突', response.message ?? '所選擇時間該場地已有安排', 7000)
   return false
 }
 
-async function validateVenueDateField(venueId: string, stage: VenueDateStage) {
-  const dates = form.venueApplicationDates[venueId]
+async function validateVenueDateField(venueId: string, index: number, stage: VenueDateStage) {
+  const dates = form.venueApplicationDates[venueId]?.[index]
   if (!dates) return true
 
   const message = validateVenueDates(dates, false)
   if (!message) {
-    venueDateSnapshots[venueId] = cloneVenueDates(dates)
-    return await checkVenueStageConflict(venueId, stage)
+    venueDateSnapshots[venueDateSnapshotKey(venueId, index)] = cloneVenueDates(dates)
+    return await checkVenueStageConflict(venueId, index, stage)
   }
 
-  const snapshot = venueDateSnapshots[venueId]
+  const snapshot = venueDateSnapshots[venueDateSnapshotKey(venueId, index)]
   if (snapshot) {
-    form.venueApplicationDates[venueId] = cloneVenueDates(snapshot)
+    form.venueApplicationDates[venueId][index] = cloneVenueDates(snapshot)
   }
   notificationStore.add('warning', '日期不可用', message, 5000)
   return false
@@ -398,7 +436,7 @@ async function validateVenueDateField(venueId: string, stage: VenueDateStage) {
 const dateRangesValid = computed(() => {
   normalizeVenueDates()
   return selectedVenues.value.length > 0
-    && selectedVenues.value.every((venue) => !validateVenueDates(form.venueApplicationDates[venue.id]))
+    && selectedVenues.value.every((venue) => form.venueApplicationDates[venue.id].every((dates) => !validateVenueDates(dates)))
 })
 
 const canApprove = computed(() => {
@@ -427,8 +465,10 @@ function getValidationMessages() {
 
   normalizeVenueDates()
   for (const venue of selectedVenues.value) {
-    const message = validateVenueDates(form.venueApplicationDates[venue.id])
-    if (message) messages.push(message)
+    for (const [index, dates] of form.venueApplicationDates[venue.id].entries()) {
+      const message = validateVenueDates(dates)
+      if (message) messages.push(`${venue.name}第 ${index + 1} 筆：${message}`)
+    }
   }
 
   if (!hasBusinessContact.value) {
@@ -438,6 +478,72 @@ function getValidationMessages() {
   }
 
   return messages
+}
+
+function canAddVenueDateEntry(venueId: string): boolean {
+  normalizeVenueDates()
+  const entries = form.venueApplicationDates[venueId] ?? []
+  const latest = entries[entries.length - 1]
+
+  return Boolean(latest && !validateVenueDates(latest))
+}
+
+function addVenueDateEntry(venueId: string) {
+  if (!canAddVenueDateEntry(venueId)) {
+    notificationStore.add('warning', '尚不能新增', '請先填妥上一筆完整申請時間。', 5000)
+    return
+  }
+
+  const venueName = getVenueName(venueId)
+  const entry = emptyVenueDates(venueId, venueName)
+  entry.other = ''
+  form.venueApplicationDates[venueId].push(entry)
+}
+
+function removeVenueDateEntry(venueId: string, index: number) {
+  const entries = form.venueApplicationDates[venueId]
+  if (!entries || entries.length <= 1) return
+  const other = entries[0]?.other ?? ''
+  entries.splice(index, 1)
+  entries[0].other = index === 0 ? other : entries[0].other
+}
+
+function repeatLatestVenueDateEntry(venueId: string) {
+  if (!canAddVenueDateEntry(venueId)) {
+    notificationStore.add('warning', '尚不能產生', '請先填妥最新一筆完整申請時間。', 5000)
+    return
+  }
+
+  const daysText = window.prompt('請輸入要往後延幾天', '7')
+  if (daysText === null) return
+
+  const days = Number.parseInt(daysText, 10)
+  if (!Number.isInteger(days) || days <= 0) {
+    notificationStore.add('warning', '天數不正確', '請輸入大於 0 的整數天數。', 5000)
+    return
+  }
+
+  if (!window.confirm(`確定要以最新一筆時間往後延 ${days} 天產生新時段？`)) return
+
+  const entries = form.venueApplicationDates[venueId]
+  const latest = entries[entries.length - 1]
+  entries.push({
+    venueId,
+    venueName: latest.venueName || getVenueName(venueId),
+    moveIn: {
+      start: addDays(latest.moveIn.start, days),
+      end: addDays(latest.moveIn.end, days),
+    },
+    activity: {
+      start: addDays(latest.activity.start, days),
+      end: addDays(latest.activity.end, days),
+    },
+    moveOut: {
+      start: addDays(latest.moveOut.start, days),
+      end: addDays(latest.moveOut.end, days),
+    },
+    other: '',
+  })
 }
 
 function addContact() {
@@ -606,12 +712,14 @@ function openCreateForm(application?: ApprovedApplicationItem) {
     form.venueApplicationDates = {}
     for (const venueId of form.venueIds) {
       const venue = VENUES.find((item) => item.id === venueId)
-      const existing = basicInfo?.venueApplicationDates?.find((item) => item.venueId === venueId)
-      const dates = existing
-        ? cloneVenueDates({ ...existing, venueName: venue?.name ?? existing.venueName })
-        : legacyDatesForVenue(basicInfo, venueId, venue?.name ?? venueId)
+      const existing = (basicInfo?.venueApplicationDates ?? []).filter((item) => item.venueId === venueId)
+      const dates = existing.length > 0
+        ? existing.map((item) => cloneVenueDates({ ...item, venueName: venue?.name ?? item.venueName }))
+        : [legacyDatesForVenue(basicInfo, venueId, venue?.name ?? venueId)]
       form.venueApplicationDates[venueId] = dates
-      venueDateSnapshots[venueId] = cloneVenueDates(dates)
+      dates.forEach((item, index) => {
+        venueDateSnapshots[venueDateSnapshotKey(venueId, index)] = cloneVenueDates(item)
+      })
     }
 
     form.attachmentFiles = basicInfo?.businessAttachmentFiles?.length
@@ -658,13 +766,17 @@ async function approveApplication() {
   normalizeVenueDates()
 
   try {
+    const venueApplicationDates = selectedVenues.value.flatMap((venue) =>
+      form.venueApplicationDates[venue.id].map((dates) => cloneVenueDates(dates)),
+    )
+    const firstDates = venueApplicationDates[0]
     const payload: BusinessVerifyRequest = {
       activityName: form.activityName.trim(),
-      venueApplicationDates: selectedVenues.value.map((venue) => cloneVenueDates(form.venueApplicationDates[venue.id])),
+      venueApplicationDates,
       applicationDates: {
-        moveIn: { ...form.venueApplicationDates[selectedVenues.value[0].id].moveIn },
-        activity: { ...form.venueApplicationDates[selectedVenues.value[0].id].activity },
-        moveOut: { ...form.venueApplicationDates[selectedVenues.value[0].id].moveOut },
+        moveIn: { ...firstDates.moveIn },
+        activity: { ...firstDates.activity },
+        moveOut: { ...firstDates.moveOut },
       },
       organizationName: form.organizationName.trim(),
       businessNumber: form.businessNumber.trim(),
@@ -1084,109 +1196,160 @@ async function approveApplication() {
           </div>
 
           <div v-else class="space-y-5">
-            <fieldset
+            <section
               v-for="venue in selectedVenues"
               :key="venue.id"
-              class="rounded-lg border border-gray-200 p-4"
+              class="rounded-lg border border-gray-200"
             >
-              <legend class="px-1 text-sm font-semibold text-gray-800">{{ venue.name }}</legend>
-
-              <div class="mt-3 grid gap-4 lg:grid-cols-3">
-                <div class="space-y-3">
-                  <h3 class="text-sm font-medium text-gray-700">進場 <span class="text-red-500">*</span></h3>
-                  <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                    <label class="block">
-                      <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
-                      <input
-                        v-model="getVenueDates(venue.id).moveIn.start"
-                        type="date"
-                        :min="minSelectableDate"
-                        class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                        @focus="rememberVenueDateSnapshot(venue.id)"
-                        @change="validateVenueDateField(venue.id, 'moveIn')"
-                      />
-                    </label>
-                    <label class="block">
-                      <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
-                      <input
-                        v-model="getVenueDates(venue.id).moveIn.end"
-                        type="date"
-                        :min="minSelectableDate"
-                        class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                        @focus="rememberVenueDateSnapshot(venue.id)"
-                        @change="validateVenueDateField(venue.id, 'moveIn')"
-                      />
-                    </label>
-                  </div>
+              <div class="flex flex-col gap-3 border-b border-gray-100 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <h3 class="text-base font-semibold text-gray-900">{{ venue.name }}</h3>
+                  <p class="mt-1 text-xs text-gray-500">同一場地可建立多筆使用時段；新增前請先填妥最新一筆。</p>
                 </div>
-
-                <div class="space-y-3">
-                  <h3 class="text-sm font-medium text-gray-700">活動 <span class="text-red-500">*</span></h3>
-                  <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                    <label class="block">
-                      <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
-                      <input
-                        v-model="getVenueDates(venue.id).activity.start"
-                        type="date"
-                        :min="minSelectableDate"
-                        class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                        @focus="rememberVenueDateSnapshot(venue.id)"
-                        @change="validateVenueDateField(venue.id, 'activity')"
-                      />
-                    </label>
-                    <label class="block">
-                      <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
-                      <input
-                        v-model="getVenueDates(venue.id).activity.end"
-                        type="date"
-                        :min="minSelectableDate"
-                        class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                        @focus="rememberVenueDateSnapshot(venue.id)"
-                        @change="validateVenueDateField(venue.id, 'activity')"
-                      />
-                    </label>
-                  </div>
-                </div>
-
-                <div class="space-y-3">
-                  <h3 class="text-sm font-medium text-gray-700">撤場 <span class="text-red-500">*</span></h3>
-                  <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-                    <label class="block">
-                      <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
-                      <input
-                        v-model="getVenueDates(venue.id).moveOut.start"
-                        type="date"
-                        :min="minSelectableDate"
-                        class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                        @focus="rememberVenueDateSnapshot(venue.id)"
-                        @change="validateVenueDateField(venue.id, 'moveOut')"
-                      />
-                    </label>
-                    <label class="block">
-                      <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
-                      <input
-                        v-model="getVenueDates(venue.id).moveOut.end"
-                        type="date"
-                        :min="minSelectableDate"
-                        class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                        @focus="rememberVenueDateSnapshot(venue.id)"
-                        @change="validateVenueDateField(venue.id, 'moveOut')"
-                      />
-                    </label>
-                  </div>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                    :disabled="!canAddVenueDateEntry(venue.id)"
+                    @click="addVenueDateEntry(venue.id)"
+                  >
+                    <LucidePlus class="h-4 w-4" />
+                    新增時段
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
+                    :disabled="!canAddVenueDateEntry(venue.id)"
+                    @click="repeatLatestVenueDateEntry(venue.id)"
+                  >
+                    <LucideCopyPlus class="h-4 w-4" />
+                    往後延天數產生
+                  </button>
                 </div>
               </div>
 
-              <label class="mt-4 block">
-                <span class="mb-1 block text-sm font-medium text-gray-700">其他</span>
-                <input
-                  v-model="getVenueDates(venue.id).other"
-                  type="text"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  :placeholder="`請輸入${venue.name}其他時間說明`"
-                />
-              </label>
-            </fieldset>
+              <div class="space-y-4 p-4">
+                <div
+                  v-for="(_, dateIndex) in getVenueDates(venue.id)"
+                  :key="`${venue.id}-${dateIndex}`"
+                  class="rounded-lg border border-gray-200 bg-white"
+                >
+                  <div class="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-3">
+                    <div class="flex items-center gap-2">
+                      <span class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-teal-50 text-xs font-semibold text-teal-700">
+                        {{ dateIndex + 1 }}
+                      </span>
+                      <h4 class="text-sm font-semibold text-gray-800">使用時段</h4>
+                    </div>
+                    <button
+                      v-if="getVenueDates(venue.id).length > 1"
+                      type="button"
+                      class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                      @click="removeVenueDateEntry(venue.id, dateIndex)"
+                    >
+                      <LucideTrash2 class="h-3.5 w-3.5" />
+                      移除
+                    </button>
+                  </div>
+
+                  <div class="grid gap-4 p-4 lg:grid-cols-3">
+                    <div class="rounded-lg bg-gray-50 p-3">
+                      <h5 class="mb-3 text-sm font-medium text-gray-700">進場 <span class="text-red-500">*</span></h5>
+                      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                        <label class="block">
+                          <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
+                          <input
+                            v-model="getVenueDateEntry(venue.id, dateIndex).moveIn.start"
+                            type="date"
+                            :min="minSelectableDate"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
+                            @change="validateVenueDateField(venue.id, dateIndex, 'moveIn')"
+                          />
+                        </label>
+                        <label class="block">
+                          <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
+                          <input
+                            v-model="getVenueDateEntry(venue.id, dateIndex).moveIn.end"
+                            type="date"
+                            :min="minSelectableDate"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
+                            @change="validateVenueDateField(venue.id, dateIndex, 'moveIn')"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div class="rounded-lg bg-gray-50 p-3">
+                      <h5 class="mb-3 text-sm font-medium text-gray-700">活動 <span class="text-red-500">*</span></h5>
+                      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                        <label class="block">
+                          <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
+                          <input
+                            v-model="getVenueDateEntry(venue.id, dateIndex).activity.start"
+                            type="date"
+                            :min="minSelectableDate"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
+                            @change="validateVenueDateField(venue.id, dateIndex, 'activity')"
+                          />
+                        </label>
+                        <label class="block">
+                          <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
+                          <input
+                            v-model="getVenueDateEntry(venue.id, dateIndex).activity.end"
+                            type="date"
+                            :min="minSelectableDate"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
+                            @change="validateVenueDateField(venue.id, dateIndex, 'activity')"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    <div class="rounded-lg bg-gray-50 p-3">
+                      <h5 class="mb-3 text-sm font-medium text-gray-700">撤場 <span class="text-red-500">*</span></h5>
+                      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                        <label class="block">
+                          <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
+                          <input
+                            v-model="getVenueDateEntry(venue.id, dateIndex).moveOut.start"
+                            type="date"
+                            :min="minSelectableDate"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
+                            @change="validateVenueDateField(venue.id, dateIndex, 'moveOut')"
+                          />
+                        </label>
+                        <label class="block">
+                          <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
+                          <input
+                            v-model="getVenueDateEntry(venue.id, dateIndex).moveOut.end"
+                            type="date"
+                            :min="minSelectableDate"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
+                            @change="validateVenueDateField(venue.id, dateIndex, 'moveOut')"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <label class="block">
+                  <span class="mb-1 block text-sm font-medium text-gray-700">其他</span>
+                  <input
+                    v-model="getVenueDates(venue.id)[0].other"
+                    type="text"
+                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    :placeholder="`請輸入${venue.name}其他時間說明`"
+                  />
+                </label>
+              </div>
+            </section>
           </div>
         </section>
 
@@ -1212,21 +1375,27 @@ async function approveApplication() {
             <div
               v-for="(_, index) in form.businessContacts"
               :key="index"
-              class="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"
+              class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
             >
-              <input
-                v-model="form.businessContacts[index].name"
-                type="text"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                :placeholder="`請輸入姓名 ${index + 1}`"
-              />
-              <input
-                v-model="form.businessContacts[index].phone"
-                type="text"
-                inputmode="tel"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                :placeholder="`請輸入電話 ${index + 1}`"
-              />
+              <label class="block">
+                <span class="mb-1 block text-sm font-medium text-gray-700">姓名 <span class="text-red-500">*</span></span>
+                <input
+                  v-model="form.businessContacts[index].name"
+                  type="text"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  :placeholder="`請輸入姓名 ${index + 1}`"
+                />
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-sm font-medium text-gray-700">電話 <span class="text-red-500">*</span></span>
+                <input
+                  v-model="form.businessContacts[index].phone"
+                  type="text"
+                  inputmode="tel"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  :placeholder="`請輸入電話 ${index + 1}`"
+                />
+              </label>
               <button
                 type="button"
                 class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-300 px-3 text-gray-500 hover:bg-gray-50 hover:text-red-600"
@@ -1279,13 +1448,13 @@ async function approveApplication() {
       </form>
     </Transition>
 
-    <Transition name="fade">
+    <Transition name="modal-fade">
       <div
         v-if="pdfPreview || pdfPreviewLoading"
         class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
         @click.self="closePdfPreview"
       >
-        <div class="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg bg-white shadow-xl">
+        <div class="modal-panel flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg bg-white shadow-xl">
           <div class="flex items-center justify-between gap-3 border-b border-gray-200 px-4 py-3">
             <div class="min-w-0">
               <h2 class="truncate text-base font-semibold text-gray-900">

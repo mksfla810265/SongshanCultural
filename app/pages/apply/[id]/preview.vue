@@ -109,8 +109,9 @@ async function submitApplication() {
       </div>
 
       <Teleport to="body">
-        <div v-if="showConfirm" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div class="mx-4 w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
+        <Transition name="modal-fade">
+          <div v-if="showConfirm" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
+          <div class="modal-panel mx-4 w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
             <h3 class="text-lg font-semibold text-gray-900">確認送出</h3>
             <p class="mt-2 text-sm text-gray-600">
               請確認資料已完整填寫，送出後將進入審核流程。
@@ -132,7 +133,8 @@ async function submitApplication() {
               </button>
             </div>
           </div>
-        </div>
+          </div>
+        </Transition>
       </Teleport>
     </template>
   </div>

@@ -16,6 +16,13 @@ interface StaffUser {
   isActive: boolean
 }
 
+type AccountForm = {
+  name: string
+  email: string
+  password: string
+  roles: Role[]
+}
+
 const roleGroups = [
   { label: '管理員', roles: ['admin'] as Role[] },
   { label: '維運', roles: ['operations_manager', 'operations_staff'] as Role[] },
@@ -32,53 +39,68 @@ const managerToStaff: Partial<Record<Role, Role>> = {
 
 const { data: staff, status, refresh } = useFetch<StaffUser[]>('/api/admin/staff')
 
-const form = reactive({
+const createForm = reactive<AccountForm>({
   name: '',
   email: '',
   password: '',
-  roles: [] as Role[],
+  roles: [],
 })
 
+const editForm = reactive<Pick<AccountForm, 'roles'>>({
+  roles: [],
+})
+
+const isCreateOpen = ref(false)
+const editingUser = ref<StaffUser | null>(null)
 const saving = ref(false)
+const updatingUserId = ref<string | null>(null)
 const errorMessage = ref('')
+const toast = ref<{ type: 'success' | 'error', message: string } | null>(null)
+let toastTimer: ReturnType<typeof setTimeout> | null = null
 
 function roleList(user: StaffUser): Role[] {
   return user.roles?.length ? user.roles : [user.role]
 }
 
-function hasRole(role: Role): boolean {
-  return form.roles.includes(role)
-}
+function normalizeRoles(roles: Role[]): Role[] {
+  const nextRoles = Array.from(new Set(roles)).filter((role) => ACCOUNT_MANAGEMENT_ROLES.includes(role))
 
-function setRoles(roles: Role[]) {
-  form.roles = Array.from(new Set(roles)).filter((role) => ACCOUNT_MANAGEMENT_ROLES.includes(role))
-}
-
-function toggleRole(role: Role, checked: boolean) {
-  if (role === 'admin') {
-    setRoles(checked ? [...ACCOUNT_MANAGEMENT_ROLES] : form.roles.filter((item) => item !== 'admin'))
-    return
+  if (nextRoles.includes('admin')) {
+    return [...ACCOUNT_MANAGEMENT_ROLES]
   }
 
-  if (checked) {
-    const nextRoles = [...form.roles, role]
-    const coveredStaffRole = managerToStaff[role]
-    if (coveredStaffRole) {
-      nextRoles.push(coveredStaffRole)
+  for (const [manager, staffRole] of Object.entries(managerToStaff)) {
+    if (nextRoles.includes(manager as Role) && !nextRoles.includes(staffRole)) {
+      nextRoles.push(staffRole)
     }
-    setRoles(nextRoles)
+  }
+
+  return nextRoles
+}
+
+function hasRole(roles: Role[], role: Role): boolean {
+  return roles.includes(role)
+}
+
+function setRoles(target: { roles: Role[] }, roles: Role[]) {
+  target.roles = normalizeRoles(roles)
+}
+
+function toggleRole(target: { roles: Role[] }, role: Role, checked: boolean) {
+  if (checked) {
+    setRoles(target, [...target.roles, role])
     return
   }
 
-  setRoles(form.roles.filter((item) => item !== role))
+  setRoles(target, target.roles.filter((item) => item !== role))
 }
 
-function isCoveredByManager(role: Role): boolean {
-  return Object.entries(managerToStaff).some(([manager, staffRole]) => staffRole === role && hasRole(manager as Role))
+function isCoveredByManager(roles: Role[], role: Role): boolean {
+  return Object.entries(managerToStaff).some(([manager, staffRole]) => staffRole === role && roles.includes(manager as Role))
 }
 
-function isRoleLocked(role: Role): boolean {
-  return (role !== 'admin' && hasRole('admin')) || isCoveredByManager(role)
+function isRoleLocked(roles: Role[], role: Role): boolean {
+  return (role !== 'admin' && roles.includes('admin')) || isCoveredByManager(roles, role)
 }
 
 function coveredStaffLabel(role: Role): string {
@@ -86,8 +108,61 @@ function coveredStaffLabel(role: Role): string {
   return staffRole ? ROLE_LABELS[staffRole] : ''
 }
 
+function resetCreateForm() {
+  createForm.name = ''
+  createForm.email = ''
+  createForm.password = ''
+  createForm.roles = []
+  errorMessage.value = ''
+}
+
+function openCreateModal() {
+  resetCreateForm()
+  isCreateOpen.value = true
+}
+
+function closeCreateModal() {
+  if (saving.value) return
+  isCreateOpen.value = false
+  resetCreateForm()
+}
+
+function openEditModal(user: StaffUser) {
+  editingUser.value = user
+  editForm.roles = [...roleList(user)]
+  errorMessage.value = ''
+}
+
+function closeEditModal() {
+  if (saving.value) return
+  editingUser.value = null
+  editForm.roles = []
+  errorMessage.value = ''
+}
+
+function showToast(type: 'success' | 'error', message: string) {
+  toast.value = { type, message }
+
+  if (toastTimer) {
+    clearTimeout(toastTimer)
+  }
+
+  toastTimer = setTimeout(() => {
+    toast.value = null
+  }, 3000)
+}
+
+function resolveErrorMessage(error: any, fallback: string): string {
+  const validationEmail = error?.data?.errors?.email?.[0]
+  const message = validationEmail || error?.data?.message || error?.message || fallback
+
+  return String(message).includes('email') && String(message).includes('taken')
+    ? 'email 已有人使用'
+    : message
+}
+
 async function createUser() {
-  if (form.roles.length === 0) {
+  if (createForm.roles.length === 0) {
     errorMessage.value = '請至少選擇一個權限'
     return
   }
@@ -99,21 +174,73 @@ async function createUser() {
     await $fetch('/api/admin/staff', {
       method: 'POST',
       body: {
-        name: form.name,
-        email: form.email,
-        password: form.password,
-        roles: form.roles.filter((role) => ACCOUNT_MANAGEMENT_ROLES.includes(role)),
+        name: createForm.name,
+        email: createForm.email,
+        password: createForm.password,
+        roles: normalizeRoles(createForm.roles),
       },
     })
-    form.name = ''
-    form.email = ''
-    form.password = ''
-    form.roles = []
     await refresh()
+    closeCreateModal()
+    showToast('success', '設定完成')
   } catch (error: any) {
-    errorMessage.value = error?.data?.message || error?.message || '新增帳號失敗'
+    const message = resolveErrorMessage(error, '新增帳號失敗')
+    errorMessage.value = message
+    showToast('error', message)
   } finally {
     saving.value = false
+  }
+}
+
+async function updateUserRoles() {
+  if (!editingUser.value) return
+
+  if (editForm.roles.length === 0) {
+    errorMessage.value = '請至少選擇一個權限'
+    return
+  }
+
+  saving.value = true
+  errorMessage.value = ''
+
+  try {
+    await $fetch(`/api/admin/staff/${editingUser.value.id}`, {
+      method: 'PATCH',
+      body: {
+        roles: normalizeRoles(editForm.roles),
+      },
+    })
+    await refresh()
+    closeEditModal()
+    showToast('success', '設定完成')
+  } catch (error: any) {
+    const message = resolveErrorMessage(error, '更新權限失敗')
+    errorMessage.value = message
+    showToast('error', message)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function toggleActive(user: StaffUser, checked: boolean) {
+  const previous = user.isActive
+  user.isActive = checked
+  updatingUserId.value = user.id
+
+  try {
+    await $fetch(`/api/admin/staff/${user.id}`, {
+      method: 'PATCH',
+      body: {
+        isActive: checked,
+      },
+    })
+    await refresh()
+    showToast('success', '設定完成')
+  } catch (error: any) {
+    user.isActive = previous
+    showToast('error', resolveErrorMessage(error, '更新啟用狀態失敗'))
+  } finally {
+    updatingUserId.value = null
   }
 }
 </script>
@@ -122,65 +249,20 @@ async function createUser() {
   <div class="space-y-6">
     <div>
       <h1 class="text-2xl font-semibold text-gray-900">帳號管理</h1>
-      <p class="mt-1 text-sm text-gray-500">管理後臺人員帳號與權限</p>
+      <p class="mt-1 text-sm text-gray-500">管理後臺人員帳號、啟用狀態與權限</p>
     </div>
 
-    <form class="rounded-lg border border-gray-200 bg-white p-5" @submit.prevent="createUser">
-      <div class="grid gap-4 md:grid-cols-3">
-        <label class="space-y-1">
-          <span class="text-sm font-medium text-gray-700">姓名</span>
-          <input v-model="form.name" required class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
-        </label>
-        <label class="space-y-1">
-          <span class="text-sm font-medium text-gray-700">Email</span>
-          <input v-model="form.email" required type="email" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
-        </label>
-        <label class="space-y-1">
-          <span class="text-sm font-medium text-gray-700">密碼</span>
-          <input v-model="form.password" required type="password" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
-        </label>
-      </div>
-
-      <div class="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        <fieldset v-for="group in roleGroups" :key="group.label" class="rounded-md border border-gray-200 p-4">
-          <legend class="px-1 text-sm font-medium text-gray-700">{{ group.label }}</legend>
-          <div class="space-y-3">
-            <label v-for="role in group.roles" :key="role" class="flex items-start gap-3 text-sm">
-              <input
-                type="checkbox"
-                class="mt-0.5 h-4 w-4 rounded border-gray-300 text-teal-700 focus:ring-teal-600"
-                :checked="hasRole(role)"
-                :disabled="isRoleLocked(role)"
-                @change="toggleRole(role, ($event.target as HTMLInputElement).checked)"
-              >
-              <span>
-                <span class="font-medium text-gray-800">{{ ROLE_LABELS[role] }}</span>
-                <span v-if="managerToStaff[role]" class="block text-xs text-gray-500">包含 {{ coveredStaffLabel(role) }} 權限</span>
-              </span>
-            </label>
-          </div>
-        </fieldset>
-      </div>
-
-      <p v-if="errorMessage" class="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-        {{ errorMessage }}
-      </p>
-
-      <div class="mt-5 flex justify-end">
+    <div class="rounded-lg border border-gray-200 bg-white">
+      <div class="flex flex-col gap-3 border-b border-gray-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <h2 class="font-semibold text-gray-900">帳號列表</h2>
         <button
-          type="submit"
-          :disabled="saving"
-          class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60"
+          type="button"
+          class="inline-flex items-center justify-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800"
+          @click="openCreateModal"
         >
-          <LucideLoader2 v-if="saving" class="h-4 w-4 animate-spin" />
+          <LucideUserPlus class="h-4 w-4" />
           新增帳號
         </button>
-      </div>
-    </form>
-
-    <div class="rounded-lg border border-gray-200 bg-white">
-      <div class="border-b border-gray-100 px-5 py-4">
-        <h2 class="font-semibold text-gray-900">帳號列表</h2>
       </div>
 
       <div v-if="status === 'pending'" class="flex justify-center py-10">
@@ -188,7 +270,11 @@ async function createUser() {
       </div>
 
       <div v-else class="divide-y divide-gray-100">
-        <div v-for="staffUser in staff || []" :key="staffUser.id" class="grid gap-3 px-5 py-4 md:grid-cols-[1fr_1.5fr_2fr_auto] md:items-center">
+        <div
+          v-for="staffUser in staff || []"
+          :key="staffUser.id"
+          class="grid gap-4 px-5 py-4 lg:grid-cols-[1.1fr_1.4fr_2fr_9rem_7rem] lg:items-center"
+        >
           <div>
             <p class="font-medium text-gray-900">{{ staffUser.name }}</p>
             <p class="text-xs text-gray-500">#{{ staffUser.id }}</p>
@@ -203,12 +289,30 @@ async function createUser() {
               {{ ROLE_LABELS[role] }}
             </span>
           </div>
-          <span
-            class="w-fit rounded-full px-2 py-0.5 text-xs font-medium"
-            :class="staffUser.isActive ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-500'"
+          <label class="inline-flex w-fit items-center gap-2 text-sm text-gray-700">
+            <input
+              type="checkbox"
+              class="peer sr-only"
+              :checked="staffUser.isActive"
+              :disabled="updatingUserId === staffUser.id"
+              @change="toggleActive(staffUser, ($event.target as HTMLInputElement).checked)"
+            >
+            <span class="h-6 w-11 rounded-full bg-gray-200 p-0.5 transition peer-checked:bg-teal-700 peer-disabled:opacity-60">
+              <span
+                class="block h-5 w-5 rounded-full bg-white shadow transition"
+                :class="staffUser.isActive ? 'translate-x-5' : 'translate-x-0'"
+              />
+            </span>
+            <span class="min-w-8">{{ staffUser.isActive ? '啟用' : '停用' }}</span>
+          </label>
+          <button
+            type="button"
+            class="inline-flex w-fit items-center justify-center gap-2 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            @click="openEditModal(staffUser)"
           >
-            {{ staffUser.isActive ? '啟用' : '停用' }}
-          </span>
+            <LucideShieldCheck class="h-4 w-4" />
+            編輯權限
+          </button>
         </div>
 
         <p v-if="!(staff || []).length" class="px-5 py-10 text-center text-sm text-gray-500">
@@ -216,5 +320,143 @@ async function createUser() {
         </p>
       </div>
     </div>
+
+    <Teleport to="body">
+      <Transition name="modal-fade">
+        <div
+          v-if="isCreateOpen"
+          class="fixed inset-0 z-40 flex items-center justify-center bg-gray-900/40 px-4 py-6"
+          @click.self="closeCreateModal"
+        >
+        <form class="modal-panel max-h-full w-full max-w-3xl overflow-y-auto rounded-lg bg-white shadow-xl" @submit.prevent="createUser">
+          <div class="flex items-center justify-between border-b border-gray-100 px-5 py-4">
+            <h3 class="text-lg font-semibold text-gray-900">新增帳號</h3>
+            <button type="button" class="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700" @click="closeCreateModal">
+              <LucideX class="h-5 w-5" />
+            </button>
+          </div>
+
+          <div class="space-y-5 px-5 py-5">
+            <div class="grid gap-4 md:grid-cols-3">
+              <label class="space-y-1">
+                <span class="text-sm font-medium text-gray-700">姓名</span>
+                <input v-model="createForm.name" required class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
+              </label>
+              <label class="space-y-1">
+                <span class="text-sm font-medium text-gray-700">Email</span>
+                <input v-model="createForm.email" required type="email" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
+              </label>
+              <label class="space-y-1">
+                <span class="text-sm font-medium text-gray-700">密碼</span>
+                <input v-model="createForm.password" required type="password" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
+              </label>
+            </div>
+
+            <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              <fieldset v-for="group in roleGroups" :key="group.label" class="rounded-md border border-gray-200 p-4">
+                <legend class="px-1 text-sm font-medium text-gray-700">{{ group.label }}</legend>
+                <div class="space-y-3">
+                  <label v-for="role in group.roles" :key="role" class="flex items-start gap-3 text-sm">
+                    <input
+                      type="checkbox"
+                      class="mt-0.5 h-4 w-4 rounded border-gray-300 text-teal-700 focus:ring-teal-600"
+                      :checked="hasRole(createForm.roles, role)"
+                      :disabled="isRoleLocked(createForm.roles, role)"
+                      @change="toggleRole(createForm, role, ($event.target as HTMLInputElement).checked)"
+                    >
+                    <span>
+                      <span class="font-medium text-gray-800">{{ ROLE_LABELS[role] }}</span>
+                      <span v-if="managerToStaff[role]" class="block text-xs text-gray-500">包含 {{ coveredStaffLabel(role) }} 權限</span>
+                    </span>
+                  </label>
+                </div>
+              </fieldset>
+            </div>
+
+            <p v-if="errorMessage" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {{ errorMessage }}
+            </p>
+          </div>
+
+          <div class="flex justify-end gap-2 border-t border-gray-100 px-5 py-4">
+            <button type="button" class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50" @click="closeCreateModal">
+              取消
+            </button>
+            <button type="submit" :disabled="saving" class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60">
+              <LucideLoader2 v-if="saving" class="h-4 w-4 animate-spin" />
+              儲存
+            </button>
+          </div>
+        </form>
+        </div>
+      </Transition>
+
+      <Transition name="modal-fade">
+        <div
+          v-if="editingUser"
+          class="fixed inset-0 z-40 flex items-center justify-center bg-gray-900/40 px-4 py-6"
+          @click.self="closeEditModal"
+        >
+        <form class="modal-panel max-h-full w-full max-w-2xl overflow-y-auto rounded-lg bg-white shadow-xl" @submit.prevent="updateUserRoles">
+          <div class="flex items-center justify-between border-b border-gray-100 px-5 py-4">
+            <div>
+              <h3 class="text-lg font-semibold text-gray-900">編輯權限</h3>
+              <p class="mt-1 text-sm text-gray-500">{{ editingUser.name }} · {{ editingUser.email }}</p>
+            </div>
+            <button type="button" class="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700" @click="closeEditModal">
+              <LucideX class="h-5 w-5" />
+            </button>
+          </div>
+
+          <div class="space-y-5 px-5 py-5">
+            <div class="grid gap-3 md:grid-cols-2">
+              <fieldset v-for="group in roleGroups" :key="group.label" class="rounded-md border border-gray-200 p-4">
+                <legend class="px-1 text-sm font-medium text-gray-700">{{ group.label }}</legend>
+                <div class="space-y-3">
+                  <label v-for="role in group.roles" :key="role" class="flex items-start gap-3 text-sm">
+                    <input
+                      type="checkbox"
+                      class="mt-0.5 h-4 w-4 rounded border-gray-300 text-teal-700 focus:ring-teal-600"
+                      :checked="hasRole(editForm.roles, role)"
+                      :disabled="isRoleLocked(editForm.roles, role)"
+                      @change="toggleRole(editForm, role, ($event.target as HTMLInputElement).checked)"
+                    >
+                    <span>
+                      <span class="font-medium text-gray-800">{{ ROLE_LABELS[role] }}</span>
+                      <span v-if="managerToStaff[role]" class="block text-xs text-gray-500">包含 {{ coveredStaffLabel(role) }} 權限</span>
+                    </span>
+                  </label>
+                </div>
+              </fieldset>
+            </div>
+
+            <p v-if="errorMessage" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+              {{ errorMessage }}
+            </p>
+          </div>
+
+          <div class="flex justify-end gap-2 border-t border-gray-100 px-5 py-4">
+            <button type="button" class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50" @click="closeEditModal">
+              取消
+            </button>
+            <button type="submit" :disabled="saving" class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-60">
+              <LucideLoader2 v-if="saving" class="h-4 w-4 animate-spin" />
+              儲存
+            </button>
+          </div>
+        </form>
+        </div>
+      </Transition>
+
+      <div
+        v-if="toast"
+        class="fixed right-4 top-4 z-50 flex items-center gap-2 rounded-md border px-4 py-3 text-sm font-medium shadow-lg"
+        :class="toast.type === 'success' ? 'border-green-200 bg-green-50 text-green-700' : 'border-red-200 bg-red-50 text-red-700'"
+      >
+        <LucideCheckCircle2 v-if="toast.type === 'success'" class="h-4 w-4" />
+        <LucideCircleAlert v-else class="h-4 w-4" />
+        {{ toast.message }}
+      </div>
+    </Teleport>
   </div>
 </template>

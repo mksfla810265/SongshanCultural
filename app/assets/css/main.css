@@ -9,3 +9,34 @@
     cursor: not-allowed;
   }
 }
+
+@layer components {
+  .modal-fade-enter-active,
+  .modal-fade-leave-active {
+    transition: opacity 180ms ease;
+  }
+
+  .modal-fade-enter-from,
+  .modal-fade-leave-to {
+    opacity: 0;
+  }
+
+  .modal-fade-enter-active .modal-panel,
+  .modal-fade-leave-active .modal-panel {
+    transition:
+      opacity 180ms ease,
+      transform 180ms ease;
+  }
+
+  .modal-fade-enter-from .modal-panel,
+  .modal-fade-leave-to .modal-panel {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+
+  .modal-fade-enter-to .modal-panel,
+  .modal-fade-leave-from .modal-panel {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
