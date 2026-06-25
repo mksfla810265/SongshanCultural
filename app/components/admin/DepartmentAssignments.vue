@@ -40,17 +40,17 @@ const { data: assignments, status, refresh } = useFetch<AssignmentItem[]>('/api/
   query: computed(() => ({ department: props.department })),
 })
 
-const selectedAssignees = reactive<Record<string, string[]>>({})
+const selectedAssignees = reactive<Record<string, string>>({})
 const savingId = ref<string | null>(null)
 const errorMessage = ref('')
 
 watch(assignments, (items) => {
   for (const item of items || []) {
-    const assigneeIds = item.assignments?.length
-      ? item.assignments.map((assignment) => assignment.assignee.id)
-      : (item.assignment?.assignee.id ? [item.assignment.assignee.id] : [])
+    const assigneeId = item.assignments?.[0]?.assignee.id
+      ?? item.assignment?.assignee.id
+      ?? ''
 
-    selectedAssignees[item.id] = assigneeIds
+    selectedAssignees[item.id] = assigneeId
   }
 }, { immediate: true })
 
@@ -59,12 +59,15 @@ async function saveAssignment(applicationId: string) {
   errorMessage.value = ''
 
   try {
+    const assigneeId = selectedAssignees[applicationId] || ''
+
     await $fetch('/api/admin/assignments', {
       method: 'POST',
       body: {
         department: props.department,
         applicationId,
-        assigneeIds: selectedAssignees[applicationId] || [],
+        assigneeId,
+        assigneeIds: assigneeId ? [assigneeId] : [],
       },
     })
     await refresh()
@@ -79,7 +82,7 @@ async function saveAssignment(applicationId: string) {
 <template>
   <div class="space-y-6">
     <div>
-      <h1 class="text-2xl font-semibold text-gray-900">{{ DEPARTMENT_LABELS[department] }}活動指派</h1>
+      <h1 class="text-2xl font-semibold text-gray-900">活動單位指派</h1>
     </div>
 
     <p v-if="errorMessage" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{{ errorMessage }}</p>
@@ -109,12 +112,14 @@ async function saveAssignment(applicationId: string) {
                   v-for="person in staff || []"
                   :key="person.id"
                   class="flex items-center gap-2 rounded-md border border-gray-200 px-3 py-2 text-sm text-gray-700"
+                  :class="selectedAssignees[item.id] === person.id ? 'border-teal-500 bg-teal-50 text-teal-800' : ''"
                 >
                   <input
                     v-model="selectedAssignees[item.id]"
-                    type="checkbox"
+                    type="radio"
+                    :name="`assignee-${item.id}`"
                     :value="person.id"
-                    class="h-4 w-4 rounded border-gray-300 text-teal-700 focus:ring-teal-500"
+                    class="h-4 w-4 border-gray-300 text-teal-700 focus:ring-teal-500"
                   >
                   <span>{{ person.name }}（{{ ROLE_LABELS[person.role] }}）</span>
                 </label>
