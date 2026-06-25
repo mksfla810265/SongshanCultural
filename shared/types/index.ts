@@ -36,7 +36,6 @@ export interface User {
 export interface Contact {
   name: string
   phone: string
-  lineId: string
 }
 
 /** Personnel assignment */
@@ -72,7 +71,8 @@ export interface BasicInfo {
   moveOutStartDate: string
   moveOutEndDate: string
   primaryContact: Contact
-  secondaryContact: Contact
+  companyPhone: string
+  secondaryContacts?: Contact[]
   activityType: ActivityType
   admissionType: AdmissionType
   activityDescription: string

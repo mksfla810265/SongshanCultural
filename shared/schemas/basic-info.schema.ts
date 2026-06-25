@@ -3,7 +3,19 @@ import { z } from 'zod'
 export const contactSchema = z.object({
   name: z.string().min(1, '請輸入姓名'),
   phone: z.string().min(1, '請輸入聯絡電話'),
-  lineId: z.string().min(1, '請輸入 LINE ID'),
+})
+
+export const backupContactSchema = z.object({
+  name: z.string().optional().default(''),
+  phone: z.string().optional().default(''),
+}).superRefine((value, ctx) => {
+  if ((value.name && !value.phone) || (!value.name && value.phone)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: '備援聯絡人與電話需成組填寫',
+      path: value.name ? ['phone'] : ['name'],
+    })
+  }
 })
 
 export const basicInfoSchema = z.object({
@@ -17,7 +29,8 @@ export const basicInfoSchema = z.object({
   moveOutStartDate: z.string().min(1, '請選擇撤場起日'),
   moveOutEndDate: z.string().min(1, '請選擇撤場訖日'),
   primaryContact: contactSchema,
-  secondaryContact: contactSchema.partial().optional(),
+  companyPhone: z.string().min(1, '請輸入公司電話'),
+  secondaryContacts: z.array(backupContactSchema).optional().default([]),
   activityType: z.string().min(1, '請選擇活動類型'),
   admissionType: z.string().min(1, '請選擇入場方式'),
   activityDescription: z.string().min(1, '請輸入活動說明'),

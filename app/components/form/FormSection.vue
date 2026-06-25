@@ -4,16 +4,19 @@ const props = withDefaults(
     title: string
     description?: string
     defaultOpen?: boolean
+    collapsible?: boolean
     completionPercent?: number
   }>(),
   {
     defaultOpen: true,
+    collapsible: true,
   },
 )
 
 const isOpen = ref(props.defaultOpen)
 
 function toggle() {
+  if (!props.collapsible) return
   isOpen.value = !isOpen.value
 }
 
@@ -30,6 +33,7 @@ const badgeClasses = computed(() => {
     <button
       type="button"
       class="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-neutral-50"
+      :class="{ 'cursor-default hover:bg-white': !collapsible }"
       @click="toggle"
     >
       <div class="flex items-center gap-3">
@@ -44,6 +48,7 @@ const badgeClasses = computed(() => {
       </div>
 
       <LucideChevronDown
+        v-if="collapsible"
         class="size-5 text-neutral-400 transition-transform duration-200"
         :class="{ 'rotate-180': isOpen }"
       />

@@ -12,6 +12,19 @@ const notificationStore = useNotificationStore()
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/basic-info`)
 
+interface VenueDateRange {
+  start: string
+  end: string
+}
+
+interface VenueApplicationDates {
+  venueId: string
+  venueName?: string
+  moveIn?: VenueDateRange
+  activity?: VenueDateRange
+  moveOut?: VenueDateRange
+}
+
 function normalizeDateInput(value: unknown): string {
   if (!value || typeof value !== 'string') return ''
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
@@ -34,8 +47,9 @@ function getDefaultBasicInfoValues(): BasicInfoForm {
     activityEndDate: '',
     moveOutStartDate: '',
     moveOutEndDate: '',
-    primaryContact: { name: '', phone: '', lineId: '' },
-    secondaryContact: { name: '', phone: '' },
+    primaryContact: { name: '', phone: '' },
+    companyPhone: '',
+    secondaryContacts: [{ name: '', phone: '' }],
     activityType: '',
     admissionType: '',
     activityDescription: '',
@@ -47,24 +61,36 @@ function normalizeBasicInfoValues(value: unknown): BasicInfoForm {
   const defaults = getDefaultBasicInfoValues()
   if (!value) return defaults
 
-  const data = value as Partial<BasicInfoForm>
+  const data = value as Partial<BasicInfoForm> & {
+    secondaryContact?: { name?: string; phone?: string } | null
+  }
+  const legacySecondaryContact = data.secondaryContact
+  const secondaryContacts = Array.isArray(data.secondaryContacts)
+    ? data.secondaryContacts
+    : (legacySecondaryContact?.name || legacySecondaryContact?.phone ? [legacySecondaryContact] : defaults.secondaryContacts)
+
   return {
     ...defaults,
     ...data,
     primaryContact: {
-      ...defaults.primaryContact,
-      ...(data.primaryContact ?? {}),
+      name: data.primaryContact?.name ?? '',
+      phone: data.primaryContact?.phone ?? '',
     },
-    secondaryContact: {
-      ...defaults.secondaryContact,
-      ...(data.secondaryContact ?? {}),
-    },
+    companyPhone: data.companyPhone ?? '',
+    secondaryContacts: secondaryContacts.length > 0
+      ? secondaryContacts.map((contact) => ({
+          name: contact?.name ?? '',
+          phone: contact?.phone ?? '',
+        }))
+      : defaults.secondaryContacts,
     moveInStartDate: normalizeDateInput((data as any).moveInStartDate),
     moveInEndDate: normalizeDateInput((data as any).moveInEndDate),
     activityStartDate: normalizeDateInput((data as any).activityStartDate),
     activityEndDate: normalizeDateInput((data as any).activityEndDate),
     moveOutStartDate: normalizeDateInput((data as any).moveOutStartDate),
     moveOutEndDate: normalizeDateInput((data as any).moveOutEndDate),
+    activityType: data.activityType ?? '',
+    admissionType: data.admissionType ?? '',
   }
 }
 
@@ -97,9 +123,8 @@ const moveOutStartDate = useField<string>('moveOutStartDate')
 const moveOutEndDate = useField<string>('moveOutEndDate')
 const primaryContactName = useField<string>('primaryContact.name')
 const primaryContactPhone = useField<string>('primaryContact.phone')
-const primaryContactLineId = useField<string>('primaryContact.lineId')
-const secondaryContactName = useField<string>('secondaryContact.name')
-const secondaryContactPhone = useField<string>('secondaryContact.phone')
+const companyPhone = useField<string>('companyPhone')
+const secondaryContacts = useField<Array<{ name: string; phone: string }>>('secondaryContacts')
 const activityType = useField<string>('activityType')
 const admissionType = useField<string>('admissionType')
 const activityDescription = useField<string>('activityDescription')
@@ -124,6 +149,59 @@ const hasInitialDateData = computed(() =>
     values.moveOutEndDate,
   ].some((v) => Boolean(v)),
 )
+
+const selectedVenueNames = computed(() => {
+  const ids = venueIds.value.value ?? []
+  return VENUES.filter((venue) => ids.includes(venue.id)).map((venue) => venue.name)
+})
+
+const venueDateDisplayGroups = computed(() => {
+  const selectedIds = venueIds.value.value ?? []
+  const data = existing.value as {
+    venueApplicationDates?: VenueApplicationDates[] | null
+  } | null
+  const venueDates = data?.venueApplicationDates ?? []
+
+  return selectedIds.map((venueId) => {
+    const venue = VENUES.find((item) => item.id === venueId)
+    const entries = venueDates
+      .filter((item) => item.venueId === venueId)
+      .map((item) => ({
+        moveIn: item.moveIn ?? { start: '', end: '' },
+        activity: item.activity ?? { start: '', end: '' },
+        moveOut: item.moveOut ?? { start: '', end: '' },
+      }))
+
+    return {
+      venueId,
+      venueName: venue?.name ?? venueDates.find((item) => item.venueId === venueId)?.venueName ?? venueId,
+      entries: entries.length > 0
+        ? entries
+        : [{
+            moveIn: { start: moveInStartDate.value.value ?? '', end: moveInEndDate.value.value ?? '' },
+            activity: { start: activityStartDate.value.value ?? '', end: activityEndDate.value.value ?? '' },
+            moveOut: { start: moveOutStartDate.value.value ?? '', end: moveOutEndDate.value.value ?? '' },
+          }],
+    }
+  })
+})
+
+const canAddSecondaryContact = computed(() => {
+  const current = secondaryContacts.value.value ?? []
+  const latest = current[current.length - 1]
+  return Boolean(latest?.name?.trim() && latest.phone?.trim())
+})
+
+function displayText(value?: string | null) {
+  return value?.trim() || '-'
+}
+
+function formatDateRange(start?: string | null, end?: string | null) {
+  if (start && end) return `${start} ~ ${end}`
+  if (start) return `${start} ~`
+  if (end) return `~ ${end}`
+  return '-'
+}
 
 function onUnifiedBusinessNumberInput() {
   const currentValue = unifiedBusinessNumber.value.value ?? ''
@@ -346,7 +424,7 @@ function validateDateField(
 async function saveFn(data: BasicInfoForm) {
   await $fetch(`/api/applications/${applicationId}/basic-info`, {
     method: 'PUT',
-    body: data,
+    body: cleanBasicInfoPayload(data),
   })
 }
 
@@ -366,6 +444,40 @@ function toggleVenue(venueId: string) {
     venueIds.value.value = current.filter((id: string) => id !== venueId)
   } else {
     venueIds.value.value = [...current, venueId]
+  }
+}
+
+function addSecondaryContact() {
+  if (!canAddSecondaryContact.value) {
+    notificationStore.add('warning', '尚不能新增', '請先填妥上一組備援聯絡人與電話', 5000)
+    return
+  }
+  const current = secondaryContacts.value.value ?? []
+  secondaryContacts.value.value = [...current, { name: '', phone: '' }]
+}
+
+function removeSecondaryContact(index: number) {
+  const current = secondaryContacts.value.value ?? []
+  const next = current.filter((_, itemIndex) => itemIndex !== index)
+  secondaryContacts.value.value = next.length > 0 ? next : [{ name: '', phone: '' }]
+}
+
+function cleanBasicInfoPayload(data: BasicInfoForm) {
+  const secondary = (data.secondaryContacts ?? [])
+    .map((contact) => ({
+      name: contact.name?.trim() ?? '',
+      phone: contact.phone?.trim() ?? '',
+    }))
+    .filter((contact) => contact.name || contact.phone)
+
+  return {
+    ...data,
+    primaryContact: {
+      name: data.primaryContact.name.trim(),
+      phone: data.primaryContact.phone.trim(),
+    },
+    companyPhone: data.companyPhone.trim(),
+    secondaryContacts: secondary,
   }
 }
 
@@ -415,53 +527,53 @@ const onSubmit = handleSubmit(
     </div>
 
     <form class="space-y-6" @submit.prevent="onSubmit">
-      <FormSection title="申請單位資訊" :completion-percent="completionPercent">
-        <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <FormField label="申請單位" name="organizationName" required>
-            <input id="organizationName" v-model="organizationName.value.value" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" />
-          </FormField>
-          <FormField label="統一編號" name="unifiedBusinessNumber" help-text="8 位數字">
-            <input id="unifiedBusinessNumber" v-model="unifiedBusinessNumber.value.value" type="text" inputmode="numeric" maxlength="8" pattern="\d{8}" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @input="onUnifiedBusinessNumberInput" />
-          </FormField>
-        </div>
-        <FormField label="活動名稱" name="activityName" required>
-          <input id="activityName" v-model="activityName.value.value" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" />
-        </FormField>
-      </FormSection>
-
-      <FormSection title="租用場地" description="請選擇活動租用範圍">
-        <FormField label="租用範圍" name="venueIds" required>
-          <div class="space-y-4">
-            <div>
-              <h4 class="mb-2 text-sm font-medium text-gray-600">室內場地</h4>
-              <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <label v-for="venue in VENUES.filter(v => v.category === 'indoor')" :key="venue.id" class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors" :class="venueIds.value.value?.includes(venue.id) ? 'border-teal-500 bg-teal-50 text-teal-700' : 'border-gray-200 hover:border-gray-300'">
-                  <input type="checkbox" :value="venue.id" :checked="venueIds.value.value?.includes(venue.id)" class="rounded border-gray-300 text-teal-600 focus:ring-teal-500" @change="toggleVenue(venue.id)" />
-                  {{ venue.name }}
-                </label>
-              </div>
-            </div>
-            <div>
-              <h4 class="mb-2 text-sm font-medium text-gray-600">戶外場地</h4>
-              <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <label v-for="venue in VENUES.filter(v => v.category === 'outdoor')" :key="venue.id" class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors" :class="venueIds.value.value?.includes(venue.id) ? 'border-teal-500 bg-teal-50 text-teal-700' : 'border-gray-200 hover:border-gray-300'">
-                  <input type="checkbox" :value="venue.id" :checked="venueIds.value.value?.includes(venue.id)" class="rounded border-gray-300 text-teal-600 focus:ring-teal-500" @change="toggleVenue(venue.id)" />
-                  {{ venue.name }}
-                </label>
-              </div>
-            </div>
+      <FormSection title="申請資訊" :completion-percent="completionPercent" :collapsible="false">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div class="rounded-lg bg-gray-50 p-4">
+            <p class="text-xs font-medium text-gray-500">申請單位</p>
+            <p class="mt-1 text-sm font-semibold text-gray-900">{{ displayText(organizationName.value.value) }}</p>
           </div>
-        </FormField>
-      </FormSection>
-
-      <FormSection title="活動日期">
-        <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <FormField label="進場起日" name="moveInStartDate" required><input v-model="moveInStartDate.value.value" type="date" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('moveInStartDate')" /></FormField>
-          <FormField label="進場訖日" name="moveInEndDate" required><input v-model="moveInEndDate.value.value" type="date" :min="moveInStartDate.value.value || minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('moveInEndDate')" /></FormField>
-          <FormField label="活動起日" name="activityStartDate" required><input v-model="activityStartDate.value.value" type="date" :min="minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('activityStartDate')" /></FormField>
-          <FormField label="活動訖日" name="activityEndDate" required><input v-model="activityEndDate.value.value" type="date" :min="activityStartDate.value.value || minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('activityEndDate')" /></FormField>
-          <FormField label="撤場起日" name="moveOutStartDate" required><input v-model="moveOutStartDate.value.value" type="date" :min="minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('moveOutStartDate')" /></FormField>
-          <FormField label="撤場訖日" name="moveOutEndDate" required><input v-model="moveOutEndDate.value.value" type="date" :min="moveOutStartDate.value.value || minSelectableDate" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" @change="validateDateField('moveOutEndDate')" /></FormField>
+          <div class="rounded-lg bg-gray-50 p-4">
+            <p class="text-xs font-medium text-gray-500">統一編號</p>
+            <p class="mt-1 text-sm font-semibold text-gray-900">{{ displayText(unifiedBusinessNumber.value.value) }}</p>
+          </div>
+          <div class="rounded-lg bg-gray-50 p-4">
+            <p class="text-xs font-medium text-gray-500">活動名稱</p>
+            <p class="mt-1 text-sm font-semibold text-gray-900">{{ displayText(activityName.value.value) }}</p>
+          </div>
+          <div class="rounded-lg bg-gray-50 p-4 sm:col-span-2 lg:col-span-3">
+            <p class="text-xs font-medium text-gray-500">租用場地</p>
+            <div v-if="selectedVenueNames.length" class="mt-2 flex flex-wrap gap-2">
+              <span v-for="name in selectedVenueNames" :key="name" class="rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-700">
+                {{ name }}
+              </span>
+            </div>
+            <p v-else class="mt-1 text-sm font-semibold text-gray-900">-</p>
+          </div>
+          <div class="rounded-lg bg-gray-50 p-4 sm:col-span-2 lg:col-span-3">
+            <p class="text-xs font-medium text-gray-500">使用時段</p>
+            <div v-if="venueDateDisplayGroups.length" class="mt-3 space-y-3">
+              <div
+                v-for="group in venueDateDisplayGroups"
+                :key="group.venueId"
+                class="rounded-lg border border-gray-200 bg-white p-3"
+              >
+                <p class="text-sm font-semibold text-gray-900">{{ group.venueName }}</p>
+                <div class="mt-2 space-y-2">
+                  <div
+                    v-for="(entry, index) in group.entries"
+                    :key="index"
+                    class="grid gap-2 rounded-md bg-gray-50 p-3 text-sm sm:grid-cols-3"
+                  >
+                    <p><span class="text-gray-500">進場：</span><span class="font-medium text-gray-900">{{ formatDateRange(entry.moveIn.start, entry.moveIn.end) }}</span></p>
+                    <p><span class="text-gray-500">活動：</span><span class="font-medium text-gray-900">{{ formatDateRange(entry.activity.start, entry.activity.end) }}</span></p>
+                    <p><span class="text-gray-500">撤場：</span><span class="font-medium text-gray-900">{{ formatDateRange(entry.moveOut.start, entry.moveOut.end) }}</span></p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <p v-else class="mt-1 text-sm font-semibold text-gray-900">-</p>
+          </div>
         </div>
       </FormSection>
 
@@ -470,11 +582,41 @@ const onSubmit = handleSubmit(
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <FormField label="聯絡人姓名" name="primaryContact.name" required><input v-model="primaryContactName.value.value" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
             <FormField label="聯絡電話" name="primaryContact.phone" required><input v-model="primaryContactPhone.value.value" type="tel" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
-            <FormField label="LINE ID" name="primaryContact.lineId" required><input v-model="primaryContactLineId.value.value" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
+            <FormField label="公司電話" name="companyPhone" required><input v-model="companyPhone.value.value" type="tel" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
           </div>
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField label="備援聯絡人" name="secondaryContact.name"><input v-model="secondaryContactName.value.value" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
-            <FormField label="備援電話" name="secondaryContact.phone"><input v-model="secondaryContactPhone.value.value" type="tel" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
+
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-3">
+              <h3 class="text-sm font-medium text-gray-700">備援聯絡人</h3>
+              <button
+                type="button"
+                class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="!canAddSecondaryContact"
+                @click="addSecondaryContact"
+              >
+                <LucidePlus class="h-4 w-4" />
+                新增備援
+              </button>
+            </div>
+            <div
+              v-for="(contact, index) in secondaryContacts.value.value"
+              :key="index"
+              class="grid grid-cols-1 gap-4 rounded-lg border border-gray-200 p-4 sm:grid-cols-[1fr_1fr_auto]"
+            >
+              <FormField :label="`備援聯絡人 ${index + 1}`" :name="`secondaryContacts.${index}.name`">
+                <input v-model="contact.name" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" />
+              </FormField>
+              <FormField label="備援電話" :name="`secondaryContacts.${index}.phone`">
+                <input v-model="contact.phone" type="tel" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" />
+              </FormField>
+              <button
+                type="button"
+                class="inline-flex h-10 items-center justify-center self-end rounded-lg border border-gray-300 px-3 text-gray-500 hover:bg-red-50 hover:text-red-600"
+                @click="removeSecondaryContact(index)"
+              >
+                <LucideTrash2 class="h-4 w-4" />
+              </button>
+            </div>
           </div>
         </div>
       </FormSection>
@@ -482,14 +624,22 @@ const onSubmit = handleSubmit(
       <FormSection title="活動類型">
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <FormField label="活動類型" name="activityType" required>
-            <select v-model="activityType.value.value" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
-              <option value="" disabled>請選擇活動類型(必填)</option>
+            <select
+              v-model="activityType.value.value"
+              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              :class="activityType.value.value ? 'text-gray-900' : 'text-gray-400'"
+            >
+              <option value="" disabled hidden>請選擇活動類型</option>
               <option v-for="t in activityTypes" :key="t" :value="t">{{ t }}</option>
             </select>
           </FormField>
           <FormField label="入場方式" name="admissionType" required>
-            <select v-model="admissionType.value.value" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
-              <option value="" disabled>請選擇入場方式(必填)</option>
+            <select
+              v-model="admissionType.value.value"
+              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              :class="admissionType.value.value ? 'text-gray-900' : 'text-gray-400'"
+            >
+              <option value="" disabled hidden>請選擇入場方式</option>
               <option v-for="t in admissionTypes" :key="t" :value="t">{{ t }}</option>
             </select>
           </FormField>

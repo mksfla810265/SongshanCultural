@@ -26,6 +26,10 @@ interface ActivityDetail {
     phone?: string
     email?: string
   }
+  secondaryContacts?: Array<{
+    name?: string
+    phone?: string
+  }>
   activityType?: string
   admissionType?: string
   activityDescription?: string
@@ -55,6 +59,11 @@ const venueText = computed(() => {
   if (activity.value?.venueName) return activity.value.venueName
   const names = getVenueNames(activity.value?.venueIds || [])
   return names.length ? names.join('、') : '-'
+})
+
+const backupContacts = computed(() => {
+  if (activity.value?.secondaryContacts?.length) return activity.value.secondaryContacts
+  return activity.value?.secondaryContact ? [activity.value.secondaryContact] : []
 })
 
 function dateRange(start?: string, end?: string) {
@@ -150,13 +159,14 @@ function dateRange(start?: string, end?: string) {
             <span class="text-xs text-gray-400">主要電話</span>
             <p class="text-sm font-medium text-gray-700">{{ activity.primaryContact?.phone || '-' }}</p>
           </div>
-          <div>
-            <span class="text-xs text-gray-400">次要聯絡人</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.secondaryContact?.name || '-' }}</p>
-          </div>
-          <div>
-            <span class="text-xs text-gray-400">次要電話</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.secondaryContact?.phone || '-' }}</p>
+          <div class="sm:col-span-2">
+            <span class="text-xs text-gray-400">備援聯絡人</span>
+            <div v-if="backupContacts.length" class="mt-1 space-y-1">
+              <p v-for="(contact, index) in backupContacts" :key="index" class="text-sm font-medium text-gray-700">
+                {{ contact.name || '-' }} / {{ contact.phone || '-' }}
+              </p>
+            </div>
+            <p v-else class="text-sm font-medium text-gray-700">-</p>
           </div>
         </div>
       </section>

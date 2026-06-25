@@ -458,13 +458,12 @@ POST /applications/{id}/copy
   primaryContact: {
     name: string
     phone: string
-    lineId?: string
   }
-  secondaryContact?: {
+  companyPhone: string             // 公司電話
+  secondaryContacts?: {
     name: string
     phone: string
-    lineId?: string
-  }
+  }[]
   activityType: string             // 活動類型
   admissionType: string            // 入場方式
   activityDescription: string      // 活動說明
