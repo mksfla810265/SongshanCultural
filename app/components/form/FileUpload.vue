@@ -37,6 +37,28 @@ const emit = defineEmits<{
 
 // Internal list — always an array regardless of v-model shape
 const files = ref<FileInfo[]>([])
+const hydratedFileIds = new Set<string>()
+
+async function hydrateFileInfo(fileId: string) {
+  if (hydratedFileIds.has(fileId)) return
+  hydratedFileIds.add(fileId)
+
+  try {
+    const metadata = await $fetch<FileInfo & { filename?: string }>(`/api/files/${fileId}`)
+    const index = files.value.findIndex(file => file.id === fileId)
+    if (index === -1) return
+
+    files.value[index] = {
+      ...files.value[index],
+      ...metadata,
+      id: metadata.id ?? metadata.fileId ?? fileId,
+      name: metadata.name ?? metadata.filename ?? files.value[index].name,
+    }
+    files.value = [...files.value]
+  } catch {
+    hydratedFileIds.delete(fileId)
+  }
+}
 
 // Initialize from modelValue
 function syncFromModel() {
@@ -47,6 +69,7 @@ function syncFromModel() {
     if (files.value.length === 0 || files.value[0].id !== props.modelValue) {
       files.value = [{ id: props.modelValue, name: '已上傳檔案', size: 0 }]
     }
+    hydrateFileInfo(props.modelValue)
   } else {
     files.value = []
   }
@@ -58,9 +81,9 @@ function emitChange() {
   if (props.multiple) {
     emit('update:modelValue', files.value)
   } else {
-    // Single mode: emit just the fileId string (or null)
+    // Single mode: emit just the fileId string (or empty string)
     const first = files.value[0]
-    emit('update:modelValue', first?.id ?? null)
+    emit('update:modelValue', first?.id ?? '')
   }
 }
 

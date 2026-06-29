@@ -2,33 +2,139 @@
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { activityFlowSchema, type ActivityFlowForm } from '~~/shared/schemas'
+import type { FileInfo } from '~/components/form/FileUpload.vue'
 
 definePageMeta({ layout: 'applicant' })
 
 const route = useRoute()
 const applicationId = route.params.id as string
+const notificationStore = useNotificationStore()
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/activity-flow`)
 
 const validationSchema = toTypedSchema(activityFlowSchema)
 
+function normalizeActivityFlowValues(input: unknown): ActivityFlowForm {
+  const source = input as Partial<ActivityFlowForm> | null
+
+  return {
+    flowFileId: source?.flowFileId ?? '',
+    hasLargeItems: ['yes', 'no'].includes(source?.hasLargeItems ?? '') ? source?.hasLargeItems ?? '' : '',
+    largeItemRouteExplained: source?.largeItemRouteExplained === true,
+  }
+}
+
+function cleanActivityFlowPayload(data: ActivityFlowForm): ActivityFlowForm {
+  return {
+    flowFileId: data.flowFileId ?? '',
+    hasLargeItems: data.hasLargeItems ?? '',
+    largeItemRouteExplained: data.largeItemRouteExplained === true,
+  }
+}
+
+function getActivityFlowValidationMessages(data: ActivityFlowForm) {
+  const messages: string[] = []
+
+  if (!data.flowFileId) {
+    messages.push('請上傳活動流程文件')
+  }
+
+  if (!data.hasLargeItems) {
+    messages.push('請選擇是否有大型物品或特殊搬運')
+  }
+
+  if (data.hasLargeItems === 'yes' && data.largeItemRouteExplained !== true) {
+    messages.push('請勾選大型物品或特殊搬運確認事項')
+  }
+
+  return messages
+}
+
+function showActivityFlowRequiredNotification(messages: string[]) {
+  if (messages.length === 0) return
+
+  notificationStore.add(
+    'warning',
+    '請完成必填項目後再前往下一步',
+    messages.join('\n'),
+    7000,
+  )
+}
+
+function getApiValidationMessages(error: any) {
+  const errors = error?.data?.errors
+  if (!errors || typeof errors !== 'object') return ['儲存失敗，請稍後再試']
+
+  return Object.values(errors)
+    .flatMap((item) => Array.isArray(item) ? item : [item])
+    .filter((item): item is string => typeof item === 'string' && item.length > 0)
+}
+
+async function resolveFileInfo(file: FileInfo) {
+  if (!file.id) return file
+
+  const metadata = await $fetch<FileInfo & { filename?: string }>(`/api/files/${file.id}`)
+  return {
+    ...file,
+    ...metadata,
+    name: metadata.name ?? metadata.filename ?? file.name,
+  }
+}
+
+async function openFilePreview(file: FileInfo) {
+  try {
+    const previewFile = await resolveFileInfo(file)
+    if (previewFile.mimeType !== 'application/pdf' && !previewFile.name.toLowerCase().endsWith('.pdf')) {
+      notificationStore.add('warning', '無法預覽', '僅支援 PDF 檔案預覽', 5000)
+      return
+    }
+
+    if (!previewFile.url) {
+      notificationStore.add('warning', '無法預覽', '找不到可預覽的檔案連結', 5000)
+      return
+    }
+
+    window.open(previewFile.url, '_blank', 'noopener,noreferrer')
+  } catch (error: any) {
+    notificationStore.add('error', '無法預覽', error?.data?.message || '取得檔案資訊失敗', 5000)
+  }
+}
+
+async function downloadUploadedFile(file: FileInfo) {
+  try {
+    const targetFile = await resolveFileInfo(file)
+    const downloadUrl = targetFile.downloadUrl ?? targetFile.url
+
+    if (!downloadUrl) {
+      notificationStore.add('warning', '無法下載', '找不到可下載的檔案連結', 5000)
+      return
+    }
+
+    const link = document.createElement('a')
+    link.href = downloadUrl
+    link.download = targetFile.name
+    link.rel = 'noopener noreferrer'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  } catch (error: any) {
+    notificationStore.add('error', '無法下載', error?.data?.message || '取得檔案資訊失敗', 5000)
+  }
+}
+
 const { handleSubmit, values } = useForm<ActivityFlowForm>({
   validationSchema,
-  initialValues: (existing.value as ActivityFlowForm) ?? {
-    flowFileId: '',
-    hasLargeItems: '',
-    largeItemRouteExplained: false,
-  },
+  initialValues: normalizeActivityFlowValues(existing.value),
 })
 
 const flowFileId = useField<string>('flowFileId')
 const hasLargeItems = useField<string>('hasLargeItems')
 const largeItemRouteExplained = useField<boolean>('largeItemRouteExplained')
 
-async function saveFn(data: ActivityFlowForm) {
-  await $fetch(`/api/applications/${applicationId}/activity-flow`, {
+async function saveFn(data: ActivityFlowForm, validateStep = false) {
+  await $fetch(`/api/applications/${applicationId}/activity-flow${validateStep ? '?validate=1' : ''}`, {
     method: 'PUT',
-    body: data,
+    body: cleanActivityFlowPayload(data),
   })
 }
 
@@ -42,10 +148,26 @@ const { completionPercent } = useFormProgress(
   computed(() => values as Record<string, unknown>),
 )
 
-const onSubmit = handleSubmit(async (formValues) => {
-  await saveFn(formValues)
-  navigateTo(`/apply/${applicationId}/electricity`)
-})
+const onSubmit = handleSubmit(
+  async (formValues) => {
+    const messages = getActivityFlowValidationMessages(formValues)
+    if (messages.length > 0) {
+      showActivityFlowRequiredNotification(messages)
+      return
+    }
+
+    try {
+      await saveFn(formValues, true)
+      await navigateTo(`/apply/${applicationId}/electricity`)
+    } catch (error) {
+      console.error('[activity-flow] submit failed:', error)
+      showActivityFlowRequiredNotification(getApiValidationMessages(error))
+    }
+  },
+  ({ errors }) => {
+    showActivityFlowRequiredNotification(Object.values(errors).filter((message): message is string => Boolean(message)))
+  },
+)
 </script>
 
 <template>
@@ -53,7 +175,7 @@ const onSubmit = handleSubmit(async (formValues) => {
     <div class="flex items-center justify-between">
       <div>
         <h1 class="text-2xl font-bold text-gray-900">活動流程</h1>
-        <p class="mt-1 text-sm text-gray-500">請上傳活動流程及搬運動線相關資料</p>
+        <p class="mt-1 text-sm text-gray-500">請上傳活動流程文件，並確認是否有大型物品或特殊搬運。</p>
       </div>
       <div class="flex items-center gap-3">
         <span v-if="isSaving" class="text-xs text-gray-400">儲存中...</span>
@@ -70,22 +192,24 @@ const onSubmit = handleSubmit(async (formValues) => {
     </div>
 
     <form class="space-y-6" @submit.prevent="onSubmit">
-      <FormSection title="活動流程與搬運流程文件" :completion-percent="completionPercent">
-        <FormField label="活動流程與搬運流程文件" name="flowFileId" required>
+      <FormSection title="活動流程文件" :completion-percent="completionPercent">
+        <FormField label="活動流程文件" name="flowFileId" required>
           <FileUpload
             v-model="flowFileId.value.value"
             :application-id="applicationId"
             accept=".pdf,.xlsx,.xls,.doc,.docx"
-            label="上傳活動流程與搬運流程文件"
+            label="上傳活動流程文件"
+            @preview="openFilePreview"
+            @download="downloadUploadedFile"
           />
         </FormField>
         <p class="text-xs text-gray-500">
-          請提供活動時程、進撤場流程、搬運動線或相關說明文件。
+          請提供包含進場、活動、撤場時程與主要動線的文件。
         </p>
       </FormSection>
 
       <FormSection title="大型物品或特殊搬運">
-        <FormField label="是否有大型物品或特殊搬運需求" name="hasLargeItems" required>
+        <FormField label="是否有大型物品或特殊搬運" name="hasLargeItems" required>
           <div class="flex gap-4">
             <label class="flex items-center gap-2">
               <input
@@ -111,12 +235,12 @@ const onSubmit = handleSubmit(async (formValues) => {
         <ConditionalField :visible="hasLargeItems.value.value === 'yes'">
           <div class="space-y-3">
             <div class="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-              <p><strong>大型物品搬運注意事項：</strong></p>
+              <p><strong>大型物品或特殊搬運注意事項：</strong></p>
               <ul class="ml-4 list-disc space-y-1">
-                <li>請確認搬運路線、入口尺寸、電梯限制及現場動線。</li>
-                <li>搬運過程不得阻塞主要出入口、逃生動線或公共區域。</li>
-                <li>如需使用特殊設備或人力，請於流程文件中補充說明。</li>
-                <li>搬運期間如造成設施損壞，需依園區規定處理。</li>
+                <li>請確認搬運路線、出入口、電梯或坡道等路徑可通行。</li>
+                <li>不得阻塞消防通道、逃生出口或公共動線。</li>
+                <li>若需使用特殊設備或施工，請於活動流程文件中說明。</li>
+                <li>搬運期間需自行安排人員引導與安全維護。</li>
               </ul>
             </div>
 
@@ -127,7 +251,8 @@ const onSubmit = handleSubmit(async (formValues) => {
                 class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
               />
               <span class="text-sm text-gray-700">
-                已於文件中說明大型物品或特殊搬運路線與作業方式
+                我已於活動流程文件中說明大型物品或特殊搬運的路線與安全措施
+                <span class="text-error">*</span>
               </span>
             </label>
           </div>

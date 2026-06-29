@@ -3,11 +3,13 @@ import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { venueLayoutSchema, type VenueLayoutForm } from '~~/shared/schemas'
 import { VENUES } from '~~/shared/constants/venues'
+import type { FileInfo } from '~/components/form/FileUpload.vue'
 
 definePageMeta({ layout: 'applicant' })
 
 const route = useRoute()
 const applicationId = route.params.id as string
+const notificationStore = useNotificationStore()
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/venue-layout`)
 const { data: basicInfo } = await useFetch(`/api/applications/${applicationId}/basic-info`)
@@ -70,6 +72,9 @@ function sanitize(input: any): VenueLayoutForm {
   for (const k of Object.keys(merged)) {
     if (merged[k] === null) merged[k] = (defaultValues as any)[k]
   }
+  if (!['yes', 'no', ''].includes(merged.hasEntranceDisplay)) {
+    merged.hasEntranceDisplay = ''
+  }
   for (const k of Object.keys(merged.safetyChecklist)) {
     if (merged.safetyChecklist[k] == null) merged.safetyChecklist[k] = false
   }
@@ -130,9 +135,123 @@ const safetyChecklistLabels: Record<string, string> = {
   stageHeightLimit: '舞台高度不得超過60公分',
 }
 
+function getStepValidationMessages(data: VenueLayoutForm) {
+  const messages: string[] = []
+
+  if (!data.floorPlanFileId) {
+    messages.push('請上傳平面圖。')
+  }
+  if (!data.elevationPlanFileId) {
+    messages.push('請上傳立面圖。')
+  }
+
+  if (hasWarehouseOrLargeVenue.value) {
+    const uncheckedSafetyItems = Object.values(data.safetyChecklist ?? {}).filter((checked) => !checked)
+    if (uncheckedSafetyItems.length > 0) {
+      messages.push('請完成所有場地配置圖面安全檢核項目。')
+    }
+  }
+
+  if (!data.hasEntranceDisplay) {
+    messages.push('請選擇是否設置入口意象。')
+  }
+  if (data.hasEntranceDisplay === 'yes') {
+    if (!data.entranceDisplayFileId) {
+      messages.push('請上傳入口意象設計圖。')
+    }
+    if (!data.securitySensorAware) {
+      messages.push('請勾選入口意象設置不得影響安全感應設備運作。')
+    }
+  }
+
+  if (!data.hasQueuingPlan) {
+    messages.push('請選擇是否有排隊動線規劃。')
+  }
+  if (data.hasQueuingPlan === 'yes') {
+    if (!data.queuingPlanFileId) {
+      messages.push('請上傳動線規劃圖。')
+    }
+    if (!data.queuingAwayFromWarehouse5) {
+      messages.push('請勾選動線規劃確認事項。')
+    }
+  }
+
+  return [...new Set(messages)]
+}
+
+function showRequiredNotification(messages: string[]) {
+  if (messages.length === 0) return
+  notificationStore.add(
+    'warning',
+    '請完成必填項目後再前往下一步',
+    messages.join('\n'),
+    7000,
+  )
+}
+
+function getApiValidationMessages(error: any) {
+  const errors = error?.data?.errors
+  if (!errors || typeof errors !== 'object') return ['儲存失敗，請稍後再試。']
+
+  return Object.values(errors)
+    .flatMap((item) => Array.isArray(item) ? item : [item])
+    .filter((item): item is string => typeof item === 'string' && item.length > 0)
+}
+
+async function resolveFileInfo(file: FileInfo) {
+  if (!file.id) return file
+  const metadata = await $fetch<FileInfo & { filename?: string }>(`/api/files/${file.id}`)
+  return {
+    ...file,
+    ...metadata,
+    name: metadata.name ?? metadata.filename ?? file.name,
+  }
+}
+
+async function openPdfPreview(file: FileInfo) {
+  try {
+    const previewFile = await resolveFileInfo(file)
+    if (previewFile.mimeType !== 'application/pdf' && !previewFile.name.toLowerCase().endsWith('.pdf')) {
+      notificationStore.add('warning', '無法預覽', '目前僅支援 PDF 檔案預覽。', 5000)
+      return
+    }
+
+    if (!previewFile.url) {
+      notificationStore.add('warning', '無法預覽', '找不到可預覽的檔案連結。', 5000)
+      return
+    }
+
+    window.open(previewFile.url, '_blank', 'noopener,noreferrer')
+  } catch (error: any) {
+    notificationStore.add('error', '無法預覽', error?.data?.message || '取得檔案資訊失敗。', 5000)
+  }
+}
+
+async function downloadUploadedFile(file: FileInfo) {
+  try {
+    const targetFile = await resolveFileInfo(file)
+    const downloadUrl = targetFile.downloadUrl ?? targetFile.url
+
+    if (!downloadUrl) {
+      notificationStore.add('warning', '無法下載', '找不到可下載的檔案連結。', 5000)
+      return
+    }
+
+    const link = document.createElement('a')
+    link.href = downloadUrl
+    link.download = targetFile.name
+    link.rel = 'noopener noreferrer'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  } catch (error: any) {
+    notificationStore.add('error', '無法下載', error?.data?.message || '取得檔案資訊失敗。', 5000)
+  }
+}
+
 // Auto-save
-async function saveFn(data: VenueLayoutForm) {
-  await $fetch(`/api/applications/${applicationId}/venue-layout`, {
+async function saveFn(data: VenueLayoutForm, validateStep = false) {
+  await $fetch(`/api/applications/${applicationId}/venue-layout${validateStep ? '?validate=1' : ''}`, {
     method: 'PUT',
     body: data,
   })
@@ -151,15 +270,23 @@ const { completionPercent } = useFormProgress(
 // Navigation
 const onSubmit = handleSubmit(
   async (formValues) => {
+    const messages = getStepValidationMessages(formValues)
+    if (messages.length > 0) {
+      showRequiredNotification(messages)
+      return
+    }
+
     try {
-      await saveFn(formValues)
+      await saveFn(formValues, true)
       await navigateTo(`/apply/${applicationId}/personnel`)
     } catch (error) {
       console.error('[venue-layout] submit failed:', error)
+      showRequiredNotification(getApiValidationMessages(error))
     }
   },
   ({ errors }) => {
     console.warn('[venue-layout] validation failed:', errors)
+    showRequiredNotification(Object.values(errors).filter((message): message is string => Boolean(message)))
   },
 )
 </script>
@@ -188,21 +315,25 @@ const onSubmit = handleSubmit(
     <form @submit.prevent="onSubmit" class="space-y-6">
       <!-- 場地配置圖面 -->
       <FormSection title="場地配置圖面" description="請上傳平面圖及立面圖">
-        <FormField label="平面圖" name="floorPlanFileId">
+        <FormField label="平面圖" name="floorPlanFileId" required>
           <FileUpload
             v-model="floorPlanFileId.value.value"
             :application-id="applicationId"
-            accept=".pdf,.jpg,.png,.dwg"
+            accept=".pdf,.jpg,.png"
             label="上傳平面圖"
+            @preview="openPdfPreview"
+            @download="downloadUploadedFile"
           />
         </FormField>
 
-        <FormField label="立面圖" name="elevationPlanFileId">
+        <FormField label="立面圖" name="elevationPlanFileId" required>
           <FileUpload
             v-model="elevationPlanFileId.value.value"
             :application-id="applicationId"
-            accept=".pdf,.jpg,.png,.dwg"
+            accept=".pdf,.jpg,.png"
             label="上傳立面圖"
+            @preview="openPdfPreview"
+            @download="downloadUploadedFile"
           />
         </FormField>
       </FormSection>
@@ -224,7 +355,10 @@ const onSubmit = handleSubmit(
                 v-model="field.value.value"
                 class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
               />
-              <span class="text-sm text-gray-700">{{ safetyChecklistLabels[key] }}</span>
+              <span class="text-sm text-gray-700">
+                {{ safetyChecklistLabels[key] }}
+                <span class="text-error">*</span>
+              </span>
             </label>
           </div>
         </FormSection>
@@ -257,12 +391,14 @@ const onSubmit = handleSubmit(
 
         <ConditionalField :visible="hasEntranceDisplay.value.value === 'yes'">
           <div class="space-y-4">
-            <FormField label="入口意象設計圖" name="entranceDisplayFileId">
+            <FormField label="入口意象設計圖" name="entranceDisplayFileId" required>
               <FileUpload
                 v-model="entranceDisplayFileId.value.value"
                 :application-id="applicationId"
                 accept=".pdf,.jpg,.png"
                 label="上傳入口意象設計圖"
+                @preview="openPdfPreview"
+                @download="downloadUploadedFile"
               />
             </FormField>
 
@@ -274,6 +410,7 @@ const onSubmit = handleSubmit(
               />
               <span class="text-sm text-amber-800">
                 已知悉入口意象設置不得影響安全感應設備運作
+                <span class="text-error">*</span>
               </span>
             </label>
           </div>
@@ -307,12 +444,14 @@ const onSubmit = handleSubmit(
 
         <ConditionalField :visible="hasQueuingPlan.value.value === 'yes'">
           <div class="space-y-4">
-            <FormField label="動線規劃圖" name="queuingPlanFileId">
+            <FormField label="動線規劃圖" name="queuingPlanFileId" required>
               <FileUpload
                 v-model="queuingPlanFileId.value.value"
                 :application-id="applicationId"
                 accept=".pdf,.jpg,.png"
                 label="上傳動線規劃圖"
+                @preview="openPdfPreview"
+                @download="downloadUploadedFile"
               />
             </FormField>
 
@@ -324,6 +463,7 @@ const onSubmit = handleSubmit(
               />
               <span class="text-sm text-amber-800">
                 排隊動線已遠離五號倉庫出入口
+                <span class="text-error">*</span>
               </span>
             </label>
           </div>

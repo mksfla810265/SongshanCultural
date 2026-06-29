@@ -1,9 +1,14 @@
 import { z } from 'zod'
 
+const requiredFileId = z.preprocess(
+  value => value ?? '',
+  z.string().min(1, '請上傳保險單'),
+)
+
 export const insuranceSchema = z.object({
-  policyFileId: z.string().min(1, '請上傳保險單正本電子檔'),
+  policyFileId: requiredFileId,
   confirmedAmountAndLocation: z.boolean().refine(val => val === true, {
-    message: '請確認保險金額和地點',
+    message: '請勾選確認保險金額與地點',
   }),
 })
 

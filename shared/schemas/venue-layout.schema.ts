@@ -1,9 +1,11 @@
 import { z } from 'zod'
 
+const optionalFileId = z.preprocess((value) => value ?? '', z.string().optional())
+
 export const venueLayoutSchema = z.object({
   // 場地配置圖面
-  floorPlanFileId: z.string().optional(),
-  elevationPlanFileId: z.string().optional(),
+  floorPlanFileId: optionalFileId,
+  elevationPlanFileId: optionalFileId,
 
   // 安全檢核項目（需活動單位全勾選）
   safetyChecklist: z.object({
@@ -18,13 +20,13 @@ export const venueLayoutSchema = z.object({
   }),
 
   // 入口意象
-  hasEntranceDisplay: z.enum(['yes', 'no', '']).default(''),
-  entranceDisplayFileId: z.string().optional(),
+  hasEntranceDisplay: z.enum(['yes', 'no', '']),
+  entranceDisplayFileId: optionalFileId,
   securitySensorAware: z.boolean().default(false),
 
   // 動線規劃
   hasQueuingPlan: z.enum(['yes', 'no', '']).default(''),
-  queuingPlanFileId: z.string().optional(),
+  queuingPlanFileId: optionalFileId,
   queuingAwayFromWarehouse5: z.boolean().default(false),
 
   // 戶外市集（條件顯示）

@@ -7,22 +7,56 @@ definePageMeta({ layout: 'applicant' })
 
 const route = useRoute()
 const applicationId = route.params.id as string
+const notificationStore = useNotificationStore()
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/personnel`)
 
 const validationSchema = toTypedSchema(personnelSchema)
 
+function emptyPersonnelEntry(): PersonnelEntry {
+  return { name: '', phone: '', responsibility: '' }
+}
+
+function normalizePersonnelValues(input: unknown): PersonnelForm {
+  const personnel = Array.isArray((input as PersonnelForm | null)?.personnel)
+    ? (input as PersonnelForm).personnel
+    : []
+
+  const normalized = personnel.map((entry) => ({
+    name: entry?.name ?? '',
+    phone: entry?.phone ?? '',
+    responsibility: entry?.responsibility ?? '',
+  }))
+
+  return {
+    personnel: normalized.length > 0 ? normalized : [emptyPersonnelEntry()],
+  }
+}
+
 const { handleSubmit, values } = useForm<PersonnelForm>({
   validationSchema,
-  initialValues: (existing.value as PersonnelForm) ?? {
-    personnel: [{ name: '', phone: '', responsibility: '' }],
-  },
+  initialValues: normalizePersonnelValues(existing.value),
 })
 
 const { fields, push, remove } = useFieldArray<PersonnelEntry>('personnel')
 
+const canAddRow = computed(() => {
+  const personnel = values.personnel ?? []
+  const latest = personnel[personnel.length - 1]
+  return Boolean(
+    latest?.name?.trim()
+    && latest?.phone?.trim()
+    && latest?.responsibility?.trim(),
+  )
+})
+
 function addRow() {
-  push({ name: '', phone: '', responsibility: '' })
+  if (!canAddRow.value) {
+    showPersonnelRequiredNotification(['請先完成目前人員的姓名、聯絡電話與負責項目，再新增下一組。'])
+    return
+  }
+
+  push(emptyPersonnelEntry())
 }
 
 function removeRow(index: number) {
@@ -32,10 +66,56 @@ function removeRow(index: number) {
 }
 
 // Auto-save
-async function saveFn(data: PersonnelForm) {
-  await $fetch(`/api/applications/${applicationId}/personnel`, {
+function cleanPersonnelPayload(data: PersonnelForm): PersonnelForm {
+  return {
+    personnel: (data.personnel ?? []).map((entry) => ({
+      name: entry.name?.trim() ?? '',
+      phone: entry.phone?.trim() ?? '',
+      responsibility: entry.responsibility?.trim() ?? '',
+    })),
+  }
+}
+
+function getPersonnelValidationMessages(data: PersonnelForm) {
+  const entries = data.personnel ?? []
+  if (entries.length === 0) {
+    return ['請至少填寫一組人員資料。']
+  }
+
+  const messages: string[] = []
+  entries.forEach((entry, index) => {
+    const row = index + 1
+    if (!entry.name?.trim()) messages.push(`第 ${row} 筆請填寫姓名。`)
+    if (!entry.phone?.trim()) messages.push(`第 ${row} 筆請填寫聯絡電話。`)
+    if (!entry.responsibility?.trim()) messages.push(`第 ${row} 筆請填寫負責項目。`)
+  })
+
+  return messages
+}
+
+function showPersonnelRequiredNotification(messages: string[]) {
+  if (messages.length === 0) return
+  notificationStore.add(
+    'warning',
+    '請完成必填項目後再前往下一步',
+    messages.join('\n'),
+    7000,
+  )
+}
+
+function getApiValidationMessages(error: any) {
+  const errors = error?.data?.errors
+  if (!errors || typeof errors !== 'object') return ['儲存失敗，請稍後再試。']
+
+  return Object.values(errors)
+    .flatMap((item) => Array.isArray(item) ? item : [item])
+    .filter((item): item is string => typeof item === 'string' && item.length > 0)
+}
+
+async function saveFn(data: PersonnelForm, validateStep = false) {
+  await $fetch(`/api/applications/${applicationId}/personnel${validateStep ? '?validate=1' : ''}`, {
     method: 'PUT',
-    body: data,
+    body: cleanPersonnelPayload(data),
   })
 }
 
@@ -50,10 +130,26 @@ const { completionPercent } = useFormProgress(
 )
 
 // Navigation
-const onSubmit = handleSubmit(async (formValues) => {
-  await saveFn(formValues)
-  navigateTo(`/apply/${applicationId}/insurance`)
-})
+const onSubmit = handleSubmit(
+  async (formValues) => {
+    const messages = getPersonnelValidationMessages(formValues)
+    if (messages.length > 0) {
+      showPersonnelRequiredNotification(messages)
+      return
+    }
+
+    try {
+      await saveFn(formValues, true)
+      await navigateTo(`/apply/${applicationId}/insurance`)
+    } catch (error) {
+      console.error('[personnel] submit failed:', error)
+      showPersonnelRequiredNotification(getApiValidationMessages(error))
+    }
+  },
+  ({ errors }) => {
+    showPersonnelRequiredNotification(Object.values(errors).filter((message): message is string => Boolean(message)))
+  },
+)
 </script>
 
 <template>
@@ -158,6 +254,7 @@ const onSubmit = handleSubmit(async (formValues) => {
           <button
             type="button"
             class="flex items-center gap-2 rounded-lg border border-dashed border-gray-300 px-4 py-2.5 text-sm text-gray-500 hover:border-teal-400 hover:text-teal-600 transition-colors w-full justify-center"
+            :class="{ 'cursor-not-allowed opacity-50': !canAddRow }"
             @click="addRow"
           >
             <LucidePlus class="h-4 w-4" />
