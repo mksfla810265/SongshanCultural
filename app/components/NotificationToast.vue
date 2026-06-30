@@ -30,7 +30,7 @@ const colorMap: Record<string, string> = {
         <div
           v-for="notification in store.notifications"
           :key="notification.id"
-          class="pointer-events-auto w-80 rounded-lg border p-4 shadow-lg"
+          class="pointer-events-auto max-h-[70vh] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border p-4 shadow-lg"
           :class="colorMap[notification.type]"
         >
           <div class="flex items-start gap-3">
@@ -42,7 +42,7 @@ const colorMap: Record<string, string> = {
             </div>
             <div class="flex-1">
               <p class="text-sm font-medium">{{ notification.title }}</p>
-              <p v-if="notification.message" class="mt-1 text-xs opacity-80">
+              <p v-if="notification.message" class="mt-1 whitespace-pre-line text-xs leading-5 opacity-80">
                 {{ notification.message }}
               </p>
             </div>

@@ -2,6 +2,7 @@
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { vehicleSchema, type VehicleForm } from '~~/shared/schemas'
+import { calculateVehicleCompletionPercent } from '~~/shared/utils/vehicle-progress'
 
 definePageMeta({ layout: 'applicant' })
 
@@ -57,6 +58,29 @@ const { handleSubmit, values } = useForm<VehicleForm>({
   validationSchema,
   initialValues,
 })
+
+const liveStepperProgress = useState<Record<string, Record<string, unknown>>>(
+  `application-stepper-live-progress-${applicationId}`,
+  () => ({}),
+)
+
+watch(
+  () => ({
+    needsVehicleAccess: values.needsVehicleAccess,
+    vehicleRules: { ...(values.vehicleRules ?? {}) },
+    licensePlates: (values.licensePlates ?? []).map(item => ({
+      plateNumber: item?.plateNumber ?? '',
+      name: item?.name ?? '',
+    })),
+  }),
+  (vehicleData) => {
+    liveStepperProgress.value = {
+      ...liveStepperProgress.value,
+      vehicle: vehicleData,
+    }
+  },
+  { deep: true, immediate: true },
+)
 
 // Fields
 const needsVehicleAccess = useField<boolean>('needsVehicleAccess')
@@ -126,10 +150,7 @@ const { isDirty, isSaving, lastSavedAt, saveNow } = useAutoSave({
   saveFn,
 })
 
-const { completionPercent } = useFormProgress(
-  vehicleSchema,
-  computed(() => values as Record<string, unknown>),
-)
+const completionPercent = computed(() => calculateVehicleCompletionPercent(values as VehicleForm))
 
 // Navigation
 const onSubmit = handleSubmit(async (formValues) => {
@@ -161,7 +182,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
     <form @submit.prevent="onSubmit" class="space-y-6">
       <!-- Needs Vehicle Access -->
-      <FormSection title="車輛進出需求">
+      <FormSection title="車輛進出需求" :completion-percent="completionPercent">
         <label class="flex items-center gap-3 rounded-lg border border-gray-200 p-4 cursor-pointer hover:bg-gray-50">
           <input
             type="checkbox"
@@ -267,21 +288,6 @@ const onSubmit = handleSubmit(async (formValues) => {
         </FormSection>
       </ConditionalField>
 
-      <!-- Navigation -->
-      <div class="flex items-center justify-between border-t border-gray-200 pt-6">
-        <NuxtLink
-          :to="`/apply/${applicationId}/fire-isolation`"
-          class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-        >
-          上一步
-        </NuxtLink>
-        <button
-          type="submit"
-          class="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 transition-colors"
-        >
-          下一步
-        </button>
-      </div>
     </form>
   </div>
 </template>

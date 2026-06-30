@@ -49,7 +49,7 @@ function showInsuranceRequiredNotification(messages: string[]) {
 
   notificationStore.add(
     'warning',
-    '請完成必填項目後再前往下一步',
+    '請完成必填項目',
     messages.join('\n'),
     7000,
   )
@@ -256,20 +256,6 @@ const onSubmit = handleSubmit(
         </label>
       </FormSection>
 
-      <div class="flex items-center justify-between border-t border-gray-200 pt-6">
-        <NuxtLink
-          :to="`/apply/${applicationId}/personnel`"
-          class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
-        >
-          上一步
-        </NuxtLink>
-        <button
-          type="submit"
-          class="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-teal-800"
-        >
-          下一步
-        </button>
-      </div>
     </form>
   </div>
 </template>

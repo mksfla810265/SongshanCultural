@@ -1,60 +1,183 @@
 <script setup lang="ts">
 import { useForm, useField, useFieldArray } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
-import { electricitySchema, type ElectricityForm } from '~~/shared/schemas'
+import { electricitySchema, type ElectricityForm, type PowerEstimate } from '~~/shared/schemas'
+import { getVenueById } from '~~/shared/constants/venues'
+import type { FileInfo } from '~/components/form/FileUpload.vue'
 
 definePageMeta({ layout: 'applicant' })
 
 const route = useRoute()
 const applicationId = route.params.id as string
+const notificationStore = useNotificationStore()
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/electricity`)
+const { data: basicInfo } = await useFetch(`/api/applications/${applicationId}/basic-info`)
 
 const validationSchema = toTypedSchema(electricitySchema)
 
-const { handleSubmit, values } = useForm<ElectricityForm>({
-  validationSchema,
-  initialValues: (existing.value as ElectricityForm) ?? {
-    needsElectricity: false,
-    electricianName: '',
-    electricianPhone: '',
-    electricianLicenseFileId: '',
-    estimatedPowerAmps: undefined,
-    maxBreakerSpec: '',
-    phaseR: undefined,
-    phaseS: undefined,
-    phaseT: undefined,
-    needs24Hour: false,
-    has24HourBreaker: false,
-    equipment24Hour: '',
-    needsOutdoorPower: false,
-    hasOutdoorBreakerAndRCD: false,
-    outdoorEquipment: '',
-    purposes: {
-      stageLighting: false,
-      exhibitionLighting: false,
-      exhibitPower: false,
-      hairStyling: false,
-      videoStreaming: false,
-      catering: false,
-      other: '',
-    },
-    smallEquipmentOnly: false,
-    smallEquipmentList: [],
-    cableFixedToWall: false,
+const defaultValues: ElectricityForm = {
+  needsElectricity: false,
+  electricianName: '',
+  electricianPhone: '',
+  electricianLicenseFileId: '',
+  estimatedPowerAmps: undefined,
+  maxBreakerSpec: '',
+  phaseR: undefined,
+  phaseS: undefined,
+  phaseT: undefined,
+  powerEstimates: [],
+  needs24Hour: false,
+  has24HourBreaker: false,
+  equipment24Hour: '',
+  needsOutdoorPower: false,
+  hasOutdoorBreakerAndRCD: false,
+  outdoorEquipment: '',
+  purposes: {
+    stageLighting: false,
+    exhibitionLighting: false,
+    exhibitPower: false,
+    hairStyling: false,
+    videoStreaming: false,
+    catering: false,
+    other: '',
   },
+  smallEquipmentOnly: false,
+  smallEquipmentList: [],
+  cableFixedToWall: false,
+}
+
+const periodDefinitions = [
+  { key: 'moveIn', label: '進場', start: 'moveInStartDate', end: 'moveInEndDate' },
+  { key: 'activity', label: '活動', start: 'activityStartDate', end: 'activityEndDate' },
+  { key: 'moveOut', label: '撤場', start: 'moveOutStartDate', end: 'moveOutEndDate' },
+] as const
+
+function getBasicInfoValue(key: string) {
+  return (basicInfo.value as Record<string, any> | null)?.[key] ?? ''
+}
+
+function formatDateRange(start?: string, end?: string) {
+  if (!start && !end) return ''
+  if (start && end && start !== end) return `${start} ~ ${end}`
+  return start || end || ''
+}
+
+function getVenueName(venueId: string) {
+  return getVenueById(venueId)?.name || venueId
+}
+
+function buildExpectedPowerEstimates(saved: PowerEstimate[] = []) {
+  const savedMap = new Map(saved.map(item => [item.key, item]))
+  const venueIds = Array.isArray(getBasicInfoValue('venueIds')) ? getBasicInfoValue('venueIds') as string[] : []
+
+  return venueIds.flatMap((venueId) => {
+    return periodDefinitions.map((period) => {
+      const startDate = getBasicInfoValue(period.start)
+      const endDate = getBasicInfoValue(period.end)
+      const key = `${venueId}:${period.key}`
+      const savedItem = savedMap.get(key)
+
+      return {
+        key,
+        venueId,
+        venueName: getVenueName(venueId),
+        period: period.key,
+        periodLabel: period.label,
+        startDate,
+        endDate,
+        estimatedPowerAmps: savedItem?.estimatedPowerAmps,
+        maxBreakerSpec: savedItem?.maxBreakerSpec ?? '',
+        phaseR: savedItem?.phaseR,
+        phaseS: savedItem?.phaseS,
+        phaseT: savedItem?.phaseT,
+      }
+    })
+  })
+}
+
+function normalizeElectricityValues(input: unknown): ElectricityForm {
+  const source = input as Partial<ElectricityForm> | null
+  const merged = {
+    ...defaultValues,
+    ...(source ?? {}),
+    purposes: {
+      ...defaultValues.purposes,
+      ...(source?.purposes ?? {}),
+    },
+  }
+
+  return {
+    ...merged,
+    electricianName: merged.electricianName ?? '',
+    electricianPhone: merged.electricianPhone ?? '',
+    electricianLicenseFileId: merged.electricianLicenseFileId ?? '',
+    maxBreakerSpec: merged.maxBreakerSpec ?? '',
+    equipment24Hour: merged.equipment24Hour ?? '',
+    outdoorEquipment: merged.outdoorEquipment ?? '',
+    purposes: {
+      ...merged.purposes,
+      other: merged.purposes.other ?? '',
+    },
+    powerEstimates: buildExpectedPowerEstimates(source?.powerEstimates ?? []),
+    smallEquipmentList: (source?.smallEquipmentList ?? []).map(item => ({
+      name: item?.name ?? '',
+      quantity: item?.quantity,
+      powerSpec: item?.powerSpec ?? '',
+      dimensions: item?.dimensions ?? '',
+      notes: item?.notes ?? '',
+    })),
+  }
+}
+
+function normalizeNumber(value: unknown) {
+  return value === '' || value === null ? undefined : value
+}
+
+function cleanElectricityPayload(data: ElectricityForm): ElectricityForm {
+  return {
+    ...data,
+    electricianName: data.electricianName?.trim() ?? '',
+    electricianPhone: data.electricianPhone?.trim() ?? '',
+    electricianLicenseFileId: data.electricianLicenseFileId ?? '',
+    maxBreakerSpec: data.maxBreakerSpec?.trim() ?? '',
+    estimatedPowerAmps: normalizeNumber(data.estimatedPowerAmps) as number | undefined,
+    phaseR: normalizeNumber(data.phaseR) as number | undefined,
+    phaseS: normalizeNumber(data.phaseS) as number | undefined,
+    phaseT: normalizeNumber(data.phaseT) as number | undefined,
+    powerEstimates: (data.powerEstimates ?? []).map(item => ({
+      ...item,
+      estimatedPowerAmps: normalizeNumber(item.estimatedPowerAmps) as number | undefined,
+      maxBreakerSpec: item.maxBreakerSpec?.trim() ?? '',
+      phaseR: normalizeNumber(item.phaseR) as number | undefined,
+      phaseS: normalizeNumber(item.phaseS) as number | undefined,
+      phaseT: normalizeNumber(item.phaseT) as number | undefined,
+    })),
+    equipment24Hour: data.equipment24Hour?.trim() ?? '',
+    outdoorEquipment: data.outdoorEquipment?.trim() ?? '',
+    purposes: {
+      ...data.purposes,
+      other: data.purposes?.other?.trim() ?? '',
+    },
+    smallEquipmentList: (data.smallEquipmentList ?? []).map(item => ({
+      name: item.name?.trim() ?? '',
+      quantity: normalizeNumber(item.quantity) as number | undefined,
+      powerSpec: item.powerSpec?.trim() ?? '',
+      dimensions: item.dimensions?.trim() ?? '',
+      notes: item.notes?.trim() ?? '',
+    })),
+  }
+}
+
+const { handleSubmit, values, setFieldValue } = useForm<ElectricityForm>({
+  validationSchema,
+  initialValues: normalizeElectricityValues(existing.value),
 })
 
-// Top-level fields
 const needsElectricity = useField<boolean>('needsElectricity')
 const electricianName = useField<string>('electricianName')
 const electricianPhone = useField<string>('electricianPhone')
 const electricianLicenseFileId = useField<string>('electricianLicenseFileId')
-const estimatedPowerAmps = useField<number>('estimatedPowerAmps')
-const maxBreakerSpec = useField<string>('maxBreakerSpec')
-const phaseR = useField<number>('phaseR')
-const phaseS = useField<number>('phaseS')
-const phaseT = useField<number>('phaseT')
 
 const needs24Hour = useField<boolean>('needs24Hour')
 const has24HourBreaker = useField<boolean>('has24HourBreaker')
@@ -64,7 +187,6 @@ const needsOutdoorPower = useField<boolean>('needsOutdoorPower')
 const hasOutdoorBreakerAndRCD = useField<boolean>('hasOutdoorBreakerAndRCD')
 const outdoorEquipment = useField<string>('outdoorEquipment')
 
-// Purposes
 const purposeStageLighting = useField<boolean>('purposes.stageLighting')
 const purposeExhibitionLighting = useField<boolean>('purposes.exhibitionLighting')
 const purposeExhibitPower = useField<boolean>('purposes.exhibitPower')
@@ -73,53 +195,324 @@ const purposeVideoStreaming = useField<boolean>('purposes.videoStreaming')
 const purposeCatering = useField<boolean>('purposes.catering')
 const purposeOther = useField<string>('purposes.other')
 
+const smallEquipmentOnly = useField<boolean>('smallEquipmentOnly')
+const { fields: equipmentFields, push: pushEquipment, remove: removeEquipment } = useFieldArray('smallEquipmentList')
+const cableFixedToWall = useField<boolean>('cableFixedToWall')
+
 const purposeItems = [
   { field: purposeStageLighting, label: '舞台燈光' },
   { field: purposeExhibitionLighting, label: '展場照明' },
   { field: purposeExhibitPower, label: '展品用電' },
-  { field: purposeHairStyling, label: '美髮造型' },
-  { field: purposeVideoStreaming, label: '影音串流' },
+  { field: purposeHairStyling, label: '妝髮設備' },
+  { field: purposeVideoStreaming, label: '影音直播' },
   { field: purposeCatering, label: '餐飲設備' },
 ]
 
-// Small equipment
-const smallEquipmentOnly = useField<boolean>('smallEquipmentOnly')
-const { fields: equipmentFields, push: pushEquipment, remove: removeEquipment } = useFieldArray('smallEquipmentList')
+const hasBasicInfoVenueSlots = computed(() => (values.powerEstimates ?? []).length > 0)
+
+watch(
+  () => basicInfo.value,
+  () => {
+    const current = values.powerEstimates ?? []
+    setFieldValue('powerEstimates', buildExpectedPowerEstimates(current))
+  },
+  { deep: true },
+)
 
 function addEquipment() {
-  pushEquipment({ name: '', quantity: 1, powerSpec: '', dimensions: '', notes: '' })
+  pushEquipment({ name: '', quantity: undefined, powerSpec: '', dimensions: '', notes: '' })
 }
 
 function removeEquipmentRow(index: number) {
   removeEquipment(index)
 }
 
-// Cable rule
-const cableFixedToWall = useField<boolean>('cableFixedToWall')
+async function resolveFileInfo(file: FileInfo) {
+  if (!file.id) return file
+  const metadata = await $fetch<FileInfo & { filename?: string }>(`/api/files/${file.id}`)
+  return {
+    ...file,
+    ...metadata,
+    name: metadata.name ?? metadata.filename ?? file.name,
+  }
+}
 
-// Auto-save
-async function saveFn(data: ElectricityForm) {
-  await $fetch(`/api/applications/${applicationId}/electricity`, {
+async function openPdfPreview(file: FileInfo) {
+  try {
+    const previewFile = await resolveFileInfo(file)
+    if (previewFile.mimeType !== 'application/pdf' && !previewFile.name.toLowerCase().endsWith('.pdf')) {
+      notificationStore.add('warning', '無法預覽', '目前僅支援 PDF 檔案預覽。', 5000)
+      return
+    }
+    if (!previewFile.url) {
+      notificationStore.add('warning', '無法預覽', '找不到可預覽的檔案連結。', 5000)
+      return
+    }
+    window.open(previewFile.url, '_blank', 'noopener,noreferrer')
+  } catch (error: any) {
+    notificationStore.add('error', '無法預覽', error?.data?.message || '取得檔案資訊失敗。', 5000)
+  }
+}
+
+async function downloadUploadedFile(file: FileInfo) {
+  try {
+    const targetFile = await resolveFileInfo(file)
+    const downloadUrl = targetFile.downloadUrl ?? targetFile.url
+    if (!downloadUrl) {
+      notificationStore.add('warning', '無法下載', '找不到可下載的檔案連結。', 5000)
+      return
+    }
+    const link = document.createElement('a')
+    link.href = downloadUrl
+    link.download = targetFile.name
+    link.rel = 'noopener noreferrer'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  } catch (error: any) {
+    notificationStore.add('error', '無法下載', error?.data?.message || '取得檔案資訊失敗。', 5000)
+  }
+}
+
+function isMissingNumber(value: unknown) {
+  return value === undefined || value === null || value === ''
+}
+
+function hasFilledText(value: unknown) {
+  return typeof value === 'string' ? value.trim().length > 0 : value != null && value !== ''
+}
+
+function uniqueList(items: string[]) {
+  return [...new Set(items.filter(Boolean))]
+}
+
+function formatItems(items: string[]) {
+  return uniqueList(items).join('、')
+}
+
+function getPowerEstimateLabel(item: PowerEstimate, index: number) {
+  return [item.venueName, item.periodLabel].filter(Boolean).join(' ') || `第 ${index + 1} 筆`
+}
+
+const powerEstimateCompletionPercent = computed(() => {
+  const estimates = values.powerEstimates ?? []
+  const requiredPerEstimate = 5
+  const total = estimates.length * requiredPerEstimate
+
+  if (total === 0) return 0
+
+  const completed = estimates.reduce((count, item) => {
+    return count
+      + (isMissingNumber(item.estimatedPowerAmps) ? 0 : 1)
+      + (hasFilledText(item.maxBreakerSpec) ? 1 : 0)
+      + (isMissingNumber(item.phaseR) ? 0 : 1)
+      + (isMissingNumber(item.phaseS) ? 0 : 1)
+      + (isMissingNumber(item.phaseT) ? 0 : 1)
+  }, 0)
+
+  return Math.round((completed / total) * 100)
+})
+
+function getElectricityValidationMessages(data: ElectricityForm) {
+  const payload = cleanElectricityPayload(data)
+  const messages: string[] = []
+
+  if (!payload.needsElectricity) return messages
+
+  const electricianMissing: string[] = []
+  if (!payload.electricianName) electricianMissing.push('姓名')
+  if (!payload.electricianPhone) electricianMissing.push('聯絡電話')
+  if (!payload.electricianLicenseFileId) electricianMissing.push('證明文件')
+  if (electricianMissing.length > 0) {
+    messages.push(`電氣技師資料：${formatItems(electricianMissing)}。`)
+  }
+
+  if ((payload.powerEstimates ?? []).length === 0) {
+    messages.push('預估用電量：請先回到基本資料填寫申請場地與進場、活動、撤場時段。')
+  } else {
+    const powerEstimateMessages = (payload.powerEstimates ?? [])
+      .map((item, index) => {
+        const missing: string[] = []
+        if (isMissingNumber(item.estimatedPowerAmps)) missing.push('預估用電量')
+        if (!item.maxBreakerSpec) missing.push('最大斷路器規格')
+        if (isMissingNumber(item.phaseR)) missing.push('R 相')
+        if (isMissingNumber(item.phaseS)) missing.push('S 相')
+        if (isMissingNumber(item.phaseT)) missing.push('T 相')
+
+        return missing.length > 0
+          ? `- ${getPowerEstimateLabel(item, index)}：${formatItems(missing)}`
+          : ''
+      })
+      .filter(Boolean)
+
+    if (powerEstimateMessages.length > 0) {
+      messages.push([
+        '預估用電量：請補齊下列場地時段。',
+        ...powerEstimateMessages,
+      ].join('\n'))
+    }
+  }
+
+  if (payload.needs24Hour) {
+    const missing: string[] = []
+    if (!payload.has24HourBreaker) missing.push('斷路器確認')
+    if (!payload.equipment24Hour) missing.push('設備說明')
+    if (missing.length > 0) messages.push(`24 小時用電：${formatItems(missing)}。`)
+  }
+
+  if (payload.needsOutdoorPower) {
+    const missing: string[] = []
+    if (!payload.hasOutdoorBreakerAndRCD) missing.push('斷路器與漏電斷路器確認')
+    if (!payload.outdoorEquipment) missing.push('設備說明')
+    if (missing.length > 0) messages.push(`戶外用電：${formatItems(missing)}。`)
+  }
+
+  if (payload.smallEquipmentOnly) {
+    const equipment = payload.smallEquipmentList ?? []
+    if (equipment.length === 0) {
+      messages.push('少量電氣設備：請新增至少一筆設備資料。')
+    } else {
+      const equipmentMessages = equipment
+        .map((item, index) => {
+          const missing: string[] = []
+          if (!item.name) missing.push('設備名稱')
+          if (isMissingNumber(item.quantity)) missing.push('數量')
+          if (!item.powerSpec) missing.push('電力規格')
+          if (!item.dimensions) missing.push('尺寸')
+
+          return missing.length > 0
+            ? `- 第 ${index + 1} 筆：${formatItems(missing)}`
+            : ''
+        })
+        .filter(Boolean)
+
+      if (equipmentMessages.length > 0) {
+        messages.push([
+          '少量電氣設備：請補齊下列資料。',
+          ...equipmentMessages,
+        ].join('\n'))
+      }
+    }
+  }
+
+  if (!payload.cableFixedToWall) messages.push('用電規則確認：請勾選確認。')
+
+  return uniqueList(messages)
+}
+
+function showRequiredNotification(messages: string[]) {
+  const visibleMessages = uniqueList(messages)
+  if (visibleMessages.length === 0) return
+
+  notificationStore.add(
+    'warning',
+    '用電申請尚未完成',
+    ['請補齊以下項目：', ...visibleMessages].join('\n'),
+    9000,
+  )
+}
+
+function isRawValidationMessage(message: string) {
+  return /expected|received|required|invalid|nan/i.test(message)
+}
+
+function getFriendlyValidationMessage(message: string) {
+  const trimmed = message.trim()
+  if (!trimmed) return ''
+  if (isRawValidationMessage(trimmed)) {
+    return '部分欄位格式不正確，請確認必填欄位已填寫完整。'
+  }
+  return /[。！？.!?]$/.test(trimmed) ? trimmed : `${trimmed}。`
+}
+
+function getApiValidationMessages(error: any) {
+  const errors = error?.data?.errors
+  if (!errors || typeof errors !== 'object') return ['資料暫時無法儲存，請稍後再試。']
+
+  const messages = Object.values(errors)
+    .flatMap((item) => Array.isArray(item) ? item : [item])
+    .filter((item): item is string => typeof item === 'string' && item.length > 0)
+    .map(getFriendlyValidationMessage)
+
+  return uniqueList(messages).length > 0
+    ? uniqueList(messages)
+    : ['資料暫時無法儲存，請確認欄位後再試。']
+}
+
+function getFieldLabel(path: string) {
+  const powerEstimateMatch = path.match(/^powerEstimates\[(\d+)]\.(.+)$/)
+  if (powerEstimateMatch) {
+    const index = Number(powerEstimateMatch[1])
+    const field = powerEstimateMatch[2]
+    const estimate = values.powerEstimates?.[index]
+    const fieldLabels: Record<string, string> = {
+      estimatedPowerAmps: '預估用電量',
+      maxBreakerSpec: '最大斷路器規格',
+      phaseR: 'R 相',
+      phaseS: 'S 相',
+      phaseT: 'T 相',
+    }
+
+    return `${estimate ? getPowerEstimateLabel(estimate, index) : `預估用電量第 ${index + 1} 筆`} ${fieldLabels[field] ?? '欄位'}`
+  }
+
+  const labels: Record<string, string> = {
+    electricianName: '電氣技師姓名',
+    electricianPhone: '電氣技師聯絡電話',
+    electricianLicenseFileId: '電氣技師證明文件',
+    equipment24Hour: '24 小時用電設備說明',
+    outdoorEquipment: '戶外用電設備說明',
+    cableFixedToWall: '用電規則確認',
+  }
+
+  return labels[path] ?? ''
+}
+
+function getClientValidationMessages(errors: Record<string, string | undefined>) {
+  const fields = uniqueList(Object.keys(errors).map(getFieldLabel).filter(Boolean))
+  if (fields.length > 0) return [`請確認以下欄位：${formatItems(fields)}。`]
+
+  const messages = Object.values(errors)
+    .filter((message): message is string => typeof message === 'string' && message.length > 0)
+    .map(getFriendlyValidationMessage)
+
+  return uniqueList(messages).length > 0
+    ? uniqueList(messages)
+    : ['請確認必填欄位是否已填寫完整。']
+}
+
+async function saveFn(data: ElectricityForm, validateStep = false) {
+  await $fetch(`/api/applications/${applicationId}/electricity${validateStep ? '?validate=1' : ''}`, {
     method: 'PUT',
-    body: data,
+    body: cleanElectricityPayload(data),
   })
 }
 
-const { isDirty, isSaving, lastSavedAt, saveNow } = useAutoSave({
+const { isSaving, lastSavedAt, saveNow } = useAutoSave({
   data: computed(() => values as ElectricityForm),
   saveFn,
 })
 
-const { completionPercent } = useFormProgress(
-  electricitySchema,
-  computed(() => values as Record<string, unknown>),
-)
+const onSubmit = handleSubmit(
+  async (formValues) => {
+    const messages = getElectricityValidationMessages(formValues)
+    if (messages.length > 0) {
+      showRequiredNotification(messages)
+      return
+    }
 
-// Navigation
-const onSubmit = handleSubmit(async (formValues) => {
-  await saveFn(formValues)
-  navigateTo(`/apply/${applicationId}/fire-protection`)
-})
+    try {
+      await saveFn(formValues, true)
+      await navigateTo(`/apply/${applicationId}/fire-protection`)
+    } catch (error) {
+      console.error('[electricity] submit failed:', error)
+      showRequiredNotification(getApiValidationMessages(error))
+    }
+  },
+  ({ errors }) => {
+    showRequiredNotification(getClientValidationMessages(errors))
+  },
+)
 </script>
 
 <template>
@@ -127,14 +520,14 @@ const onSubmit = handleSubmit(async (formValues) => {
     <div class="flex items-center justify-between">
       <div>
         <h1 class="text-2xl font-bold text-gray-900">用電申請</h1>
-        <p class="mt-1 text-sm text-gray-500">請填寫用電需求相關資料</p>
+        <p class="mt-1 text-sm text-gray-500">請依活動場地與時段填寫用電需求。</p>
       </div>
       <div class="flex items-center gap-3">
         <span v-if="isSaving" class="text-xs text-gray-400">儲存中...</span>
         <span v-else-if="lastSavedAt" class="text-xs text-gray-400">已自動儲存</span>
         <button
           type="button"
-          class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+          class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50"
           :disabled="isSaving"
           @click="saveNow"
         >
@@ -143,24 +536,22 @@ const onSubmit = handleSubmit(async (formValues) => {
       </div>
     </div>
 
-    <form @submit.prevent="onSubmit" class="space-y-6">
-      <!-- Needs Electricity Toggle -->
+    <form class="space-y-6" @submit.prevent="onSubmit">
       <FormSection title="用電需求">
-        <label class="flex items-center gap-3 rounded-lg border border-gray-200 p-4 cursor-pointer hover:bg-gray-50">
+        <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
           <input
-            type="checkbox"
             v-model="needsElectricity.value.value"
+            type="checkbox"
             class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
           />
           <div>
-            <p class="text-sm font-medium text-gray-700">本次活動需要用電</p>
-            <p class="text-xs text-gray-500">勾選後將顯示用電申請相關欄位</p>
+            <p class="text-sm font-medium text-gray-700">本活動有用電需求</p>
+            <p class="text-xs text-gray-500">勾選後需填寫電氣技師資料、預估用電量與用電規則確認。</p>
           </div>
         </label>
       </FormSection>
 
       <ConditionalField :visible="needsElectricity.value.value === true">
-        <!-- 電氣技師 -->
         <FormSection title="電氣技師資料" class="mt-6">
           <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <FormField label="電氣技師姓名" name="electricianName" required>
@@ -168,7 +559,7 @@ const onSubmit = handleSubmit(async (formValues) => {
                 v-model="electricianName.value.value"
                 type="text"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                placeholder="請輸入電氣技師姓名"
+                placeholder="請填寫姓名"
               />
             </FormField>
 
@@ -177,166 +568,176 @@ const onSubmit = handleSubmit(async (formValues) => {
                 v-model="electricianPhone.value.value"
                 type="tel"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                placeholder="請輸入聯絡電話"
+                placeholder="請填寫聯絡電話"
               />
             </FormField>
           </div>
 
-          <FormField label="電氣技師證照" name="electricianLicenseFileId">
+          <FormField label="電氣技師證明文件" name="electricianLicenseFileId" required>
             <FileUpload
               v-model="electricianLicenseFileId.value.value"
               :application-id="applicationId"
               accept=".pdf,.jpg,.png"
-              label="上傳電氣技師證照"
+              label="上傳電氣技師證明文件"
+              @preview="openPdfPreview"
+              @download="downloadUploadedFile"
             />
           </FormField>
         </FormSection>
 
-        <!-- 預估電力 -->
-        <FormSection title="預估用電量" class="mt-6">
-          <FormField label="預計使用電力 (安培)" name="estimatedPowerAmps">
-            <input
-              v-model.number="estimatedPowerAmps.value.value"
-              type="number"
-              min="0"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-              placeholder="請輸入安培數"
-            />
-          </FormField>
+        <FormSection title="預估用電量" class="mt-6" :completion-percent="powerEstimateCompletionPercent">
+          <p v-if="!hasBasicInfoVenueSlots" class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+            請先於基本資料填寫申請場地與進場、活動、撤場時段。
+          </p>
 
-          <FormField label="最大開關箱規格" name="maxBreakerSpec">
-            <input
-              v-model="maxBreakerSpec.value.value"
-              type="text"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-              placeholder="例如：3P 100A"
-            />
-          </FormField>
+          <div v-else class="space-y-4">
+            <div
+              v-for="(estimate, index) in values.powerEstimates"
+              :key="estimate.key"
+              class="rounded-lg border border-gray-200 p-4"
+            >
+              <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-sm font-semibold text-gray-800">{{ estimate.venueName }} - {{ estimate.periodLabel }}</h3>
+                  <p class="text-xs text-gray-500">{{ formatDateRange(estimate.startDate, estimate.endDate) }}</p>
+                </div>
+              </div>
 
-          <div>
-            <p class="mb-3 text-sm font-medium text-gray-700">各相預估電力 (安培)</p>
-            <div class="grid grid-cols-3 gap-4">
-              <FormField label="R 相" name="phaseR">
-                <input
-                  v-model.number="phaseR.value.value"
-                  type="number"
-                  min="0"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  placeholder="R"
-                />
-              </FormField>
-              <FormField label="S 相" name="phaseS">
-                <input
-                  v-model.number="phaseS.value.value"
-                  type="number"
-                  min="0"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  placeholder="S"
-                />
-              </FormField>
-              <FormField label="T 相" name="phaseT">
-                <input
-                  v-model.number="phaseT.value.value"
-                  type="number"
-                  min="0"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  placeholder="T"
-                />
-              </FormField>
+              <div class="grid grid-cols-1 gap-4 md:grid-cols-5">
+                <FormField label="預估用電量 (A)" :name="`powerEstimates[${index}].estimatedPowerAmps`" required>
+                  <input
+                    v-model.number="estimate.estimatedPowerAmps"
+                    type="number"
+                    min="0"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  />
+                </FormField>
+                <FormField label="最大斷路器規格" :name="`powerEstimates[${index}].maxBreakerSpec`" required>
+                  <input
+                    v-model="estimate.maxBreakerSpec"
+                    type="text"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    placeholder="例：3P 100A"
+                  />
+                </FormField>
+                <FormField label="R 相 (A)" :name="`powerEstimates[${index}].phaseR`" required>
+                  <input
+                    v-model.number="estimate.phaseR"
+                    type="number"
+                    min="0"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  />
+                </FormField>
+                <FormField label="S 相 (A)" :name="`powerEstimates[${index}].phaseS`" required>
+                  <input
+                    v-model.number="estimate.phaseS"
+                    type="number"
+                    min="0"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  />
+                </FormField>
+                <FormField label="T 相 (A)" :name="`powerEstimates[${index}].phaseT`" required>
+                  <input
+                    v-model.number="estimate.phaseT"
+                    type="number"
+                    min="0"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  />
+                </FormField>
+              </div>
             </div>
           </div>
         </FormSection>
 
-        <!-- 24小時用電 -->
-        <FormSection title="24小時用電" class="mt-6">
-          <label class="flex items-center gap-3 rounded-lg border border-gray-200 p-4 cursor-pointer hover:bg-gray-50">
+        <FormSection title="24 小時用電" class="mt-6">
+          <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
             <input
-              type="checkbox"
               v-model="needs24Hour.value.value"
+              type="checkbox"
               class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
             />
             <div>
-              <p class="text-sm font-medium text-gray-700">需要24小時用電</p>
-              <p class="text-xs text-gray-500">閉館期間仍需持續供電</p>
+              <p class="text-sm font-medium text-gray-700">需要 24 小時用電</p>
+              <p class="text-xs text-gray-500">勾選後需完成下方確認與設備說明。</p>
             </div>
           </label>
 
           <ConditionalField :visible="needs24Hour.value.value === true">
-            <div class="space-y-4 mt-4">
+            <div class="mt-4 space-y-4">
               <label class="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
                 <input
-                  type="checkbox"
                   v-model="has24HourBreaker.value.value"
+                  type="checkbox"
                   class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
                 />
                 <span class="text-sm text-amber-800">
-                  已自備獨立開關箱，24小時用電設備將接於獨立迴路
+                  已確認 24 小時用電設備設有獨立斷路器
+                  <span class="text-error">*</span>
                 </span>
               </label>
 
-              <FormField label="24小時用電設備說明" name="equipment24Hour">
+              <FormField label="24 小時用電設備說明" name="equipment24Hour" required>
                 <textarea
                   v-model="equipment24Hour.value.value"
                   rows="2"
                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  placeholder="請說明需24小時供電之設備名稱及用途"
+                  placeholder="請說明設備名稱、數量與用途"
                 />
               </FormField>
             </div>
           </ConditionalField>
         </FormSection>
 
-        <!-- 戶外用電 -->
         <FormSection title="戶外用電" class="mt-6">
-          <label class="flex items-center gap-3 rounded-lg border border-gray-200 p-4 cursor-pointer hover:bg-gray-50">
+          <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
             <input
-              type="checkbox"
               v-model="needsOutdoorPower.value.value"
+              type="checkbox"
               class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
             />
             <div>
               <p class="text-sm font-medium text-gray-700">需要戶外用電</p>
-              <p class="text-xs text-gray-500">戶外場地需要電力供應</p>
+              <p class="text-xs text-gray-500">勾選後需完成下方確認與設備說明。</p>
             </div>
           </label>
 
           <ConditionalField :visible="needsOutdoorPower.value.value === true">
-            <div class="space-y-4 mt-4">
+            <div class="mt-4 space-y-4">
               <label class="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
                 <input
-                  type="checkbox"
                   v-model="hasOutdoorBreakerAndRCD.value.value"
+                  type="checkbox"
                   class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
                 />
                 <span class="text-sm text-amber-800">
-                  已自備戶外用開關箱，並配備漏電斷路器 (RCD)
+                  已確認戶外用電設有斷路器與漏電斷路器 (RCD)
+                  <span class="text-error">*</span>
                 </span>
               </label>
 
-              <FormField label="戶外用電設備說明" name="outdoorEquipment">
+              <FormField label="戶外用電設備說明" name="outdoorEquipment" required>
                 <textarea
                   v-model="outdoorEquipment.value.value"
                   rows="2"
                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  placeholder="請說明戶外用電設備名稱及用途"
+                  placeholder="請說明戶外用電設備與防護方式"
                 />
               </FormField>
             </div>
           </ConditionalField>
         </FormSection>
 
-        <!-- 用途 -->
         <FormSection title="用電用途" class="mt-6">
           <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <label
               v-for="item in purposeItems"
               :key="item.label"
-              class="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2.5 cursor-pointer transition-colors hover:bg-gray-50"
+              class="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 px-3 py-2.5 transition-colors hover:bg-gray-50"
               :class="{ 'border-teal-500 bg-teal-50': item.field.value.value }"
             >
               <input
-                type="checkbox"
                 v-model="item.field.value.value"
+                type="checkbox"
                 class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
               />
               <span class="text-sm">{{ item.label }}</span>
@@ -348,40 +749,36 @@ const onSubmit = handleSubmit(async (formValues) => {
               v-model="purposeOther.value.value"
               type="text"
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-              placeholder="如有其他用途，請說明"
+              placeholder="如有其他用途可填寫"
             />
           </FormField>
         </FormSection>
 
-        <!-- 僅有1至3項電器 -->
-        <FormSection title="少量電器設備" class="mt-6">
-          <label class="flex items-center gap-3 rounded-lg border border-gray-200 p-4 cursor-pointer hover:bg-gray-50">
+        <FormSection title="少量電氣設備" class="mt-6">
+          <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
             <input
-              type="checkbox"
               v-model="smallEquipmentOnly.value.value"
+              type="checkbox"
               class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
             />
             <div>
-              <p class="text-sm font-medium text-gray-700">僅有1至3項電器</p>
-              <p class="text-xs text-gray-500">需經園區評估同意，免附電氣技師證照</p>
+              <p class="text-sm font-medium text-gray-700">有少量電氣設備</p>
+              <p class="text-xs text-gray-500">勾選後下方設備表格皆為必填。</p>
             </div>
           </label>
 
           <ConditionalField :visible="smallEquipmentOnly.value.value === true">
-            <div class="space-y-4 mt-4">
-              <p class="text-sm text-gray-600">請列出所有電器設備：</p>
-
-              <!-- Equipment table -->
+            <div class="mt-4 space-y-4">
               <div class="overflow-x-auto">
                 <table class="w-full text-sm">
                   <thead>
                     <tr class="border-b border-gray-200 text-left text-gray-600">
-                      <th class="pb-2 pr-2 font-medium">設備名稱</th>
-                      <th class="pb-2 pr-2 font-medium w-20">數量</th>
-                      <th class="pb-2 pr-2 font-medium">電力規格</th>
-                      <th class="pb-2 pr-2 font-medium">尺寸</th>
-                      <th class="pb-2 pr-2 font-medium">備註</th>
-                      <th class="pb-2 w-10"></th>
+                      <th class="min-w-40 pb-2 pr-2 font-medium">設備名稱 <span class="text-error">*</span></th>
+                      <th class="w-24 pb-2 pr-2 font-medium">數量 <span class="text-error">*</span></th>
+                      <th class="min-w-36 pb-2 pr-2 font-medium">電力規格 <span class="text-error">*</span></th>
+                      <th class="min-w-32 pb-2 pr-2 font-medium">尺寸 <span class="text-error">*</span></th>
+                      <th class="min-w-32 pb-2 pr-2 font-medium">備註</th>
+                      <th class="w-10 pb-2"></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -395,7 +792,6 @@ const onSubmit = handleSubmit(async (formValues) => {
                           v-model="field.value.name"
                           type="text"
                           class="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-teal-500 focus:outline-none"
-                          placeholder="名稱"
                         />
                       </td>
                       <td class="py-2 pr-2">
@@ -411,7 +807,7 @@ const onSubmit = handleSubmit(async (formValues) => {
                           v-model="field.value.powerSpec"
                           type="text"
                           class="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-teal-500 focus:outline-none"
-                          placeholder="例如：110V/500W"
+                          placeholder="例：110V/500W"
                         />
                       </td>
                       <td class="py-2 pr-2">
@@ -419,7 +815,7 @@ const onSubmit = handleSubmit(async (formValues) => {
                           v-model="field.value.dimensions"
                           type="text"
                           class="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-teal-500 focus:outline-none"
-                          placeholder="長x寬x高"
+                          placeholder="長寬高"
                         />
                       </td>
                       <td class="py-2 pr-2">
@@ -427,7 +823,6 @@ const onSubmit = handleSubmit(async (formValues) => {
                           v-model="field.value.notes"
                           type="text"
                           class="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-teal-500 focus:outline-none"
-                          placeholder="備註"
                         />
                       </td>
                       <td class="py-2">
@@ -446,50 +841,36 @@ const onSubmit = handleSubmit(async (formValues) => {
 
               <button
                 type="button"
-                class="flex items-center gap-2 rounded-lg border border-dashed border-gray-300 px-4 py-2 text-sm text-gray-500 hover:border-teal-400 hover:text-teal-600 transition-colors"
-                :disabled="equipmentFields.length >= 3"
+                class="flex items-center gap-2 rounded-lg border border-dashed border-gray-300 px-4 py-2 text-sm text-gray-500 transition-colors hover:border-teal-400 hover:text-teal-600"
                 @click="addEquipment"
               >
                 <LucidePlus class="h-4 w-4" />
-                新增設備（最多3項）
+                新增設備
               </button>
             </div>
           </ConditionalField>
         </FormSection>
 
-        <!-- 用電規則 -->
         <FormSection title="用電規則確認" class="mt-6">
           <label class="flex items-start gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
             <input
-              type="checkbox"
               v-model="cableFixedToWall.value.value"
+              type="checkbox"
               class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
             />
-            <div class="text-sm text-gray-700 space-y-1">
-              <p class="font-medium">用電線路固定規範確認</p>
+            <div class="space-y-1 text-sm text-gray-700">
+              <p class="font-medium">
+                我已確認用電線路與設備將依園區規則固定與配置
+                <span class="text-error">*</span>
+              </p>
               <p class="text-gray-500">
-                所有電纜線路須沿牆面或地面固定，不得懸掛於空中，並以護條保護避免絆倒風險。
+                電線不得任意跨越動線或阻礙通行，需妥善固定並避免造成公共安全風險。
               </p>
             </div>
           </label>
         </FormSection>
       </ConditionalField>
 
-      <!-- Navigation -->
-      <div class="flex items-center justify-between border-t border-gray-200 pt-6">
-        <NuxtLink
-          :to="`/apply/${applicationId}/activity-flow`"
-          class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-        >
-          上一步
-        </NuxtLink>
-        <button
-          type="submit"
-          class="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 transition-colors"
-        >
-          下一步
-        </button>
-      </div>
     </form>
   </div>
 </template>

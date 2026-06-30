@@ -62,19 +62,5 @@ const setAtText = computed(() =>
       </div>
     </div>
 
-    <div class="flex items-center justify-between border-t border-gray-200 pt-6">
-      <NuxtLink
-        :to="`/apply/${applicationId}/regulations`"
-        class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-      >
-        上一步
-      </NuxtLink>
-      <NuxtLink
-        :to="`/apply/${applicationId}/basic-info`"
-        class="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 transition-colors"
-      >
-        下一步
-      </NuxtLink>
-    </div>
   </div>
 </template>

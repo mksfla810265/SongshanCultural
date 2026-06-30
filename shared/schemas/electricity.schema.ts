@@ -1,27 +1,52 @@
 import { z } from 'zod'
 
+const optionalNumber = z.preprocess(
+  value => value === '' || value === null ? undefined : value,
+  z.number().optional(),
+)
+
+const optionalString = z.preprocess(
+  value => value == null ? '' : value,
+  z.string().optional().default(''),
+)
+
+export const powerEstimateSchema = z.object({
+  key: z.string(),
+  venueId: z.string(),
+  venueName: z.string(),
+  period: z.string(),
+  periodLabel: z.string(),
+  startDate: optionalString,
+  endDate: optionalString,
+  estimatedPowerAmps: optionalNumber,
+  maxBreakerSpec: optionalString,
+  phaseR: optionalNumber,
+  phaseS: optionalNumber,
+  phaseT: optionalNumber,
+})
+
 export const electricitySchema = z.object({
   needsElectricity: z.boolean().default(false),
 
-  electricianName: z.string().optional(),
-  electricianPhone: z.string().optional(),
-  electricianLicenseFileId: z.string().optional(),
+  electricianName: optionalString,
+  electricianPhone: optionalString,
+  electricianLicenseFileId: optionalString,
 
-  estimatedPowerAmps: z.number().optional(),
-  maxBreakerSpec: z.string().optional(),
-  phaseR: z.number().optional(),
-  phaseS: z.number().optional(),
-  phaseT: z.number().optional(),
+  estimatedPowerAmps: optionalNumber,
+  maxBreakerSpec: optionalString,
+  phaseR: optionalNumber,
+  phaseS: optionalNumber,
+  phaseT: optionalNumber,
+  powerEstimates: z.array(powerEstimateSchema).optional().default([]),
 
   needs24Hour: z.boolean().default(false),
   has24HourBreaker: z.boolean().default(false),
-  equipment24Hour: z.string().optional(),
+  equipment24Hour: optionalString,
 
   needsOutdoorPower: z.boolean().default(false),
   hasOutdoorBreakerAndRCD: z.boolean().default(false),
-  outdoorEquipment: z.string().optional(),
+  outdoorEquipment: optionalString,
 
-  // 用途
   purposes: z.object({
     stageLighting: z.boolean().default(false),
     exhibitionLighting: z.boolean().default(false),
@@ -29,21 +54,20 @@ export const electricitySchema = z.object({
     hairStyling: z.boolean().default(false),
     videoStreaming: z.boolean().default(false),
     catering: z.boolean().default(false),
-    other: z.string().optional(),
+    other: optionalString,
   }),
 
-  // 僅有1至3項電器（需經園區評估同意）
   smallEquipmentOnly: z.boolean().default(false),
   smallEquipmentList: z.array(z.object({
-    name: z.string(),
-    quantity: z.number(),
-    powerSpec: z.string(),
-    dimensions: z.string(),
-    notes: z.string().optional(),
-  })).optional(),
+    name: optionalString,
+    quantity: optionalNumber,
+    powerSpec: optionalString,
+    dimensions: optionalString,
+    notes: optionalString,
+  })).optional().default([]),
 
-  // 用電規則確認
   cableFixedToWall: z.boolean().default(false),
 })
 
+export type PowerEstimate = z.infer<typeof powerEstimateSchema>
 export type ElectricityForm = z.infer<typeof electricitySchema>

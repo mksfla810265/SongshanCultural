@@ -1,5 +1,20 @@
 <script setup lang="ts">
+import type { ZodObject, ZodRawShape, ZodTypeAny } from 'zod'
 import { FORM_STEPS } from '~~/shared/constants/form-steps'
+import {
+  activityFlowSchema,
+  basicInfoSchema,
+  electricitySchema,
+  fireIsolationSchema,
+  fireProtectionSchema,
+  inspectionSchema,
+  insuranceSchema,
+  outdoorSchema,
+  personnelSchema,
+  vehicleSchema,
+  venueLayoutSchema,
+} from '~~/shared/schemas'
+import { calculateVehicleCompletionPercent } from '~~/shared/utils/vehicle-progress'
 
 const props = defineProps<{
   applicationId: string
@@ -22,8 +37,58 @@ const {
   regulationsAcknowledgementMessage,
 } = useRegulationsNavigationGuard(props.applicationId)
 
-// TODO: fetch application data to evaluate conditional steps
-const applicationData = ref<any>({})
+const progressSchemas = {
+  'basic-info': basicInfoSchema,
+  'venue-layout': venueLayoutSchema,
+  personnel: personnelSchema,
+  insurance: insuranceSchema,
+  'activity-flow': activityFlowSchema,
+  electricity: electricitySchema,
+  'fire-protection': fireProtectionSchema,
+  'fire-isolation': fireIsolationSchema,
+  vehicle: vehicleSchema,
+  outdoor: outdoorSchema,
+  inspection: inspectionSchema,
+} as Record<string, ZodObject<ZodRawShape>>
+
+const progressStepKeys = new Set<string>(Object.keys(progressSchemas))
+
+const { data: progressPayload } = useAsyncData(
+  `application-stepper-progress-${props.applicationId}`,
+  async () => {
+    const sectionEntries = await Promise.all(
+      Object.keys(progressSchemas).map(async (key) => {
+        try {
+          const sectionData = await $fetch<Record<string, unknown>>(`/api/applications/${props.applicationId}/${key}`)
+          return [key, sectionData ?? {}] as const
+        } catch {
+          return [key, {}] as const
+        }
+      }),
+    )
+
+    return {
+      sections: Object.fromEntries(sectionEntries) as Record<string, Record<string, unknown>>,
+    }
+  },
+  {
+    default: () => ({ sections: {} as Record<string, Record<string, unknown>> }),
+  },
+)
+
+const liveSectionData = useState<Record<string, Record<string, unknown>>>(
+  `application-stepper-live-progress-${props.applicationId}`,
+  () => ({}),
+)
+
+const sectionData = computed(() => ({
+  ...(progressPayload.value?.sections ?? {}),
+  ...liveSectionData.value,
+}))
+
+const applicationData = computed(() => ({
+  basicInfo: sectionData.value['basic-info'] ?? {},
+}))
 
 const visibleSteps = computed(() => {
   return FORM_STEPS.filter((step) => {
@@ -40,15 +105,71 @@ const currentStepKey = computed(() => {
   return segments[segments.length - 1] || 'basic-info'
 })
 
-// TODO: fetch completion status per step from server
-const completionStatus = ref<Record<string, boolean>>({})
+function isMissingValue(value: unknown) {
+  return value === undefined
+    || value === null
+    || value === ''
+    || (Array.isArray(value) && value.length === 0)
+}
+
+function calculateCompletionPercent(
+  key: string,
+  schema: ZodObject<ZodRawShape>,
+  data: Record<string, unknown> | undefined,
+) {
+  if (!data || Object.keys(data).length === 0) return 0
+  if (key === 'vehicle') return calculateVehicleCompletionPercent(data)
+
+  const shape = ((schema as any).shape ?? (schema as any)._def?.schema?.shape ?? {}) as Record<string, ZodTypeAny>
+  const requiredEntries = Object.entries(shape).filter(([, fieldSchema]) => {
+    return !fieldSchema.isOptional() && !fieldSchema.isNullable()
+  })
+
+  if (requiredEntries.length === 0) return 100
+
+  const completed = requiredEntries.reduce((count, [key, fieldSchema]) => {
+    const value = data[key]
+    if (isMissingValue(value)) return count
+
+    return fieldSchema.safeParse(value).success ? count + 1 : count
+  }, 0)
+
+  return Math.round((completed / requiredEntries.length) * 100)
+}
+
+const stepProgress = computed<Record<string, number>>(() => {
+  return Object.fromEntries(
+    Object.entries(progressSchemas).map(([key, schema]) => [
+      key,
+      calculateCompletionPercent(key, schema, sectionData.value[key]),
+    ]),
+  )
+})
+
+function getStepProgress(key: string) {
+  if (!progressStepKeys.has(key)) return null
+  return stepProgress.value[key] ?? 0
+}
+
+function shouldShowProgress(key: string) {
+  return progressStepKeys.has(key)
+}
 
 function getStepStatus(key: string): 'current' | 'complete' | 'incomplete' {
   if (key === currentStepKey.value) return 'current'
   if (key === 'rules' && isRulesAcknowledgementComplete.value) return 'complete'
   if (key === 'regulations' && isRegulationsAcknowledgementComplete.value) return 'complete'
-  if (completionStatus.value[key]) return 'complete'
+  if ((getStepProgress(key) ?? 0) >= 100) return 'complete'
   return 'incomplete'
+}
+
+function getProgressBadgeClass(key: string) {
+  const progress = getStepProgress(key) ?? 0
+
+  if (key === currentStepKey.value) return 'bg-teal-100 text-teal-700'
+  if (progress >= 100) return 'bg-green-100 text-green-700'
+  if (progress > 0) return 'bg-amber-100 text-amber-700'
+  return 'bg-gray-100 text-gray-500'
 }
 
 function getStepNumber(index: number) {
@@ -171,12 +292,20 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
           <span v-else>{{ getStepNumber(index) }}</span>
         </span>
 
-        <span class="truncate">{{ step.label }}</span>
+        <span class="min-w-0 flex-1 truncate">{{ step.label }}</span>
+
+        <span
+          v-if="shouldShowProgress(step.key)"
+          class="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
+          :class="getProgressBadgeClass(step.key)"
+        >
+          {{ getStepProgress(step.key) }}%
+        </span>
 
         <!-- Required badge -->
         <span
-          v-if="step.required && getStepStatus(step.key) === 'incomplete'"
-          class="ml-auto shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
+          v-else-if="step.required && getStepStatus(step.key) === 'incomplete'"
+          class="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700"
         >
           必填
         </span>

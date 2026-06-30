@@ -500,7 +500,7 @@ const onSubmit = handleSubmit(
     }
   },
   () => {
-    notificationStore.add('warning', '無法前往下一步', '請確認必填欄位已填寫完成', 5000)
+    notificationStore.add('warning', '資料尚未完成', '請確認必填欄位已填寫完成', 5000)
   },
 )
 </script>
@@ -649,14 +649,6 @@ const onSubmit = handleSubmit(
         </FormField>
       </FormSection>
 
-      <div class="flex items-center justify-end gap-3 border-t border-gray-200 pt-6">
-        <NuxtLink :to="`/apply/${applicationId}/regulations`" class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors">
-          上一步
-        </NuxtLink>
-        <button type="submit" class="rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 transition-colors disabled:cursor-not-allowed disabled:opacity-50" :disabled="isSubmitting">
-          {{ isSubmitting ? '儲存中...' : '下一步' }}
-        </button>
-      </div>
     </form>
   </div>
 </template>
