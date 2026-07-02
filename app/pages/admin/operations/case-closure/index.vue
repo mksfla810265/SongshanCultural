@@ -1,21 +1,37 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
+import type { Role } from '~~/shared/types'
 
 definePageMeta({ layout: 'admin' })
 
 type ClosureStatus =
-  | 'applicant-filling'
   | 'pending'
+  | 'review-handler'
+  | 'review-manager'
+  | 'completed'
+
+type LegacyClosureStatus =
+  | 'applicant-filling'
   | 'review-ops'
   | 'review-accounting'
   | 'review-final'
-  | 'completed'
 
 interface ContactInfo {
   name?: string
   phone?: string
   email?: string
+}
+
+interface StaffUser {
+  id: string
+  name?: string
+  role?: Role
+}
+
+interface ActivityAssignment {
+  assignee?: StaffUser | null
+  assignedAt?: string
 }
 
 interface CaseClosureActivity {
@@ -36,42 +52,48 @@ interface CaseClosureActivity {
   activityDescription?: string
   applicationStatus?: string
   closureDueDate?: string
-  closureStatus?: ClosureStatus
+  closureStatus?: ClosureStatus | LegacyClosureStatus
+  canReopen?: boolean
+  reopenUntil?: string | null
+  reopenState?: 'not-closed' | 'reopenable' | 'expired'
   approvalChain?: Array<{ role?: string, approved?: boolean }>
+  assignment?: ActivityAssignment | null
+  assignments?: ActivityAssignment[]
 }
 
-const statusFilter = ref<'all' | Exclude<ClosureStatus, 'applicant-filling'>>('all')
+const statusFilter = ref<'all' | ClosureStatus>('all')
+const authStore = useAuthStore()
+const userRoles = computed(() => authStore.roles)
+const currentUserId = computed(() => authStore.userId)
+const canViewAllActivities = computed(() =>
+  userRoles.value.includes('admin') || userRoles.value.includes('operations_manager'),
+)
 
 const { data: activities, status, error } = useFetch<CaseClosureActivity[]>('/api/admin/operations/case-closure', {
-  query: computed(() => ({ status: statusFilter.value })),
+  query: computed(() => statusFilter.value === 'all' ? {} : { status: statusFilter.value }),
   watch: [statusFilter],
   default: () => [],
 })
 
-const filterOptions: Record<'all' | Exclude<ClosureStatus, 'applicant-filling'>, string> = {
+const filterOptions: Record<'all' | ClosureStatus, string> = {
   all: '全部',
   pending: '待結案',
-  'review-ops': '維運審核中',
-  'review-accounting': '會計審核中',
-  'review-final': '主管審核中',
-  completed: '已結案',
+  'review-handler': '承辦人員',
+  'review-manager': '管理人',
+  completed: '結案',
 }
 
 const statusLabels: Record<ClosureStatus, string> = {
-  'applicant-filling': '活動單位填寫中',
   pending: '待結案',
-  'review-ops': '維運審核中',
-  'review-accounting': '會計審核中',
-  'review-final': '主管審核中',
-  completed: '已結案',
+  'review-handler': '承辦人員',
+  'review-manager': '管理人',
+  completed: '結案',
 }
 
 const statusColors: Record<ClosureStatus, string> = {
-  'applicant-filling': 'bg-gray-50 text-gray-700 ring-gray-200',
   pending: 'bg-amber-50 text-amber-700 ring-amber-100',
-  'review-ops': 'bg-blue-50 text-blue-700 ring-blue-100',
-  'review-accounting': 'bg-cyan-50 text-cyan-700 ring-cyan-100',
-  'review-final': 'bg-orange-50 text-orange-700 ring-orange-100',
+  'review-handler': 'bg-blue-50 text-blue-700 ring-blue-100',
+  'review-manager': 'bg-orange-50 text-orange-700 ring-orange-100',
   completed: 'bg-green-50 text-green-700 ring-green-100',
 }
 
@@ -85,15 +107,28 @@ const applicationStatusLabels: Record<string, string> = {
 }
 
 const approvalStatusMap: Record<string, ClosureStatus> = {
-  operations: 'review-ops',
-  ops: 'review-ops',
-  accounting: 'review-accounting',
-  executive: 'review-final',
-  final: 'review-final',
+  operations: 'review-handler',
+  ops: 'review-handler',
+  accounting: 'review-manager',
+  executive: 'review-manager',
+  final: 'review-manager',
 }
 
+const visibleActivities = computed(() => {
+  if (canViewAllActivities.value) return activities.value || []
+
+  return (activities.value || []).filter((activity) => {
+    const assigneeIds = [
+      activity.assignment?.assignee?.id,
+      ...(activity.assignments || []).map(assignment => assignment.assignee?.id),
+    ].filter(Boolean)
+
+    return assigneeIds.includes(currentUserId.value || '')
+  })
+})
+
 const normalizedActivities = computed<CaseClosureActivity[]>(() =>
-  (activities.value || []).map(activity => ({
+  visibleActivities.value.map(activity => ({
     ...activity,
     id: String(activity.id || ''),
     closureStatus: normalizeClosureStatus(activity),
@@ -101,12 +136,19 @@ const normalizedActivities = computed<CaseClosureActivity[]>(() =>
 )
 
 function normalizeClosureStatus(activity: CaseClosureActivity): ClosureStatus {
-  if (activity.closureStatus === 'applicant-filling') {
-    return 'pending'
-  }
-
-  if (activity.closureStatus && activity.closureStatus in statusLabels) {
-    return activity.closureStatus
+  switch (activity.closureStatus) {
+    case 'applicant-filling':
+      return 'pending'
+    case 'review-ops':
+      return 'review-handler'
+    case 'review-accounting':
+    case 'review-final':
+      return 'review-manager'
+    case 'pending':
+    case 'review-handler':
+    case 'review-manager':
+    case 'completed':
+      return activity.closureStatus
   }
 
   const approvalChain = Array.isArray(activity.approvalChain) ? activity.approvalChain : []

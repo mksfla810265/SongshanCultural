@@ -2,12 +2,16 @@
 definePageMeta({ layout: 'admin' })
 
 type ClosureStatus =
-  | 'applicant-filling'
   | 'pending'
+  | 'review-handler'
+  | 'review-manager'
+  | 'completed'
+
+type LegacyClosureStatus =
+  | 'applicant-filling'
   | 'review-ops'
   | 'review-accounting'
   | 'review-final'
-  | 'completed'
 
 type CaseClosureDetail = {
   activityId: string
@@ -17,7 +21,10 @@ type CaseClosureDetail = {
   activityPeriod?: string
   moveOutEndDate?: string
   closureDueDate?: string
-  closureStatus: ClosureStatus
+  closureStatus: ClosureStatus | LegacyClosureStatus
+  canReopen?: boolean
+  reopenUntil?: string | null
+  reopenState?: 'not-closed' | 'reopenable' | 'expired'
   actualUsageTime?: unknown
   additionalACTime?: unknown
   extraGarbageBags?: unknown
@@ -44,22 +51,18 @@ const { data: caseData, status, refresh } = useFetch<CaseClosureDetail>(
 const switchingStatus = ref<ClosureStatus | null>(null)
 
 const statusOptions: Array<{ value: ClosureStatus, label: string, icon: string }> = [
-  { value: 'applicant-filling', label: '活動單位填寫中', icon: 'LucidePencilLine' },
   { value: 'pending', label: '待結案', icon: 'LucideClock3' },
-  { value: 'review-ops', label: '維運審核中', icon: 'LucideSettings' },
-  { value: 'review-accounting', label: '會計審核中', icon: 'LucideCalculator' },
-  { value: 'review-final', label: '決行審核中', icon: 'LucideCheckCircle2' },
-  { value: 'completed', label: '已結案', icon: 'LucideBadgeCheck' },
+  { value: 'review-handler', label: '承辦人員', icon: 'LucideSettings' },
+  { value: 'review-manager', label: '管理人', icon: 'LucideCheckCircle2' },
+  { value: 'completed', label: '結案', icon: 'LucideBadgeCheck' },
 ]
 
 const statusLabels = Object.fromEntries(statusOptions.map(item => [item.value, item.label])) as Record<ClosureStatus, string>
 
 const statusColors: Record<ClosureStatus, string> = {
-  'applicant-filling': 'bg-gray-50 text-gray-700 ring-gray-200',
   pending: 'bg-amber-50 text-amber-700 ring-amber-100',
-  'review-ops': 'bg-blue-50 text-blue-700 ring-blue-100',
-  'review-accounting': 'bg-cyan-50 text-cyan-700 ring-cyan-100',
-  'review-final': 'bg-orange-50 text-orange-700 ring-orange-100',
+  'review-handler': 'bg-blue-50 text-blue-700 ring-blue-100',
+  'review-manager': 'bg-orange-50 text-orange-700 ring-orange-100',
   completed: 'bg-green-50 text-green-700 ring-green-100',
 }
 
@@ -82,6 +85,23 @@ const summaryItems = computed(() => {
   ]
 })
 
+const normalizedClosureStatus = computed<ClosureStatus>(() =>
+  normalizeClosureStatus(caseData.value?.closureStatus),
+)
+
+const reopenHint = computed(() => {
+  const item = caseData.value
+  if (!item || normalizedClosureStatus.value !== 'completed') {
+    return ''
+  }
+
+  if (item.canReopen && item.reopenUntil) {
+    return `可反結案至 ${formatDate(item.reopenUntil)}`
+  }
+
+  return '已超過反結案期限'
+})
+
 const closureItems = computed(() => {
   const item = caseData.value
 
@@ -97,7 +117,7 @@ const closureItems = computed(() => {
 })
 
 async function switchStatus(nextStatus: ClosureStatus) {
-  if (caseData.value?.closureStatus === nextStatus) {
+  if (normalizedClosureStatus.value === nextStatus || isStatusDisabled(nextStatus)) {
     return
   }
 
@@ -111,6 +131,30 @@ async function switchStatus(nextStatus: ClosureStatus) {
   } finally {
     switchingStatus.value = null
   }
+}
+
+function normalizeClosureStatus(status?: ClosureStatus | LegacyClosureStatus): ClosureStatus {
+  switch (status) {
+    case 'applicant-filling':
+      return 'pending'
+    case 'review-ops':
+      return 'review-handler'
+    case 'review-accounting':
+    case 'review-final':
+      return 'review-manager'
+    case 'pending':
+    case 'review-handler':
+    case 'review-manager':
+    case 'completed':
+      return status
+    default:
+      return 'pending'
+  }
+}
+
+function isStatusDisabled(nextStatus: ClosureStatus) {
+  return switchingStatus.value !== null
+    || (normalizedClosureStatus.value === 'completed' && nextStatus !== 'completed' && caseData.value?.canReopen !== true)
 }
 
 function formatValue(value: unknown): string {
@@ -136,6 +180,14 @@ function formatDateTime(value?: string): string {
 
   return new Date(value).toLocaleString('zh-TW')
 }
+
+function formatDate(value?: string): string {
+  if (!value) {
+    return '未填寫'
+  }
+
+  return new Date(value).toLocaleDateString('zh-TW')
+}
 </script>
 
 <template>
@@ -157,9 +209,9 @@ function formatDateTime(value?: string): string {
           </div>
           <span
             class="inline-flex w-fit rounded-full px-3 py-1 text-xs font-medium ring-1"
-            :class="statusColors[caseData.closureStatus]"
+            :class="statusColors[normalizedClosureStatus]"
           >
-            {{ statusLabels[caseData.closureStatus] }}
+            {{ statusLabels[normalizedClosureStatus] }}
           </span>
         </div>
       </div>
@@ -190,16 +242,23 @@ function formatDateTime(value?: string): string {
 
       <section class="mb-6 rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
         <h2 class="mb-4 text-lg font-semibold text-gray-900">狀態切換</h2>
+        <p
+          v-if="reopenHint"
+          class="mb-3 inline-flex rounded-full px-3 py-1 text-xs font-medium ring-1"
+          :class="caseData.canReopen ? 'bg-emerald-50 text-emerald-700 ring-emerald-100' : 'bg-gray-50 text-gray-600 ring-gray-200'"
+        >
+          {{ reopenHint }}
+        </p>
         <div class="flex flex-wrap gap-2">
           <button
             v-for="option in statusOptions"
             :key="option.value"
             type="button"
             class="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors disabled:opacity-60"
-            :class="caseData.closureStatus === option.value
+            :class="normalizedClosureStatus === option.value
               ? 'border-teal-700 bg-teal-700 text-white'
               : 'border-gray-200 bg-white text-gray-700 hover:border-teal-200 hover:bg-teal-50'"
-            :disabled="switchingStatus !== null"
+            :disabled="isStatusDisabled(option.value)"
             @click="switchStatus(option.value)"
           >
             <LucideLoader2 v-if="switchingStatus === option.value" class="h-4 w-4 animate-spin" />

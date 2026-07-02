@@ -34,6 +34,32 @@ interface ActivityDetail {
   admissionType?: string
   activityDescription?: string
   status?: string
+  vehicle?: {
+    licensePlates?: Array<string | {
+      plateNumber?: string
+      name?: string
+    }>
+  }
+  licensePlates?: Array<string | {
+    plateNumber?: string
+    name?: string
+  }>
+}
+
+type LicensePlateSource = Array<string | {
+  plateNumber?: string
+  name?: string
+}>
+
+interface VehicleSection {
+  licensePlates?: LicensePlateSource
+}
+
+interface VehicleSectionPayload extends VehicleSection {
+  vehicle?: VehicleSection
+  data?: VehicleSection | {
+    vehicle?: VehicleSection
+  }
 }
 
 const route = useRoute()
@@ -43,6 +69,10 @@ const canUseVenueOpsTools = computed(() => can('write', 'venue-ops'))
 
 const { data: activity, status, error } = useFetch<ActivityDetail>(
   computed(() => `/api/admin/venue-ops/activities/${activityId.value}`),
+)
+
+const { data: vehicleSection } = useFetch<VehicleSectionPayload>(
+  computed(() => `/api/applications/${activityId.value}/vehicle`),
 )
 
 const sections = [
@@ -66,9 +96,65 @@ const backupContacts = computed(() => {
   return activity.value?.secondaryContact ? [activity.value.secondaryContact] : []
 })
 
+const licensePlateRows = computed(() => normalizeLicensePlates(getLicensePlateSource()))
+
+const hasLicensePlates = computed(() => licensePlateRows.value.length > 0)
+
 function dateRange(start?: string, end?: string) {
   if (!start && !end) return '-'
   return `${start || '-'} ~ ${end || '-'}`
+}
+
+function getLicensePlateSource(): LicensePlateSource | undefined {
+  const vehiclePayload = vehicleSection.value
+  const vehicleData = vehiclePayload?.data
+
+  return activity.value?.vehicle?.licensePlates
+    ?? activity.value?.licensePlates
+    ?? vehiclePayload?.licensePlates
+    ?? vehiclePayload?.vehicle?.licensePlates
+    ?? vehicleData?.licensePlates
+    ?? vehicleData?.vehicle?.licensePlates
+}
+
+function normalizeLicensePlates(value: LicensePlateSource | undefined) {
+  if (!Array.isArray(value)) return []
+
+  return value
+    .map((item) => {
+      if (typeof item === 'string') return item.trim()
+      return item?.plateNumber?.trim() ?? ''
+    })
+    .filter(Boolean)
+}
+
+function csvCell(value: string) {
+  return `"${value.replace(/"/g, '""')}"`
+}
+
+function downloadLicensePlates() {
+  if (!hasLicensePlates.value || import.meta.server) return
+
+  const rows = [
+    ['car_plate_number'],
+    ...licensePlateRows.value.map(plate => [plate]),
+  ]
+  const csv = `\uFEFF${rows.map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  const filenameParts = [
+    activity.value?.organizationName,
+    activity.value?.activityName,
+    'car_plates',
+  ].filter(Boolean)
+
+  link.href = url
+  link.download = `${filenameParts.join('_').replace(/[\\/:*?"<>|]/g, '_')}.csv`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
 }
 </script>
 
@@ -168,6 +254,24 @@ function dateRange(start?: string, end?: string) {
             </div>
             <p v-else class="text-sm font-medium text-gray-700">-</p>
           </div>
+        </div>
+      </section>
+
+      <section>
+        <h2 class="mb-3 text-base font-semibold text-gray-900">下載項目</h2>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <button
+            type="button"
+            class="rounded-lg border border-gray-200 bg-white p-5 text-left shadow-sm transition-all hover:border-teal-200 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-gray-200 disabled:hover:shadow-sm"
+            :disabled="!hasLicensePlates"
+            @click="downloadLicensePlates"
+          >
+            <LucideDownload class="h-6 w-6 text-teal-600" />
+            <h3 class="mt-3 font-semibold text-gray-900">下載車輛車牌資料</h3>
+            <p class="mt-1 text-sm text-gray-500">
+              {{ hasLicensePlates ? `共 ${licensePlateRows.length} 筆車牌資料` : '尚無已填寫車牌資料' }}
+            </p>
+          </button>
         </div>
       </section>
 

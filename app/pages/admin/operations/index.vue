@@ -76,7 +76,7 @@ const meetingError = ref('')
 const meetingHourOptions = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
 const meetingMinuteOptions = ['00', '10', '20', '30', '40', '50']
 
-const { data: activities, status, error } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
+const { data: activities, status, error, refresh: refreshActivities } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
   query: computed(() => ({ date: selectedDate.value })),
   watch: [selectedDate],
   default: () => [],
@@ -190,6 +190,17 @@ function meetingAtPayload() {
   return `${meetingDateInput.value}T${meetingHourInput.value}:${meetingMinuteInput.value}`
 }
 
+function normalizeCoordinationMeetingPayload(payload: unknown, fallbackMeetingAt: string | null): CoordinationMeeting {
+  const data = payload as any
+  const meeting = data?.coordinationMeeting ?? data?.data?.coordinationMeeting ?? data?.data ?? data
+
+  return {
+    meetingAt: meeting?.meetingAt ?? fallbackMeetingAt,
+    setAt: meeting?.setAt ?? data?.setAt ?? null,
+    setBy: meeting?.setBy ?? data?.setBy ?? null,
+  }
+}
+
 function openMeetingModal(activity: AssignedActivity) {
   meetingModalActivity.value = activity
   setMeetingInputParts(
@@ -216,18 +227,22 @@ async function saveMeetingTime() {
   meetingError.value = ''
 
   try {
-    const payload = await $fetch<CoordinationMeeting>(`/api/admin/operations/activities/${meetingModalActivity.value.id}/coordination-meeting`, {
+    const activityId = meetingModalActivity.value.id
+    const meetingAt = meetingAtPayload()
+    const payload = await $fetch<unknown>(`/api/admin/operations/activities/${activityId}/coordination-meeting`, {
       method: 'POST',
       body: {
-        meetingAt: meetingAtPayload(),
+        meetingAt,
       },
     })
+    const coordinationMeeting = normalizeCoordinationMeetingPayload(payload, meetingAt)
 
-    const target = activities.value?.find((activity) => activity.id === meetingModalActivity.value?.id)
+    const target = activities.value?.find(activity => activity.id === activityId)
     if (target) {
-      target.coordinationMeeting = payload
+      target.coordinationMeeting = coordinationMeeting
     }
     closeMeetingModal(true)
+    refreshActivities()
   } catch (error: any) {
     meetingError.value = error?.data?.message || error?.message || '儲存協調會議時間失敗'
   } finally {
