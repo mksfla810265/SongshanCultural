@@ -41,6 +41,12 @@ export const FORM_STEPS: FormStep[] = [
     required: false,
   },
   {
+    key: 'downloads',
+    label: '下載專區',
+    path: '/apply/downloads',
+    required: false,
+  },
+  {
     key: 'basic-info',
     label: '基本資料',
     path: '/apply/basic-info',

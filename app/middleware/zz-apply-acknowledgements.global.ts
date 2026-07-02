@@ -20,7 +20,7 @@ const REGULATION_KEYS = [
   'adSlotsAcknowledged',
 ] as const
 
-const FREELY_ACCESSIBLE_STEP_KEYS = new Set(['coordination'])
+const FREELY_ACCESSIBLE_STEP_KEYS = new Set(['coordination', 'downloads'])
 
 function getApplyStep(path: string) {
   const match = path.match(/^\/apply\/([^/]+)\/([^/?#]+)/)
