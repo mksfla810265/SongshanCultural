@@ -25,6 +25,8 @@ interface BusinessContact {
   phone: string
 }
 
+type MaybeArray<T> = T | T[] | null | undefined
+
 interface VerifyForm {
   applicationId: string
   activityName: string
@@ -87,10 +89,10 @@ interface ApprovedApplicationItem {
     moveOutStartDate?: string | null
     moveOutEndDate?: string | null
     elseDate?: string | null
-    venueApplicationDates?: VenueApplicationDates[] | null
-    businessContacts?: BusinessContact[] | null
-    businessAttachmentFiles?: FileInfo[] | null
-    businessAttachmentFileIds?: string[] | null
+    venueApplicationDates?: MaybeArray<VenueApplicationDates>
+    businessContacts?: MaybeArray<BusinessContact>
+    businessAttachmentFiles?: MaybeArray<FileInfo>
+    businessAttachmentFileIds?: MaybeArray<string>
     primaryContact?: {
       name?: string | null
       phone?: string | null
@@ -148,6 +150,11 @@ const isEditMode = computed(() => form.applicationId.trim().length > 0)
 const venueDateSnapshots = reactive<Record<string, VenueApplicationDates>>({})
 const minSelectableDate = computed(() => '1900-01-01')
 
+function toArray<T>(value: MaybeArray<T>): T[] {
+  if (Array.isArray(value)) return value
+  return value == null ? [] : [value]
+}
+
 const attachmentFileIds = computed(() => form.attachmentFiles
   .map((file) => file.id)
   .filter((id): id is string => Boolean(id)))
@@ -181,7 +188,7 @@ function getVenueName(venueId: string) {
 
 function getItemVenueDates(item: ApprovedApplicationItem): VenueApplicationDates[] {
   const basicInfo = item.basicInfo
-  const existing = basicInfo?.venueApplicationDates ?? []
+  const existing = toArray(basicInfo?.venueApplicationDates)
   if (existing.length > 0) {
     return existing.map((dates) => cloneVenueDates({
       ...dates,
@@ -244,7 +251,7 @@ function formatDateTime(value?: string | null) {
 }
 
 function formatPeriod(item: ApprovedApplicationItem) {
-  const venueDates = item.basicInfo?.venueApplicationDates ?? []
+  const venueDates = toArray(item.basicInfo?.venueApplicationDates)
   if (venueDates.length > 1) return `${venueDates.length} 個場地獨立設定`
   if (venueDates.length === 1) {
     const dates = venueDates[0].activity
@@ -324,14 +331,25 @@ function onBusinessNumberInput() {
 
 function normalizeVenueDates() {
   for (const venue of selectedVenues.value) {
-    if (!form.venueApplicationDates[venue.id]?.length) {
+    const entries = form.venueApplicationDates[venue.id]
+
+    if (!Array.isArray(entries) || entries.length === 0) {
       form.venueApplicationDates[venue.id] = [emptyVenueDates(venue.id, venue.name)]
     } else {
-      form.venueApplicationDates[venue.id] = form.venueApplicationDates[venue.id].map((dates) => ({
-        ...dates,
-        clientKey: dates.clientKey ?? createVenueDateClientKey(),
-        venueName: venue.name,
-      }))
+      let changed = false
+      const normalized = entries.map((dates) => {
+        if (dates.clientKey && dates.venueName === venue.name) return dates
+        changed = true
+        return {
+          ...dates,
+          clientKey: dates.clientKey ?? createVenueDateClientKey(),
+          venueName: venue.name,
+        }
+      })
+
+      if (changed) {
+        form.venueApplicationDates[venue.id] = normalized
+      }
     }
   }
 
@@ -344,13 +362,11 @@ function normalizeVenueDates() {
 }
 
 function getVenueDates(venueId: string) {
-  normalizeVenueDates()
-  return form.venueApplicationDates[venueId]
+  return form.venueApplicationDates[venueId] ?? []
 }
 
 function getVenueDateEntry(venueId: string, index: number) {
-  normalizeVenueDates()
-  return form.venueApplicationDates[venueId][index]
+  return form.venueApplicationDates[venueId]?.[index] ?? emptyVenueDates(venueId, getVenueName(venueId))
 }
 
 function venueDateSnapshotKey(venueId: string, index: number) {
@@ -742,7 +758,7 @@ function openCreateForm(application?: ApprovedApplicationItem) {
     form.venueIds = [...(basicInfo?.venueIds ?? [])]
     form.responsiblePerson = application.applicant?.name ?? ''
 
-    const contacts = (basicInfo?.businessContacts ?? [])
+    const contacts = toArray(basicInfo?.businessContacts)
       .map((contact) => ({
         name: contact.name ?? '',
         phone: contact.phone ?? '',
@@ -751,9 +767,10 @@ function openCreateForm(application?: ApprovedApplicationItem) {
     form.businessContacts = contacts.length > 0 ? contacts : [{ name: '', phone: '' }]
 
     form.venueApplicationDates = {}
+    const venueApplicationDates = toArray(basicInfo?.venueApplicationDates)
     for (const venueId of form.venueIds) {
       const venue = VENUES.find((item) => item.id === venueId)
-      const existing = (basicInfo?.venueApplicationDates ?? []).filter((item) => item.venueId === venueId)
+      const existing = venueApplicationDates.filter((item) => item.venueId === venueId)
       const dates = existing.length > 0
         ? existing.map((item) => cloneVenueDates({ ...item, venueName: venue?.name ?? item.venueName }))
         : [legacyDatesForVenue(basicInfo, venueId, venue?.name ?? venueId)]
@@ -763,9 +780,11 @@ function openCreateForm(application?: ApprovedApplicationItem) {
       })
     }
 
-    form.attachmentFiles = basicInfo?.businessAttachmentFiles?.length
-      ? [...basicInfo.businessAttachmentFiles]
-      : (basicInfo?.businessAttachmentFileIds ?? []).map(fileInfoFromId)
+    const attachmentFiles = toArray(basicInfo?.businessAttachmentFiles)
+    const attachmentFileIds = toArray(basicInfo?.businessAttachmentFileIds)
+    form.attachmentFiles = attachmentFiles.length
+      ? [...attachmentFiles]
+      : attachmentFileIds.map(fileInfoFromId)
     void hydrateAttachmentFiles()
   }
   showCreateForm.value = true
