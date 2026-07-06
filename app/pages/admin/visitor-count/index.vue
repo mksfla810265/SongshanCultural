@@ -58,7 +58,7 @@ async function save() {
 
     <div class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
       <h2 class="mb-4 text-lg font-semibold text-gray-900">當日累積總入園人次</h2>
-      <div class="overflow-hidden rounded-lg border border-gray-200">
+      <div class="overflow-x-auto rounded-lg border border-gray-200">
         <table class="w-full text-sm">
           <thead class="bg-gray-50">
             <tr>

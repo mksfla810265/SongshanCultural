@@ -108,6 +108,36 @@ const { data: assignedActivityTotal } = useFetch<{ total: number }>('/api/admin/
 
 const currentAssignedActivityCount = computed(() => assignedActivityTotal.value?.total ?? 0)
 
+const activityStatusLabels: Record<string, string> = {
+  draft: '草稿',
+  submitted: '已送出',
+  in_review: '審核中',
+  approved: '已核准',
+  rejected: '已退件',
+  completed: '已結案',
+  business_verified: '業務已審核',
+  venue_verified: '場務已確認',
+  operations_assigned: '已指派維運',
+  assigned: '已指派',
+  in_progress: '處理中',
+  closed: '已結案',
+}
+
+const activityStatusClasses: Record<string, string> = {
+  draft: 'bg-gray-50 text-gray-600 ring-gray-100',
+  submitted: 'bg-blue-50 text-blue-700 ring-blue-100',
+  in_review: 'bg-amber-50 text-amber-700 ring-amber-100',
+  approved: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
+  rejected: 'bg-red-50 text-red-700 ring-red-100',
+  completed: 'bg-gray-100 text-gray-700 ring-gray-200',
+  business_verified: 'bg-sky-50 text-sky-700 ring-sky-100',
+  venue_verified: 'bg-cyan-50 text-cyan-700 ring-cyan-100',
+  operations_assigned: 'bg-teal-50 text-teal-700 ring-teal-100',
+  assigned: 'bg-teal-50 text-teal-700 ring-teal-100',
+  in_progress: 'bg-orange-50 text-orange-700 ring-orange-100',
+  closed: 'bg-gray-100 text-gray-700 ring-gray-200',
+}
+
 function weekdayLabel(date: dayjs.Dayjs) {
   return ['日', '一', '二', '三', '四', '五', '六'][date.day()]
 }
@@ -137,14 +167,19 @@ function venueText(activity: AssignedActivity) {
   return names.length ? names.join('、') : '-'
 }
 
-function assigneeText(activity: AssignedActivity) {
-  const names = (activity.assignments || []).map((assignment) => assignment.assignee.name)
-  return names.length ? names.join('、') : '-'
-}
-
 function assignerText(activity: AssignedActivity) {
   const assignment = activity.assignments?.find((item) => item.assigner)
   return assignment?.assigner?.name ? `由 ${assignment.assigner.name} 指派` : ''
+}
+
+function activityStatusLabel(status?: string) {
+  if (!status) return '狀態未定'
+  return activityStatusLabels[status] ?? '狀態未定'
+}
+
+function activityStatusClass(status?: string) {
+  if (!status) return 'bg-gray-50 text-gray-600 ring-gray-100'
+  return activityStatusClasses[status] ?? 'bg-gray-50 text-gray-600 ring-gray-100'
 }
 
 function formatSize(bytes?: number) {
@@ -338,7 +373,15 @@ async function saveMeetingTime() {
         <div class="border-b border-gray-100 p-5">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <h3 class="font-semibold text-gray-900">{{ activity.activityName || '未命名活動' }}</h3>
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="font-semibold text-gray-900">{{ activity.activityName || '未命名活動' }}</h3>
+                <span
+                  class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1"
+                  :class="activityStatusClass(activity.status)"
+                >
+                  {{ activityStatusLabel(activity.status) }}
+                </span>
+              </div>
               <p class="mt-1 text-sm text-gray-500">{{ activity.organizationName || '-' }}</p>
             </div>
             <div class="flex flex-col items-start gap-1 sm:items-end">
@@ -375,26 +418,6 @@ async function saveMeetingTime() {
           <div>
             <span class="text-xs text-gray-400">使用場地</span>
             <p class="text-sm font-medium text-gray-700">{{ venueText(activity) }}</p>
-          </div>
-          <div>
-            <span class="text-xs text-gray-400">主要聯絡人</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.primaryContact?.name || '-' }}</p>
-          </div>
-          <div>
-            <span class="text-xs text-gray-400">聯絡電話</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.primaryContact?.phone || '-' }}</p>
-          </div>
-          <div>
-            <span class="text-xs text-gray-400">指派人員</span>
-            <p class="text-sm font-medium text-gray-700">{{ assigneeText(activity) }}</p>
-          </div>
-          <div>
-            <span class="text-xs text-gray-400">狀態</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.status }}</p>
-          </div>
-          <div class="sm:col-span-2 lg:col-span-4">
-            <span class="text-xs text-gray-400">活動說明</span>
-            <p class="mt-1 whitespace-pre-line text-sm text-gray-700">{{ activity.activityDescription || '-' }}</p>
           </div>
         </div>
 

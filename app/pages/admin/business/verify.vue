@@ -877,32 +877,32 @@ async function approveApplication() {
 </script>
 
 <template>
-  <div class="space-y-6">
-    <div>
+  <div class="min-w-0 space-y-6">
+    <div class="min-w-0">
       <h1 class="text-2xl font-bold text-gray-900">活動單位申請核准</h1>
       <p class="mt-1 text-sm text-gray-500">先篩選與瀏覽已核准活動，再新增核准資料</p>
     </div>
 
     <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-      <div class="flex items-center justify-between gap-3">
+      <div class="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
         <button
           type="button"
-          class="inline-flex items-center gap-2 text-left"
+          class="inline-flex min-w-0 items-center gap-2 text-left"
           :aria-expanded="filtersExpanded"
           @click="filtersExpanded = !filtersExpanded"
         >
-          <LucideFilter class="h-5 w-5 text-teal-700" />
+          <LucideFilter class="h-5 w-5 shrink-0 text-teal-700" />
           <h2 class="text-lg font-semibold text-gray-900">篩選條件</h2>
           <span
             v-if="activeFilterCount"
-            class="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700"
+            class="shrink-0 rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700"
           >
             {{ activeFilterCount }}
           </span>
         </button>
         <button
           type="button"
-          class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          class="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:w-auto"
           @click="filtersExpanded = !filtersExpanded"
         >
           <LucideChevronDown class="h-4 w-4 transition-transform" :class="{ 'rotate-180': filtersExpanded }" />
@@ -1021,10 +1021,10 @@ async function approveApplication() {
             </fieldset>
           </div>
 
-          <div class="flex flex-wrap gap-2">
+          <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             <button
               type="button"
-              class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:w-auto"
               @click="resetFilters"
             >
               <LucideEraser class="h-4 w-4" />
@@ -1032,7 +1032,7 @@ async function approveApplication() {
             </button>
             <button
               type="button"
-              class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:w-auto"
               @click="refreshApprovedList"
             >
               <LucideRefreshCw class="h-4 w-4" :class="{ 'animate-spin': approvedStatus === 'pending' }" />
@@ -1040,7 +1040,7 @@ async function approveApplication() {
             </button>
             <button
               type="button"
-              class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+              class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               @click="openEmptyForm"
             >
               <LucidePlus class="h-4 w-4" />
@@ -1048,7 +1048,7 @@ async function approveApplication() {
             </button>
             <button
               type="button"
-              class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+              class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               :disabled="!showCreateForm"
               @click="closeCreateForm"
             >
@@ -1077,7 +1077,48 @@ async function approveApplication() {
         找不到符合條件的核准資料
       </div>
 
-      <div v-else class="overflow-x-auto rounded-lg border border-gray-200">
+      <div v-else class="space-y-3 md:hidden">
+        <article
+          v-for="application in approvedApplications"
+          :key="application.id"
+          class="rounded-lg border border-gray-200 bg-white p-4"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h3 class="break-words text-sm font-semibold text-gray-900">
+                {{ application.basicInfo?.activityName || '-' }}
+              </h3>
+              <p class="mt-1 break-words text-xs text-gray-500">
+                {{ application.basicInfo?.organizationName || '-' }}
+              </p>
+            </div>
+            <button
+              type="button"
+              class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              @click="openCreateForm(application)"
+            >
+              <LucideSquarePen class="h-3.5 w-3.5" />
+              隤踵
+            </button>
+          </div>
+          <dl class="mt-3 grid gap-2 text-sm">
+            <div>
+              <dt class="text-xs text-gray-500">?詨???</dt>
+              <dd class="mt-0.5 break-words text-gray-700">{{ formatDateTime(getApprovedTime(application)) }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs text-gray-500">瘣餃???</dt>
+              <dd class="mt-0.5 break-words text-gray-700">{{ formatPeriod(application) }}</dd>
+            </div>
+            <div>
+              <dt class="text-xs text-gray-500">Email</dt>
+              <dd class="mt-0.5 break-all text-gray-700">{{ application.applicant?.email || '-' }}</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+
+      <div v-if="approvedApplications.length > 0" class="hidden overflow-x-auto rounded-lg border border-gray-200 md:block">
         <table class="min-w-full divide-y divide-gray-200">
           <thead class="bg-gray-50">
             <tr>
@@ -1125,14 +1166,14 @@ async function approveApplication() {
     <Transition name="expand">
       <form v-if="showCreateForm" class="space-y-6" @submit.prevent="approveApplication">
         <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div class="mb-5 flex items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
+          <div class="mb-5 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex min-w-0 items-center gap-2">
               <LucideClipboardCheck class="h-5 w-5 text-teal-700" />
               <h2 class="text-lg font-semibold text-gray-900">{{ isEditMode ? '活動單位資料' : '新增核准活動單位' }}</h2>
             </div>
             <button
               type="button"
-              class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:w-auto"
               @click="closeCreateForm"
             >
               <LucideX class="h-4 w-4" />
@@ -1262,14 +1303,14 @@ async function approveApplication() {
               class="rounded-lg border border-gray-200"
             >
               <div class="flex flex-col gap-3 border-b border-gray-100 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
-                <div>
+                <div class="min-w-0">
                   <h3 class="text-base font-semibold text-gray-900">{{ venue.name }}</h3>
                   <p class="mt-1 text-xs text-gray-500">同一場地可建立多筆使用時段；新增前請先填妥最新一筆。</p>
                 </div>
-                <div class="flex flex-wrap gap-2">
+                <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap lg:justify-end">
                   <button
                     type="button"
-                    class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                    class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 sm:w-auto"
                     :disabled="!canAddVenueDateEntry(venue.id)"
                     @click="addVenueDateEntry(venue.id)"
                   >
@@ -1278,7 +1319,7 @@ async function approveApplication() {
                   </button>
                   <button
                     type="button"
-                    class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
+                    class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50 sm:w-auto"
                     :disabled="!canAddVenueDateEntry(venue.id)"
                     @click="repeatLatestVenueDateEntry(venue.id)"
                   >
@@ -1312,10 +1353,10 @@ async function approveApplication() {
                     </button>
                   </div>
 
-                  <div class="grid gap-4 p-4 lg:grid-cols-3">
+                  <div class="grid gap-4 p-4 xl:grid-cols-3">
                     <div class="rounded-lg bg-gray-50 p-3">
                       <h5 class="mb-3 text-sm font-medium text-gray-700">進場 <span class="text-red-500">*</span></h5>
-                      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                      <div class="grid gap-3 sm:grid-cols-2">
                         <label class="block">
                           <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
                           <input
@@ -1343,7 +1384,7 @@ async function approveApplication() {
 
                     <div class="rounded-lg bg-gray-50 p-3">
                       <h5 class="mb-3 text-sm font-medium text-gray-700">活動 <span class="text-red-500">*</span></h5>
-                      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                      <div class="grid gap-3 sm:grid-cols-2">
                         <label class="block">
                           <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
                           <input
@@ -1371,7 +1412,7 @@ async function approveApplication() {
 
                     <div class="rounded-lg bg-gray-50 p-3">
                       <h5 class="mb-3 text-sm font-medium text-gray-700">撤場 <span class="text-red-500">*</span></h5>
-                      <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                      <div class="grid gap-3 sm:grid-cols-2">
                         <label class="block">
                           <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
                           <input
@@ -1414,14 +1455,14 @@ async function approveApplication() {
         </section>
 
         <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div class="mb-5 flex items-center justify-between gap-3">
-            <div class="flex items-center gap-2">
+          <div class="mb-5 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex min-w-0 items-center gap-2">
               <LucidePhone class="h-5 w-5 text-teal-700" />
               <h2 class="text-lg font-semibold text-gray-900">連絡電話 <span class="text-red-500">*</span></h2>
             </div>
             <button
               type="button"
-              class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50 sm:w-auto"
               :disabled="!canAddContact"
               :title="canAddContact ? '新增聯絡人' : '請先填完目前聯絡人姓名與電話'"
               @click="addContact"
@@ -1435,7 +1476,7 @@ async function approveApplication() {
             <div
               v-for="(_, index) in form.businessContacts"
               :key="index"
-              class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+              class="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end"
             >
               <label class="block">
                 <span class="mb-1 block text-sm font-medium text-gray-700">姓名 <span class="text-red-500">*</span></span>

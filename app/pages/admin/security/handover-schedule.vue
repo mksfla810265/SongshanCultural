@@ -147,7 +147,7 @@ function nextDay() {
     </div>
 
     <!-- Schedule Table -->
-    <div v-else-if="scheduleItems && (scheduleItems as any[]).length > 0" class="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
+    <div v-else-if="scheduleItems && (scheduleItems as any[]).length > 0" class="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
       <table class="min-w-full divide-y divide-gray-200">
         <thead class="bg-gray-50">
           <tr>

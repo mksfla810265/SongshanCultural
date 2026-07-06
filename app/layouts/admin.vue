@@ -160,21 +160,21 @@ function iconComponent(icon: string) {
 <template>
   <div class="min-h-screen bg-gray-50">
     <header class="sticky top-0 z-40 border-b border-gray-200 bg-white shadow-sm">
-      <div class="flex h-16 items-center justify-between px-4 lg:px-6">
-        <div class="flex items-center gap-3">
+      <div class="flex h-16 min-w-0 items-center justify-between gap-3 px-4 lg:px-6">
+        <div class="flex min-w-0 items-center gap-3">
           <button
             class="rounded-md p-2 text-gray-500 hover:bg-gray-100 lg:hidden"
             @click="uiStore.sidebarCollapsed = !uiStore.sidebarCollapsed"
           >
             <LucideMenu class="h-5 w-5" />
           </button>
-          <NuxtLink to="/admin" class="flex items-center gap-2">
-            <LucideBuilding2 class="h-6 w-6 text-teal-700" />
+          <NuxtLink to="/admin" class="flex min-w-0 items-center gap-2">
+            <LucideBuilding2 class="h-6 w-6 shrink-0 text-teal-700" />
             <span class="hidden text-lg font-semibold text-gray-900 sm:inline">松山文創園區場務管理系統</span>
           </NuxtLink>
         </div>
-        <div class="flex items-center gap-4">
-          <span v-if="user" class="text-sm text-gray-600">
+        <div class="flex shrink-0 items-center gap-2 sm:gap-4">
+          <span v-if="user" class="hidden max-w-48 truncate text-sm text-gray-600 sm:inline">
             {{ user.name }}（{{ roleLabel }}）
           </span>
           <button
@@ -252,8 +252,8 @@ function iconComponent(icon: string) {
         @click="uiStore.sidebarCollapsed = true"
       />
 
-      <main class="flex-1 lg:ml-60">
-        <div class="p-4 lg:p-8">
+      <main class="min-w-0 flex-1 lg:ml-60">
+        <div class="min-w-0 p-4 lg:p-8">
           <slot />
         </div>
       </main>

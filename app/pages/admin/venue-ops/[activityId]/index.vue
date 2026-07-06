@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { getVenueNames } from '~~/shared/constants/venues'
 
 definePageMeta({ layout: 'admin' })
@@ -16,20 +16,6 @@ interface ActivityDetail {
   activityEndDate?: string
   moveOutStartDate?: string
   moveOutEndDate?: string
-  primaryContact?: {
-    name?: string
-    phone?: string
-    email?: string
-  }
-  secondaryContact?: {
-    name?: string
-    phone?: string
-    email?: string
-  }
-  secondaryContacts?: Array<{
-    name?: string
-    phone?: string
-  }>
   activityType?: string
   admissionType?: string
   activityDescription?: string
@@ -62,6 +48,19 @@ interface VehicleSectionPayload extends VehicleSection {
   }
 }
 
+interface PersonnelEntry {
+  name?: string | null
+  phone?: string | null
+  responsibility?: string | null
+}
+
+interface PersonnelSectionPayload {
+  personnel?: PersonnelEntry[] | null
+  data?: {
+    personnel?: PersonnelEntry[] | null
+  } | null
+}
+
 const route = useRoute()
 const { can } = usePermission()
 const activityId = computed(() => route.params.activityId as string)
@@ -73,6 +72,10 @@ const { data: activity, status, error } = useFetch<ActivityDetail>(
 
 const { data: vehicleSection } = useFetch<VehicleSectionPayload>(
   computed(() => `/api/applications/${activityId.value}/vehicle`),
+)
+
+const { data: personnelSection } = useFetch<PersonnelSectionPayload>(
+  computed(() => `/api/applications/${activityId.value}/personnel`),
 )
 
 const sections = [
@@ -91,9 +94,15 @@ const venueText = computed(() => {
   return names.length ? names.join('、') : '-'
 })
 
-const backupContacts = computed(() => {
-  if (activity.value?.secondaryContacts?.length) return activity.value.secondaryContacts
-  return activity.value?.secondaryContact ? [activity.value.secondaryContact] : []
+const personnelRows = computed(() => {
+  const entries = personnelSection.value?.personnel ?? personnelSection.value?.data?.personnel ?? []
+  return entries
+    .map((entry) => ({
+      name: entry?.name?.trim() ?? '',
+      phone: entry?.phone?.trim() ?? '',
+      responsibility: entry?.responsibility?.trim() ?? '',
+    }))
+    .filter((entry) => entry.name || entry.phone || entry.responsibility)
 })
 
 const licensePlateRows = computed(() => normalizeLicensePlates(getLicensePlateSource()))
@@ -204,11 +213,11 @@ function downloadLicensePlates() {
             <p class="text-sm font-medium text-gray-700">{{ dateRange(activity.moveInStartDate, activity.moveInEndDate) }}</p>
           </div>
           <div>
-            <span class="text-xs text-gray-400">退場日期</span>
+            <span class="text-xs text-gray-400">撤場日期</span>
             <p class="text-sm font-medium text-gray-700">{{ dateRange(activity.moveOutStartDate, activity.moveOutEndDate) }}</p>
           </div>
           <div>
-            <span class="text-xs text-gray-400">使用場地</span>
+            <span class="text-xs text-gray-400">租用場地</span>
             <p class="text-sm font-medium text-gray-700">{{ venueText }}</p>
           </div>
           <div>
@@ -236,25 +245,27 @@ function downloadLicensePlates() {
 
       <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
         <h2 class="mb-4 text-base font-semibold text-gray-900">聯絡資訊</h2>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
-            <span class="text-xs text-gray-400">主要聯絡人</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.primaryContact?.name || '-' }}</p>
-          </div>
-          <div>
-            <span class="text-xs text-gray-400">主要電話</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.primaryContact?.phone || '-' }}</p>
-          </div>
-          <div class="sm:col-span-2">
-            <span class="text-xs text-gray-400">備援聯絡人</span>
-            <div v-if="backupContacts.length" class="mt-1 space-y-1">
-              <p v-for="(contact, index) in backupContacts" :key="index" class="text-sm font-medium text-gray-700">
-                {{ contact.name || '-' }} / {{ contact.phone || '-' }}
-              </p>
+        <div v-if="personnelRows.length" class="space-y-3">
+          <div
+            v-for="(person, index) in personnelRows"
+            :key="index"
+            class="grid gap-3 rounded-lg bg-gray-50 p-4 sm:grid-cols-3"
+          >
+            <div>
+              <span class="text-xs text-gray-400">姓名</span>
+              <p class="text-sm font-medium text-gray-700">{{ person.name || '-' }}</p>
             </div>
-            <p v-else class="text-sm font-medium text-gray-700">-</p>
+            <div>
+              <span class="text-xs text-gray-400">手機號碼</span>
+              <p class="text-sm font-medium text-gray-700">{{ person.phone || '-' }}</p>
+            </div>
+            <div>
+              <span class="text-xs text-gray-400">負責事務</span>
+              <p class="text-sm font-medium text-gray-700">{{ person.responsibility || '-' }}</p>
+            </div>
           </div>
         </div>
+        <p v-else class="text-sm font-medium text-gray-700">-</p>
       </section>
 
       <section>
