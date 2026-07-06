@@ -28,8 +28,11 @@ export const basicInfoSchema = z.object({
   activityEndDate: z.string().min(1, '請選擇活動訖日'),
   moveOutStartDate: z.string().min(1, '請選擇撤場起日'),
   moveOutEndDate: z.string().min(1, '請選擇撤場訖日'),
-  primaryContact: contactSchema,
-  companyPhone: z.string().min(1, '請輸入公司電話'),
+  primaryContact: z.object({
+    name: z.string().optional().default(''),
+    phone: z.string().optional().default(''),
+  }).optional().default({ name: '', phone: '' }),
+  companyPhone: z.string().optional().default(''),
   secondaryContacts: z.array(backupContactSchema).optional().default([]),
   activityType: z.string().min(1, '請選擇活動類型'),
   admissionType: z.string().min(1, '請選擇入場方式'),

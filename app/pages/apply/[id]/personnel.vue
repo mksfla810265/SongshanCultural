@@ -17,6 +17,10 @@ function emptyPersonnelEntry(): PersonnelEntry {
   return { name: '', phone: '', responsibility: '' }
 }
 
+function normalizePersonnelPhone(value: string) {
+  return value.replace(/\D/g, '').slice(0, 10)
+}
+
 function normalizePersonnelValues(input: unknown): PersonnelForm {
   const personnel = Array.isArray((input as PersonnelForm | null)?.personnel)
     ? (input as PersonnelForm).personnel
@@ -24,7 +28,7 @@ function normalizePersonnelValues(input: unknown): PersonnelForm {
 
   const normalized = personnel.map((entry) => ({
     name: entry?.name ?? '',
-    phone: entry?.phone ?? '',
+    phone: normalizePersonnelPhone(entry?.phone ?? ''),
     responsibility: entry?.responsibility ?? '',
   }))
 
@@ -45,7 +49,7 @@ const canAddRow = computed(() => {
   const latest = personnel[personnel.length - 1]
   return Boolean(
     latest?.name?.trim()
-    && latest?.phone?.trim()
+    && normalizePersonnelPhone(latest?.phone ?? '').length === 10
     && latest?.responsibility?.trim(),
   )
 })
@@ -65,12 +69,23 @@ function removeRow(index: number) {
   }
 }
 
+function onPersonnelPhoneInput(index: number, event: Event) {
+  const input = event.target as HTMLInputElement
+  const phone = normalizePersonnelPhone(input.value)
+  input.value = phone
+
+  const entry = fields.value[index]?.value
+  if (entry) {
+    entry.phone = phone
+  }
+}
+
 // Auto-save
 function cleanPersonnelPayload(data: PersonnelForm): PersonnelForm {
   return {
     personnel: (data.personnel ?? []).map((entry) => ({
       name: entry.name?.trim() ?? '',
-      phone: entry.phone?.trim() ?? '',
+      phone: normalizePersonnelPhone(entry.phone ?? ''),
       responsibility: entry.responsibility?.trim() ?? '',
     })),
   }
@@ -87,6 +102,7 @@ function getPersonnelValidationMessages(data: PersonnelForm) {
     const row = index + 1
     if (!entry.name?.trim()) messages.push(`第 ${row} 筆請填寫姓名。`)
     if (!entry.phone?.trim()) messages.push(`第 ${row} 筆請填寫聯絡電話。`)
+    else if (normalizePersonnelPhone(entry.phone).length !== 10) messages.push(`第 ${row} 筆手機號碼需為 10 碼。`)
     if (!entry.responsibility?.trim()) messages.push(`第 ${row} 筆請填寫負責項目。`)
   })
 
@@ -224,8 +240,12 @@ const onSubmit = handleSubmit(
               <input
                 v-model="field.value.phone"
                 type="tel"
+                inputmode="numeric"
+                maxlength="10"
+                pattern="[0-9]{10}"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                 placeholder="手機號碼"
+                @input="onPersonnelPhoneInput(index, $event)"
               />
             </FormField>
 

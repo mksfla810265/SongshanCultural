@@ -11,11 +11,25 @@ const applicationId = route.params.id as string
 const notificationStore = useNotificationStore()
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/basic-info`)
+const { data: application } = await useFetch(`/api/applications/${applicationId}`)
 
 interface VenueDateRange {
   start: string
   end: string
 }
+
+interface ApplicantInfo {
+  id?: string | null
+  name?: string | null
+  phone?: string | null
+}
+
+interface BusinessContact {
+  name?: string | null
+  phone?: string | null
+}
+
+type MaybeArray<T> = T | T[] | null | undefined
 
 interface VenueApplicationDates {
   venueId: string
@@ -23,6 +37,14 @@ interface VenueApplicationDates {
   moveIn?: VenueDateRange
   activity?: VenueDateRange
   moveOut?: VenueDateRange
+}
+
+interface ApplicationWithApplicant {
+  applicant?: ApplicantInfo | null
+  basicInfo?: (Record<string, any> & {
+    businessContacts?: MaybeArray<BusinessContact>
+    primaryContact?: BusinessContact | null
+  }) | null
 }
 
 function normalizeDateInput(value: unknown): string {
@@ -121,10 +143,6 @@ const activityStartDate = useField<string>('activityStartDate')
 const activityEndDate = useField<string>('activityEndDate')
 const moveOutStartDate = useField<string>('moveOutStartDate')
 const moveOutEndDate = useField<string>('moveOutEndDate')
-const primaryContactName = useField<string>('primaryContact.name')
-const primaryContactPhone = useField<string>('primaryContact.phone')
-const companyPhone = useField<string>('companyPhone')
-const secondaryContacts = useField<Array<{ name: string; phone: string }>>('secondaryContacts')
 const activityType = useField<string>('activityType')
 const admissionType = useField<string>('admissionType')
 const activityDescription = useField<string>('activityDescription')
@@ -153,6 +171,43 @@ const hasInitialDateData = computed(() =>
 const selectedVenueNames = computed(() => {
   const ids = venueIds.value.value ?? []
   return VENUES.filter((venue) => ids.includes(venue.id)).map((venue) => venue.name)
+})
+
+function toArray<T>(value: MaybeArray<T>): T[] {
+  if (Array.isArray(value)) return value
+  return value == null ? [] : [value]
+}
+
+const applicationDetail = computed(() => application.value as ApplicationWithApplicant | null)
+const applicant = computed(() => applicationDetail.value?.applicant ?? null)
+const applicantInfoSource = computed(() => applicationDetail.value?.basicInfo ?? (existing.value as ApplicationWithApplicant['basicInfo'] | null))
+const applicantContacts = computed(() => {
+  const info = applicantInfoSource.value
+  const businessContacts = toArray(info?.businessContacts)
+    .map((contact) => ({
+      name: contact?.name?.trim() ?? '',
+      phone: contact?.phone?.trim() ?? '',
+    }))
+    .filter((contact) => contact.name || contact.phone)
+
+  if (businessContacts.length > 0) return businessContacts
+
+  const primaryContact = info?.primaryContact
+  if (primaryContact?.name || primaryContact?.phone) {
+    return [{
+      name: primaryContact.name?.trim() ?? '',
+      phone: primaryContact.phone?.trim() ?? '',
+    }]
+  }
+
+  if (applicant.value?.name || applicant.value?.phone) {
+    return [{
+      name: applicant.value.name?.trim() ?? '',
+      phone: applicant.value.phone?.trim() ?? '',
+    }]
+  }
+
+  return []
 })
 
 const venueDateDisplayGroups = computed(() => {
@@ -184,12 +239,6 @@ const venueDateDisplayGroups = computed(() => {
           }],
     }
   })
-})
-
-const canAddSecondaryContact = computed(() => {
-  const current = secondaryContacts.value.value ?? []
-  const latest = current[current.length - 1]
-  return Boolean(latest?.name?.trim() && latest.phone?.trim())
 })
 
 function displayText(value?: string | null) {
@@ -447,21 +496,6 @@ function toggleVenue(venueId: string) {
   }
 }
 
-function addSecondaryContact() {
-  if (!canAddSecondaryContact.value) {
-    notificationStore.add('warning', '尚不能新增', '請先填妥上一組備援聯絡人與電話', 5000)
-    return
-  }
-  const current = secondaryContacts.value.value ?? []
-  secondaryContacts.value.value = [...current, { name: '', phone: '' }]
-}
-
-function removeSecondaryContact(index: number) {
-  const current = secondaryContacts.value.value ?? []
-  const next = current.filter((_, itemIndex) => itemIndex !== index)
-  secondaryContacts.value.value = next.length > 0 ? next : [{ name: '', phone: '' }]
-}
-
 function cleanBasicInfoPayload(data: BasicInfoForm) {
   const secondary = (data.secondaryContacts ?? [])
     .map((contact) => ({
@@ -473,10 +507,10 @@ function cleanBasicInfoPayload(data: BasicInfoForm) {
   return {
     ...data,
     primaryContact: {
-      name: data.primaryContact.name.trim(),
-      phone: data.primaryContact.phone.trim(),
+      name: data.primaryContact?.name?.trim() ?? '',
+      phone: data.primaryContact?.phone?.trim() ?? '',
     },
-    companyPhone: data.companyPhone.trim(),
+    companyPhone: data.companyPhone?.trim() ?? '',
     secondaryContacts: secondary,
   }
 }
@@ -510,7 +544,7 @@ const onSubmit = handleSubmit(
     <div class="flex items-center justify-between">
       <div>
         <h1 class="text-2xl font-bold text-gray-900">申請單位基本資料</h1>
-        <p class="mt-1 text-sm text-gray-500">請填寫活動與聯絡資訊</p>
+        <p class="mt-1 text-sm text-gray-500">請確認申請資訊並填寫活動資料</p>
       </div>
       <div class="flex items-center gap-3">
         <span v-if="isSaving" class="text-xs text-gray-400">儲存中...</span>
@@ -540,6 +574,26 @@ const onSubmit = handleSubmit(
           <div class="rounded-lg bg-gray-50 p-4">
             <p class="text-xs font-medium text-gray-500">活動名稱</p>
             <p class="mt-1 text-sm font-semibold text-gray-900">{{ displayText(activityName.value.value) }}</p>
+          </div>
+          <div class="rounded-lg bg-gray-50 p-4 sm:col-span-2 lg:col-span-3">
+            <p class="text-xs font-medium text-gray-500">連絡電話</p>
+            <div v-if="applicantContacts.length" class="mt-3 space-y-2">
+              <div
+                v-for="(contact, index) in applicantContacts"
+                :key="index"
+                class="grid gap-2 rounded-md bg-white p-3 text-sm sm:grid-cols-2"
+              >
+                <p>
+                  <span class="text-gray-500">申請人：</span>
+                  <span class="font-medium text-gray-900">{{ displayText(contact.name) }}</span>
+                </p>
+                <p>
+                  <span class="text-gray-500">電話：</span>
+                  <span class="font-medium text-gray-900">{{ displayText(contact.phone) }}</span>
+                </p>
+              </div>
+            </div>
+            <p v-else class="mt-1 text-sm font-semibold text-gray-900">-</p>
           </div>
           <div class="rounded-lg bg-gray-50 p-4 sm:col-span-2 lg:col-span-3">
             <p class="text-xs font-medium text-gray-500">租用場地</p>
@@ -573,50 +627,6 @@ const onSubmit = handleSubmit(
               </div>
             </div>
             <p v-else class="mt-1 text-sm font-semibold text-gray-900">-</p>
-          </div>
-        </div>
-      </FormSection>
-
-      <FormSection title="聯絡資訊">
-        <div class="space-y-5">
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <FormField label="聯絡人姓名" name="primaryContact.name" required><input v-model="primaryContactName.value.value" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
-            <FormField label="聯絡電話" name="primaryContact.phone" required><input v-model="primaryContactPhone.value.value" type="tel" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
-            <FormField label="公司電話" name="companyPhone" required><input v-model="companyPhone.value.value" type="tel" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" /></FormField>
-          </div>
-
-          <div class="space-y-3">
-            <div class="flex items-center justify-between gap-3">
-              <h3 class="text-sm font-medium text-gray-700">備援聯絡人</h3>
-              <button
-                type="button"
-                class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
-                :disabled="!canAddSecondaryContact"
-                @click="addSecondaryContact"
-              >
-                <LucidePlus class="h-4 w-4" />
-                新增備援
-              </button>
-            </div>
-            <div
-              v-for="(contact, index) in secondaryContacts.value.value"
-              :key="index"
-              class="grid grid-cols-1 gap-4 rounded-lg border border-gray-200 p-4 sm:grid-cols-[1fr_1fr_auto]"
-            >
-              <FormField :label="`備援聯絡人 ${index + 1}`" :name="`secondaryContacts.${index}.name`">
-                <input v-model="contact.name" type="text" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" />
-              </FormField>
-              <FormField label="備援電話" :name="`secondaryContacts.${index}.phone`">
-                <input v-model="contact.phone" type="tel" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" />
-              </FormField>
-              <button
-                type="button"
-                class="inline-flex h-10 items-center justify-center self-end rounded-lg border border-gray-300 px-3 text-gray-500 hover:bg-red-50 hover:text-red-600"
-                @click="removeSecondaryContact(index)"
-              >
-                <LucideTrash2 class="h-4 w-4" />
-              </button>
-            </div>
           </div>
         </div>
       </FormSection>

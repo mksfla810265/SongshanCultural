@@ -28,7 +28,7 @@ const currentDepartments = computed(() => userRoles.value
 const canManageDepartment = computed(() => userRoles.value.includes('admin') || userRoles.value.some((role) => isManagerRole(role)))
 
 function managementChildren(basePath: string, resource: Resource): NavItem[] {
-  if (!['operations', 'business'].includes(resource)) {
+  if (resource !== 'operations') {
     return []
   }
 
@@ -119,7 +119,6 @@ const navGroups = computed<NavItem[]>(() => {
         { label: '活動單位申請', icon: 'clipboard-check', to: '/admin/business/verify', resource: 'business' },
         { label: '場地實際使用時間表', icon: 'clock', to: '/admin/business/usage-times', resource: 'business' },
         { label: '費用', icon: 'receipt', to: '/admin/business/fees', resource: 'business' },
-        ...managementChildren('/admin/business', 'business'),
       ],
     })
   }

@@ -68,7 +68,6 @@ export const ACCOUNT_MANAGEMENT_ROLES: Role[] = [
   'venue_ops',
   'security',
   'electrical',
-  'business_manager',
   'business_staff',
 ]
 

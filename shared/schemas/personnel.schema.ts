@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 export const personnelEntrySchema = z.object({
   name: z.string().trim().min(1, '請填寫姓名'),
-  phone: z.string().trim().min(1, '請填寫聯絡電話'),
+  phone: z.string().trim().regex(/^\d{10}$/, '手機號碼需為 10 碼'),
   responsibility: z.string().trim().min(1, '請填寫負責項目'),
 })
 
