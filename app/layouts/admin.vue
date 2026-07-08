@@ -11,6 +11,7 @@ import type { Resource } from '~~/shared/constants/roles'
 const { user } = useAuth()
 const { can } = usePermission()
 const uiStore = useUiStore()
+const route = useRoute()
 
 interface NavItem {
   label: string
@@ -144,7 +145,7 @@ const navGroups = computed<NavItem[]>(() => {
   return items
 })
 
-const expandedGroup = ref<string | null>(currentDepartments.value[0] ?? null)
+const expandedGroup = ref<string | null>(null)
 
 function toggleGroup(label: string) {
   expandedGroup.value = expandedGroup.value === label ? null : label
@@ -153,6 +154,44 @@ function toggleGroup(label: string) {
 function iconComponent(icon: string) {
   return `Lucide${icon.split('-').map((s) => s[0].toUpperCase() + s.slice(1)).join('')}`
 }
+
+function normalizedPath(path: string) {
+  const cleanPath = path.split('?')[0].split('#')[0]
+  return cleanPath.length > 1 ? cleanPath.replace(/\/+$/, '') : cleanPath
+}
+
+function pathMatches(targetPath: string) {
+  const currentPath = normalizedPath(route.path)
+  const target = normalizedPath(targetPath)
+
+  if (target === '/admin') return currentPath === target
+
+  return currentPath === target || currentPath.startsWith(`${target}/`)
+}
+
+function isActiveLink(item: NavItem, siblings: NavItem[] = []) {
+  if (!pathMatches(item.to)) return false
+
+  const activeSiblings = siblings.filter(sibling => pathMatches(sibling.to))
+  const mostSpecificLength = Math.max(item.to.length, ...activeSiblings.map(sibling => sibling.to.length))
+
+  return item.to.length === mostSpecificLength
+}
+
+function isActiveGroup(item: NavItem) {
+  return Boolean(item.children?.some(child => pathMatches(child.to)))
+}
+
+watch(
+  () => route.path,
+  () => {
+    const activeGroup = navGroups.value.find(item => isActiveGroup(item))
+    if (activeGroup) {
+      expandedGroup.value = activeGroup.label
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -194,7 +233,7 @@ function iconComponent(icon: string) {
           <NuxtLink
             to="/admin"
             class="mx-3 mb-2 flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100"
-            active-class="bg-teal-50 text-teal-700"
+            :class="pathMatches('/admin') ? 'bg-teal-50 text-teal-700' : ''"
           >
             <LucideLayoutDashboard class="h-4 w-4" />
             總覽
@@ -206,6 +245,7 @@ function iconComponent(icon: string) {
             <template v-if="item.children?.length">
               <button
                 class="mx-3 flex w-[calc(100%-24px)] items-center justify-between rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100"
+                :class="isActiveGroup(item) ? 'bg-teal-50 text-teal-700' : ''"
                 @click="toggleGroup(item.label)"
               >
                 <span class="flex items-center gap-2">
@@ -223,7 +263,7 @@ function iconComponent(icon: string) {
                   :key="child.to"
                   :to="child.to"
                   class="mx-3 flex items-center gap-2 rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100"
-                  active-class="bg-teal-50 text-teal-700"
+                  :class="isActiveLink(child, item.children) ? 'bg-teal-50 text-teal-700' : ''"
                 >
                   <component :is="iconComponent(child.icon)" class="h-3.5 w-3.5" />
                   {{ child.label }}
@@ -235,7 +275,7 @@ function iconComponent(icon: string) {
               v-else
               :to="item.to"
               class="mx-3 flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100"
-              active-class="bg-teal-50 text-teal-700"
+              :class="isActiveLink(item) ? 'bg-teal-50 text-teal-700' : ''"
             >
               <component :is="iconComponent(item.icon)" class="h-4 w-4" />
               {{ item.label }}

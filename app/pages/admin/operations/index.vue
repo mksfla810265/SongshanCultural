@@ -75,6 +75,7 @@ const router = useRouter()
 const initialDate = routeDate(route.query.date) || today
 const centerDate = ref(initialDate)
 const selectedDate = ref(initialDate)
+const selectedOrganizationNames = ref<string[]>([])
 const slideDirection = ref<'left' | 'right'>('right')
 const meetingModalActivity = ref<AssignedActivity | null>(null)
 const meetingDateInput = ref('')
@@ -85,7 +86,7 @@ const meetingError = ref('')
 const meetingHourOptions = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
 const meetingMinuteOptions = ['00', '10', '20', '30', '40', '50']
 
-const { data: activities, status, error, refresh: refreshActivities } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
+const { data: rawActivities, status, error, refresh: refreshActivities } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
   query: computed(() => ({ date: selectedDate.value })),
   watch: [selectedDate],
   default: () => [],
@@ -98,6 +99,34 @@ const visibleDates = computed(() =>
 const weekStartDate = computed(() => visibleDates.value[0].format('YYYY-MM-DD'))
 const weekEndDate = computed(() => visibleDates.value[6].format('YYYY-MM-DD'))
 const selectedDateTitle = computed(() => dayjs(selectedDate.value).format('YYYY/MM/DD'))
+
+const availableOrganizationOptions = computed(() => {
+  const options = new Map<string, string>()
+  for (const activity of rawActivities.value) {
+    const organizationName = activity.organizationName?.trim()
+    if (organizationName) {
+      const activityName = activity.activityName?.trim() || '未命名活動'
+      options.set(organizationName, `${activityName}(${organizationName})`)
+    }
+  }
+  return Array.from(options, ([name, label]) => ({ name, label }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'zh-Hant'))
+})
+
+const availableOrganizationNames = computed(() => availableOrganizationOptions.value.map(option => option.name))
+
+const allOrganizationsSelected = computed(() =>
+  availableOrganizationNames.value.length > 0
+  && availableOrganizationNames.value.every(organizationName => selectedOrganizationNames.value.includes(organizationName)),
+)
+
+const activities = computed(() => {
+  if (selectedOrganizationNames.value.length === 0) return []
+
+  return rawActivities.value.filter(activity =>
+    selectedOrganizationNames.value.includes(activity.organizationName?.trim() || ''),
+  )
+})
 
 const { data: activityCounts } = useFetch<Record<string, number>>('/api/admin/operations/assigned-activity-counts', {
   query: computed(() => ({
@@ -138,6 +167,10 @@ watch(
     centerDate.value = nextDate
   },
 )
+
+watch(availableOrganizationNames, (organizationNames) => {
+  selectedOrganizationNames.value = [...organizationNames]
+}, { immediate: true })
 
 const activityStatusLabels: Record<string, string> = {
   draft: '草稿',
@@ -198,6 +231,19 @@ function shiftWeek(days: number) {
 
 function activityCount(date: dayjs.Dayjs) {
   return activityCounts.value?.[date.format('YYYY-MM-DD')] || 0
+}
+
+function toggleOrganization(organizationName: string) {
+  if (selectedOrganizationNames.value.includes(organizationName)) {
+    selectedOrganizationNames.value = selectedOrganizationNames.value.filter(name => name !== organizationName)
+    return
+  }
+
+  selectedOrganizationNames.value = [...selectedOrganizationNames.value, organizationName]
+}
+
+function toggleAllOrganizations() {
+  selectedOrganizationNames.value = allOrganizationsSelected.value ? [] : [...availableOrganizationNames.value]
 }
 
 function venueText(activity: AssignedActivity) {
@@ -341,7 +387,7 @@ async function saveMeetingTime() {
     })
     const coordinationMeeting = normalizeCoordinationMeetingPayload(payload, meetingAt)
 
-    const target = activities.value?.find(activity => activity.id === activityId)
+    const target = rawActivities.value?.find(activity => activity.id === activityId)
     if (target) {
       target.coordinationMeeting = coordinationMeeting
     }
@@ -418,6 +464,51 @@ async function saveMeetingTime() {
           <LucideChevronRight class="h-5 w-5" />
         </button>
       </div>
+
+      <fieldset class="mt-4 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <legend class="text-sm font-medium text-gray-700">活動單位</legend>
+          <label
+            v-if="availableOrganizationNames.length"
+            class="flex w-fit cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors"
+            :class="allOrganizationsSelected
+              ? 'border-teal-500 bg-teal-50 text-teal-700'
+              : 'border-gray-200 text-gray-600 hover:border-gray-300'"
+          >
+            <input
+              type="checkbox"
+              :checked="allOrganizationsSelected"
+              class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+              @change="toggleAllOrganizations"
+            >
+            全選
+          </label>
+        </div>
+
+        <div v-if="availableOrganizationNames.length === 0" class="rounded-lg border-2 border-dashed border-gray-200 py-6 text-center text-sm text-gray-500">
+          當天沒有可篩選的活動單位
+        </div>
+
+        <div v-else class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <label
+            v-for="option in availableOrganizationOptions"
+            :key="option.name"
+            class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors"
+            :class="selectedOrganizationNames.includes(option.name)
+              ? 'border-teal-500 bg-teal-50 text-teal-700'
+              : 'border-gray-200 hover:border-gray-300'"
+          >
+            <input
+              type="checkbox"
+              :value="option.name"
+              :checked="selectedOrganizationNames.includes(option.name)"
+              class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+              @change="toggleOrganization(option.name)"
+            >
+            {{ option.label }}
+          </label>
+        </div>
+      </fieldset>
     </div>
 
     <div class="flex items-center justify-between">
@@ -455,7 +546,7 @@ async function saveMeetingTime() {
                 {{ assignerText(activity) }}
               </span>
               <NuxtLink
-                :to="`/admin/venue-ops/${activity.id}`"
+                :to="{ path: `/admin/operations/${activity.id}`, query: { date: selectedDate } }"
                 class="mt-2 inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
               >
                 <LucideExternalLink class="h-4 w-4" />
