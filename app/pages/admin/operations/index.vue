@@ -58,9 +58,21 @@ interface AssignedActivity {
   admissionType?: string
   activityDescription?: string
   coordinationMeeting?: CoordinationMeeting
-  status: string
   assignments?: ActivityAssignment[]
   attachments?: ActivityAttachment[]
+}
+
+interface PersonnelEntry {
+  name?: string | null
+  phone?: string | null
+  responsibility?: string | null
+}
+
+interface PersonnelSectionPayload {
+  personnel?: PersonnelEntry[] | null
+  data?: {
+    personnel?: PersonnelEntry[] | null
+  } | null
 }
 
 const today = dayjs().format('YYYY-MM-DD')
@@ -75,6 +87,7 @@ const meetingSaving = ref(false)
 const meetingError = ref('')
 const meetingHourOptions = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
 const meetingMinuteOptions = ['00', '10', '20', '30', '40', '50']
+const personnelByActivityId = ref<Record<string, PersonnelEntry[]>>({})
 
 const { data: activities, status, error, refresh: refreshActivities } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
   query: computed(() => ({ date: selectedDate.value })),
@@ -107,6 +120,31 @@ const { data: assignedActivityTotal } = useFetch<{ total: number }>('/api/admin/
 })
 
 const currentAssignedActivityCount = computed(() => assignedActivityTotal.value?.total ?? 0)
+
+watch(
+  () => activities.value.map((activity) => activity.id),
+  async (ids) => {
+    const uniqueIds = [...new Set(ids)]
+    if (uniqueIds.length === 0) {
+      personnelByActivityId.value = {}
+      return
+    }
+
+    const entries = await Promise.all(
+      uniqueIds.map(async (id) => {
+        try {
+          const payload = await $fetch<PersonnelSectionPayload>(`/api/applications/${id}/personnel`)
+          return [id, normalizePersonnelRows(payload)] as const
+        } catch {
+          return [id, []] as const
+        }
+      }),
+    )
+
+    personnelByActivityId.value = Object.fromEntries(entries)
+  },
+  { immediate: true },
+)
 
 const activityStatusLabels: Record<string, string> = {
   draft: '草稿',
@@ -165,6 +203,33 @@ function venueText(activity: AssignedActivity) {
   if (activity.venueName) return activity.venueName
   const names = getVenueNames(activity.venueIds || [])
   return names.length ? names.join('、') : '-'
+}
+
+function normalizePersonnelRows(payload?: PersonnelSectionPayload | null) {
+  const entries = payload?.personnel ?? payload?.data?.personnel ?? []
+  return entries
+    .map((entry) => ({
+      name: entry?.name?.trim() ?? '',
+      phone: entry?.phone?.trim() ?? '',
+      responsibility: entry?.responsibility?.trim() ?? '',
+    }))
+    .filter((entry) => entry.name || entry.phone || entry.responsibility)
+}
+
+function operationPersonnelRows(activity: AssignedActivity) {
+  return personnelByActivityId.value[activity.id] ?? []
+}
+
+function operationPrimaryContactText(activity: AssignedActivity) {
+  const contacts = operationPersonnelRows(activity)
+    .map((person) => [person.name, person.phone].filter(Boolean).join(' '))
+    .filter(Boolean)
+
+  if (contacts.length) return contacts.join('、')
+
+  return [activity.primaryContact?.name, activity.primaryContact?.phone]
+    .filter(Boolean)
+    .join(' ') || '-'
 }
 
 function assignerText(activity: AssignedActivity) {
@@ -375,12 +440,6 @@ async function saveMeetingTime() {
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <h3 class="font-semibold text-gray-900">{{ activity.activityName || '未命名活動' }}</h3>
-                <span
-                  class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1"
-                  :class="activityStatusClass(activity.status)"
-                >
-                  {{ activityStatusLabel(activity.status) }}
-                </span>
               </div>
               <p class="mt-1 text-sm text-gray-500">{{ activity.organizationName || '-' }}</p>
             </div>
@@ -418,6 +477,10 @@ async function saveMeetingTime() {
           <div>
             <span class="text-xs text-gray-400">使用場地</span>
             <p class="text-sm font-medium text-gray-700">{{ venueText(activity) }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">主要聯絡人</span>
+            <p class="text-sm font-medium text-gray-700">{{ operationPrimaryContactText(activity) }}</p>
           </div>
         </div>
 

@@ -19,7 +19,6 @@ interface ActivityDetail {
   activityType?: string
   admissionType?: string
   activityDescription?: string
-  status?: string
   vehicle?: {
     licensePlates?: Array<string | {
       plateNumber?: string
@@ -227,10 +226,6 @@ function downloadLicensePlates() {
           <div>
             <span class="text-xs text-gray-400">入場方式</span>
             <p class="text-sm font-medium text-gray-700">{{ activity.admissionType || '-' }}</p>
-          </div>
-          <div>
-            <span class="text-xs text-gray-400">狀態</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.status || '-' }}</p>
           </div>
           <div>
             <span class="text-xs text-gray-400">活動編號</span>
