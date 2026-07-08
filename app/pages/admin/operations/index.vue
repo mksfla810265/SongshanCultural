@@ -41,6 +41,17 @@ interface AssignedActivity {
   id: string
   activityName?: string
   organizationName?: string
+  email?: string
+  account?: string
+  loginAccount?: string
+  password?: string
+  temporaryPassword?: string
+  initialPassword?: string
+  applicant?: {
+    name?: string
+    email?: string
+    account?: string
+  }
   venueIds?: string[]
   venueName?: string
   moveInStartDate?: string
@@ -83,8 +94,26 @@ const meetingHourInput = ref('09')
 const meetingMinuteInput = ref('00')
 const meetingSaving = ref(false)
 const meetingError = ref('')
+const copiedTemplateActivityId = ref('')
+const mailTemplateModalActivity = ref<AssignedActivity | null>(null)
+const mailTemplateAccountInput = ref('')
+const mailTemplatePasswordInput = ref('')
+const notificationStore = useNotificationStore()
 const meetingHourOptions = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
 const meetingMinuteOptions = ['00', '10', '20', '30', '40', '50']
+
+const mailTemplatePreview = computed(() => {
+  if (!mailTemplateModalActivity.value) return ''
+  return buildMailTemplate(
+    mailTemplateModalActivity.value,
+    mailTemplateAccountInput.value,
+    mailTemplatePasswordInput.value,
+  )
+})
+
+const canCopyMailTemplate = computed(() =>
+  Boolean(mailTemplateAccountInput.value.trim() && mailTemplatePasswordInput.value.trim()),
+)
 
 const { data: rawActivities, status, error, refresh: refreshActivities } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
   query: computed(() => ({ date: selectedDate.value })),
@@ -306,6 +335,145 @@ function formatSize(bytes?: number) {
 
 function downloadUrl(attachment: ActivityAttachment) {
   return `/api/files/${attachment.fileId || attachment.id}/download`
+}
+
+function normalizedKey(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+function findStringByKeys(source: unknown, keys: string[], seen = new Set<unknown>()): string {
+  if (!source || typeof source !== 'object') return ''
+  if (seen.has(source)) return ''
+  seen.add(source)
+
+  const normalizedKeys = new Set(keys.map(normalizedKey))
+  const record = source as Record<string, unknown>
+
+  for (const [key, value] of Object.entries(record)) {
+    if (normalizedKeys.has(normalizedKey(key)) && typeof value === 'string' && value.trim()) {
+      return value.trim()
+    }
+  }
+
+  for (const value of Object.values(record)) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        const matched = findStringByKeys(item, keys, seen)
+        if (matched) return matched
+      }
+      continue
+    }
+
+    const matched = findStringByKeys(value, keys, seen)
+    if (matched) return matched
+  }
+
+  return ''
+}
+
+function mailTemplateAccount(activity: AssignedActivity) {
+  return findStringByKeys(activity, [
+    'loginAccount',
+    'login_account',
+    'account',
+    'accountEmail',
+    'account_email',
+    'applicantEmail',
+    'applicant_email',
+    'email',
+  ])
+}
+
+function mailTemplatePassword(activity: AssignedActivity) {
+  return findStringByKeys(activity, [
+    'temporaryPassword',
+    'temporary_password',
+    'tempPassword',
+    'temp_password',
+    'initialPassword',
+    'initial_password',
+    'defaultPassword',
+    'default_password',
+    'generatedPassword',
+    'generated_password',
+    'plainPassword',
+    'plain_password',
+    'password',
+  ])
+}
+
+function buildMailTemplate(activity: AssignedActivity, accountValue = mailTemplateAccount(activity), passwordValue = mailTemplatePassword(activity)) {
+  const organizationName = activity.organizationName?.trim() || '活動單位'
+  const account = accountValue.trim()
+  const password = passwordValue.trim()
+  const loginUrl = import.meta.client ? `${window.location.origin}/login` : '/login'
+
+  return [
+    `親愛的 ${organizationName} 您好：`,
+    '',
+    '為利後續活動資料填寫，以下提供您的系統登入資訊：',
+    '',
+    `帳號：${account}`,
+    `密碼：${password}`,
+    `登入網址：${loginUrl}`,
+    '',
+    '請於首次登入後先完成密碼變更，完成後即可進入系統填寫相關資料。',
+    '若登入或填寫過程中有任何問題，請再與我們聯繫。',
+    '',
+    '感謝您的配合。',
+    '松菸文創園區',
+  ].join('\n')
+}
+
+function fallbackCopyText(text: string) {
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.setAttribute('readonly', '')
+  textarea.style.position = 'fixed'
+  textarea.style.left = '-9999px'
+  textarea.style.top = '0'
+  document.body.appendChild(textarea)
+  textarea.select()
+  document.execCommand('copy')
+  document.body.removeChild(textarea)
+}
+
+function openMailTemplateModal(activity: AssignedActivity) {
+  if (import.meta.server) return
+
+  mailTemplateModalActivity.value = activity
+  mailTemplateAccountInput.value = mailTemplateAccount(activity)
+  mailTemplatePasswordInput.value = mailTemplatePassword(activity)
+  copiedTemplateActivityId.value = ''
+}
+
+function closeMailTemplateModal() {
+  mailTemplateModalActivity.value = null
+  mailTemplateAccountInput.value = ''
+  mailTemplatePasswordInput.value = ''
+}
+
+async function copyMailTemplate() {
+  if (import.meta.server || !mailTemplateModalActivity.value) return
+
+  const template = mailTemplatePreview.value
+
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(template)
+    } else {
+      fallbackCopyText(template)
+    }
+
+    copiedTemplateActivityId.value = mailTemplateModalActivity.value.id
+    notificationStore.add('success', '信件模板已複製', '可直接貼到 email 內文。', 2500)
+    closeMailTemplateModal()
+    window.setTimeout(() => {
+      copiedTemplateActivityId.value = ''
+    }, 2500)
+  } catch (error: any) {
+    notificationStore.add('error', '複製失敗', error?.message || '瀏覽器無法寫入剪貼簿，請稍後再試。')
+  }
 }
 
 function formatDateTime(value?: string | null) {
@@ -545,13 +713,24 @@ async function saveMeetingTime() {
               <span v-if="assignerText(activity)" class="text-xs text-gray-500">
                 {{ assignerText(activity) }}
               </span>
-              <NuxtLink
-                :to="{ path: `/admin/operations/${activity.id}`, query: { date: selectedDate } }"
-                class="mt-2 inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
-              >
-                <LucideExternalLink class="h-4 w-4" />
-                查看詳情
-              </NuxtLink>
+              <div class="mt-2 flex flex-wrap justify-start gap-2 sm:justify-end">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1.5 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
+                  @click="openMailTemplateModal(activity)"
+                >
+                  <LucideCheck v-if="copiedTemplateActivityId === activity.id" class="h-4 w-4 text-teal-600" />
+                  <LucideMail v-else class="h-4 w-4" />
+                  信件模板
+                </button>
+                <NuxtLink
+                  :to="{ path: `/admin/operations/${activity.id}`, query: { date: selectedDate } }"
+                  class="inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
+                >
+                  <LucideExternalLink class="h-4 w-4" />
+                  查看詳情
+                </NuxtLink>
+              </div>
             </div>
           </div>
         </div>
@@ -658,6 +837,117 @@ async function saveMeetingTime() {
       <LucideCalendarX class="mx-auto h-12 w-12 text-gray-300" />
       <p class="mt-4 text-gray-500">該日期沒有被指派活動</p>
     </div>
+
+    <Teleport to="body">
+      <Transition name="modal-fade">
+        <div
+          v-if="mailTemplateModalActivity"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-6"
+          @click.self="closeMailTemplateModal"
+        >
+          <div class="modal-panel max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-lg bg-white shadow-2xl ring-1 ring-black/5">
+            <div class="border-b border-gray-100 px-6 py-5">
+              <div class="flex items-start justify-between gap-4">
+                <div>
+                  <div class="inline-flex items-center gap-2 rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-700 ring-1 ring-teal-100">
+                    <LucideMailCheck class="h-3.5 w-3.5" />
+                    信件模板
+                  </div>
+                  <h2 class="mt-3 text-xl font-semibold text-gray-950">
+                    {{ mailTemplateModalActivity.activityName || '未命名活動' }}
+                  </h2>
+                  <p class="mt-1 text-sm text-gray-500">
+                    {{ mailTemplateModalActivity.organizationName || '活動單位' }}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="rounded-md p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                  @click="closeMailTemplateModal"
+                >
+                  <LucideX class="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div class="grid gap-0 lg:grid-cols-[22rem_1fr]">
+              <div class="border-b border-gray-100 bg-gray-50/80 px-6 py-5 lg:border-b-0 lg:border-r">
+                <div class="space-y-4">
+                  <div>
+                    <label class="mb-1.5 block text-sm font-medium text-gray-700">帳號</label>
+                    <div class="relative">
+                      <LucideUserRound class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                      <input
+                        v-model="mailTemplateAccountInput"
+                        type="text"
+                        class="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-9 pr-3 text-sm text-gray-900 shadow-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        placeholder="請輸入帳號"
+                      >
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="mb-1.5 block text-sm font-medium text-gray-700">密碼</label>
+                    <div class="relative">
+                      <LucideKeyRound class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                      <input
+                        v-model="mailTemplatePasswordInput"
+                        type="text"
+                        class="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-9 pr-3 text-sm text-gray-900 shadow-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        placeholder="請輸入密碼"
+                      >
+                    </div>
+                  </div>
+
+                  <div class="rounded-md border px-3 py-2.5 text-sm" :class="canCopyMailTemplate ? 'border-teal-100 bg-teal-50 text-teal-800' : 'border-amber-100 bg-amber-50 text-amber-800'">
+                    <div class="flex items-start gap-2">
+                      <LucideCheckCircle2 v-if="canCopyMailTemplate" class="mt-0.5 h-4 w-4 shrink-0" />
+                      <LucideAlertCircle v-else class="mt-0.5 h-4 w-4 shrink-0" />
+                      <p>{{ canCopyMailTemplate ? '帳號密碼已代入，可複製信件。' : '請補上帳號與密碼後再複製。' }}</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="px-6 py-5">
+                <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+                  <div class="flex items-center justify-between border-b border-gray-100 bg-white px-4 py-3">
+                    <div>
+                      <p class="text-sm font-semibold text-gray-900">信件預覽</p>
+                    </div>
+                  </div>
+                  <textarea
+                    :value="mailTemplatePreview"
+                    readonly
+                    rows="12"
+                    class="block w-full resize-none border-0 bg-slate-50 px-4 py-4 text-sm leading-7 text-gray-800 focus:outline-none focus:ring-0"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-col-reverse gap-2 border-t border-gray-100 px-6 py-4 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                @click="closeMailTemplateModal"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center justify-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="!canCopyMailTemplate"
+                @click="copyMailTemplate"
+              >
+                <LucideCopy class="h-4 w-4" />
+                複製信件內容
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <Teleport to="body">
       <Transition name="modal-fade">

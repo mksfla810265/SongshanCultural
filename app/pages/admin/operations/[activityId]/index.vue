@@ -342,7 +342,7 @@ async function downloadLicensePlates() {
         </div>
       </section>
 
-      <AdminOperationItems
+      <OperationItems
         :activity-id="activityId"
         base-path="/admin/operations"
       />

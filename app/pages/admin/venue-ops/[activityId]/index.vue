@@ -71,9 +71,7 @@ interface PersonnelSectionPayload {
 }
 
 const route = useRoute()
-const { can } = usePermission()
 const activityId = computed(() => route.params.activityId as string)
-const canUseVenueOpsTools = computed(() => can('write', 'venue-ops'))
 const venueOpsListRoute = computed(() => {
   const date = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date
 
@@ -344,8 +342,7 @@ async function downloadLicensePlates() {
         </div>
       </section>
 
-      <AdminOperationItems
-        v-if="canUseVenueOpsTools"
+      <OperationItems
         :activity-id="activityId"
         base-path="/admin/venue-ops"
       />
