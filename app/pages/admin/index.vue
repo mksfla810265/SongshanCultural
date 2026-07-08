@@ -72,11 +72,11 @@ const { data: todayActivities } = useFetch('/api/admin/venue-ops/today')
 
         <NuxtLink
           v-if="can('read', 'security')"
-          to="/admin/security/handover-schedule"
+          to="/admin/security/personnel"
           class="flex items-center gap-3 rounded-lg border border-gray-100 p-4 transition-colors hover:bg-gray-50"
         >
           <LucideShield class="h-5 w-5 text-teal-600" />
-          <span class="text-sm font-medium text-gray-700">點交點回時程</span>
+          <span class="text-sm font-medium text-gray-700">場地使用負責人員</span>
         </NuxtLink>
 
         <NuxtLink

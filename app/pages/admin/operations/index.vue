@@ -54,6 +54,7 @@ interface AssignedActivity {
     phone?: string
     email?: string
   }
+  businessContacts?: PersonnelEntry[] | null
   activityType?: string
   admissionType?: string
   activityDescription?: string
@@ -68,16 +69,12 @@ interface PersonnelEntry {
   responsibility?: string | null
 }
 
-interface PersonnelSectionPayload {
-  personnel?: PersonnelEntry[] | null
-  data?: {
-    personnel?: PersonnelEntry[] | null
-  } | null
-}
-
 const today = dayjs().format('YYYY-MM-DD')
-const centerDate = ref(today)
-const selectedDate = ref(today)
+const route = useRoute()
+const router = useRouter()
+const initialDate = routeDate(route.query.date) || today
+const centerDate = ref(initialDate)
+const selectedDate = ref(initialDate)
 const slideDirection = ref<'left' | 'right'>('right')
 const meetingModalActivity = ref<AssignedActivity | null>(null)
 const meetingDateInput = ref('')
@@ -87,7 +84,6 @@ const meetingSaving = ref(false)
 const meetingError = ref('')
 const meetingHourOptions = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
 const meetingMinuteOptions = ['00', '10', '20', '30', '40', '50']
-const personnelByActivityId = ref<Record<string, PersonnelEntry[]>>({})
 
 const { data: activities, status, error, refresh: refreshActivities } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
   query: computed(() => ({ date: selectedDate.value })),
@@ -121,29 +117,26 @@ const { data: assignedActivityTotal } = useFetch<{ total: number }>('/api/admin/
 
 const currentAssignedActivityCount = computed(() => assignedActivityTotal.value?.total ?? 0)
 
+watch(selectedDate, (date) => {
+  if (routeDate(route.query.date) === date) return
+
+  router.replace({
+    query: {
+      ...route.query,
+      date,
+    },
+  })
+})
+
 watch(
-  () => activities.value.map((activity) => activity.id),
-  async (ids) => {
-    const uniqueIds = [...new Set(ids)]
-    if (uniqueIds.length === 0) {
-      personnelByActivityId.value = {}
-      return
-    }
+  () => route.query.date,
+  (date) => {
+    const nextDate = routeDate(date)
+    if (!nextDate || nextDate === selectedDate.value) return
 
-    const entries = await Promise.all(
-      uniqueIds.map(async (id) => {
-        try {
-          const payload = await $fetch<PersonnelSectionPayload>(`/api/applications/${id}/personnel`)
-          return [id, normalizePersonnelRows(payload)] as const
-        } catch {
-          return [id, []] as const
-        }
-      }),
-    )
-
-    personnelByActivityId.value = Object.fromEntries(entries)
+    selectedDate.value = nextDate
+    centerDate.value = nextDate
   },
-  { immediate: true },
 )
 
 const activityStatusLabels: Record<string, string> = {
@@ -180,6 +173,14 @@ function weekdayLabel(date: dayjs.Dayjs) {
   return ['日', '一', '二', '三', '四', '五', '六'][date.day()]
 }
 
+function routeDate(value: unknown) {
+  const dateText = Array.isArray(value) ? value[0] : value
+  if (typeof dateText !== 'string') return null
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateText)) return null
+  const date = dayjs(dateText)
+  return date.isValid() && date.format('YYYY-MM-DD') === dateText ? dateText : null
+}
+
 function selectDate(date: dayjs.Dayjs) {
   selectedDate.value = date.format('YYYY-MM-DD')
 }
@@ -205,9 +206,8 @@ function venueText(activity: AssignedActivity) {
   return names.length ? names.join('、') : '-'
 }
 
-function normalizePersonnelRows(payload?: PersonnelSectionPayload | null) {
-  const entries = payload?.personnel ?? payload?.data?.personnel ?? []
-  return entries
+function normalizeContactRows(entries?: PersonnelEntry[] | null) {
+  return (entries ?? [])
     .map((entry) => ({
       name: entry?.name?.trim() ?? '',
       phone: entry?.phone?.trim() ?? '',
@@ -216,20 +216,24 @@ function normalizePersonnelRows(payload?: PersonnelSectionPayload | null) {
     .filter((entry) => entry.name || entry.phone || entry.responsibility)
 }
 
-function operationPersonnelRows(activity: AssignedActivity) {
-  return personnelByActivityId.value[activity.id] ?? []
+function operationPrimaryContactNameText(activity: AssignedActivity) {
+  const names = normalizeContactRows(activity.businessContacts)
+    .map(person => person.name)
+    .filter(Boolean)
+
+  if (names.length) return names.join('、')
+
+  return activity.primaryContact?.name || '-'
 }
 
-function operationPrimaryContactText(activity: AssignedActivity) {
-  const contacts = operationPersonnelRows(activity)
-    .map((person) => [person.name, person.phone].filter(Boolean).join(' '))
+function operationPrimaryContactPhoneText(activity: AssignedActivity) {
+  const phones = normalizeContactRows(activity.businessContacts)
+    .map(person => person.phone)
     .filter(Boolean)
 
-  if (contacts.length) return contacts.join('、')
+  if (phones.length) return phones.join('、')
 
-  return [activity.primaryContact?.name, activity.primaryContact?.phone]
-    .filter(Boolean)
-    .join(' ') || '-'
+  return activity.primaryContact?.phone || '-'
 }
 
 function assignerText(activity: AssignedActivity) {
@@ -480,7 +484,11 @@ async function saveMeetingTime() {
           </div>
           <div>
             <span class="text-xs text-gray-400">主要聯絡人</span>
-            <p class="text-sm font-medium text-gray-700">{{ operationPrimaryContactText(activity) }}</p>
+            <p class="text-sm font-medium text-gray-700">{{ operationPrimaryContactNameText(activity) }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">聯絡電話</span>
+            <p class="text-sm font-medium text-gray-700">{{ operationPrimaryContactPhoneText(activity) }}</p>
           </div>
         </div>
 

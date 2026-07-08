@@ -83,12 +83,10 @@ const navGroups = computed<NavItem[]>(() => {
     items.push({
       label: '保全',
       icon: 'shield',
-      to: '/admin/security',
+      to: '/admin/security/personnel',
       resource: 'security',
       children: [
-        { label: '點交點回時程', icon: 'clock', to: '/admin/security/handover-schedule', resource: 'security' },
         { label: '場地使用負責人員', icon: 'users', to: '/admin/security/personnel', resource: 'security' },
-        ...managementChildren('/admin/security', 'security'),
       ],
     })
   }

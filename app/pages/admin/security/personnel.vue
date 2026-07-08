@@ -30,8 +30,11 @@ interface SecurityPersonnelActivity {
 }
 
 const today = dayjs().format('YYYY-MM-DD')
-const centerDate = ref(today)
-const selectedDate = ref(today)
+const route = useRoute()
+const router = useRouter()
+const initialDate = routeDate(route.query.date) || today
+const centerDate = ref(initialDate)
+const selectedDate = ref(initialDate)
 const selectedOrganizationNames = ref<string[]>([])
 const slideDirection = ref<'left' | 'right'>('right')
 
@@ -79,6 +82,28 @@ const activities = computed(() => {
 
 const currentActivityCount = computed(() => activities.value.length)
 
+watch(selectedDate, (date) => {
+  if (routeDate(route.query.date) === date) return
+
+  router.replace({
+    query: {
+      ...route.query,
+      date,
+    },
+  })
+})
+
+watch(
+  () => route.query.date,
+  (date) => {
+    const nextDate = routeDate(date)
+    if (!nextDate || nextDate === selectedDate.value) return
+
+    selectedDate.value = nextDate
+    centerDate.value = nextDate
+  },
+)
+
 watch(availableOrganizationNames, (organizationNames) => {
   selectedOrganizationNames.value = [...organizationNames]
 }, { immediate: true })
@@ -107,6 +132,14 @@ const { data: activityCounts } = useAsyncData<Record<string, number>>(
 
 function weekdayLabel(date: dayjs.Dayjs) {
   return ['日', '一', '二', '三', '四', '五', '六'][date.day()]
+}
+
+function routeDate(value: unknown) {
+  const dateText = Array.isArray(value) ? value[0] : value
+  if (typeof dateText !== 'string') return null
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateText)) return null
+  const date = dayjs(dateText)
+  return date.isValid() && date.format('YYYY-MM-DD') === dateText ? dateText : null
 }
 
 function selectDate(date: dayjs.Dayjs) {

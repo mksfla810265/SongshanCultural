@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
 
 definePageMeta({ layout: 'admin' })
@@ -19,12 +20,19 @@ interface ActivityDetail {
   activityType?: string
   admissionType?: string
   activityDescription?: string
+  businessContacts?: PersonnelEntry[] | null
+  primaryContact?: {
+    name?: string | null
+    phone?: string | null
+  } | null
   vehicle?: {
     licensePlates?: Array<string | {
       plateNumber?: string
       name?: string
     }>
+    updatedAt?: string | null
   }
+  vehicleUpdatedAt?: string | null
   licensePlates?: Array<string | {
     plateNumber?: string
     name?: string
@@ -38,6 +46,8 @@ type LicensePlateSource = Array<string | {
 
 interface VehicleSection {
   licensePlates?: LicensePlateSource
+  updatedAt?: string | null
+  updated_at?: string | null
 }
 
 interface VehicleSectionPayload extends VehicleSection {
@@ -108,9 +118,56 @@ const licensePlateRows = computed(() => normalizeLicensePlates(getLicensePlateSo
 
 const hasLicensePlates = computed(() => licensePlateRows.value.length > 0)
 
+const licensePlateUpdatedAt = computed(() =>
+  activity.value?.vehicleUpdatedAt
+  ?? activity.value?.vehicle?.updatedAt
+  ?? vehicleSection.value?.updatedAt
+  ?? vehicleSection.value?.updated_at
+  ?? vehicleSection.value?.vehicle?.updatedAt
+  ?? vehicleSection.value?.vehicle?.updated_at
+  ?? null,
+)
+
+const licensePlateUpdatedAtText = computed(() => formatDateTime(licensePlateUpdatedAt.value))
+
 function dateRange(start?: string, end?: string) {
   if (!start && !end) return '-'
   return `${start || '-'} ~ ${end || '-'}`
+}
+
+function formatDateTime(value?: string | null) {
+  if (!value) return '-'
+  const date = dayjs(value)
+  return date.isValid() ? date.format('YYYY/MM/DD HH:mm') : '-'
+}
+
+function businessContactRows(activityDetail?: ActivityDetail | null) {
+  return (activityDetail?.businessContacts ?? [])
+    .map((entry) => ({
+      name: entry?.name?.trim() ?? '',
+      phone: entry?.phone?.trim() ?? '',
+    }))
+    .filter((entry) => entry.name || entry.phone)
+}
+
+function primaryContactName(activityDetail?: ActivityDetail | null) {
+  const names = businessContactRows(activityDetail)
+    .map(contact => contact.name)
+    .filter(Boolean)
+
+  if (names.length) return names.join('、')
+
+  return activityDetail?.primaryContact?.name || '-'
+}
+
+function primaryContactPhone(activityDetail?: ActivityDetail | null) {
+  const phones = businessContactRows(activityDetail)
+    .map(contact => contact.phone)
+    .filter(Boolean)
+
+  if (phones.length) return phones.join('、')
+
+  return activityDetail?.primaryContact?.phone || '-'
 }
 
 function getLicensePlateSource(): LicensePlateSource | undefined {
@@ -136,29 +193,35 @@ function normalizeLicensePlates(value: LicensePlateSource | undefined) {
     .filter(Boolean)
 }
 
-function csvCell(value: string) {
-  return `"${value.replace(/"/g, '""')}"`
-}
-
-function downloadLicensePlates() {
+async function downloadLicensePlates() {
   if (!hasLicensePlates.value || import.meta.server) return
 
+  const XLSX = await import('xlsx')
   const rows = [
     ['car_plate_number'],
     ...licensePlateRows.value.map(plate => [plate]),
   ]
-  const csv = `\uFEFF${rows.map(row => row.map(csvCell).join(',')).join('\r\n')}\r\n`
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+  const worksheet = XLSX.utils.aoa_to_sheet(rows)
+  worksheet['!cols'] = [
+    { wch: 20 },
+  ]
+  const workbook = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'license_plates')
+  const data = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' })
+  const blob = new Blob([data], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   const filenameParts = [
     activity.value?.organizationName,
     activity.value?.activityName,
     'car_plates',
+    licensePlateUpdatedAt.value ? dayjs(licensePlateUpdatedAt.value).format('YYYYMMDD_HHmm') : null,
   ].filter(Boolean)
 
   link.href = url
-  link.download = `${filenameParts.join('_').replace(/[\\/:*?"<>|]/g, '_')}.csv`
+  link.download = `${filenameParts.join('_').replace(/[\\/:*?"<>|]/g, '_')}.xlsx`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
@@ -195,13 +258,13 @@ function downloadLicensePlates() {
             <p class="mt-1 text-sm text-gray-500">{{ activity.organizationName || '-' }} · {{ venueText }}</p>
           </div>
           <span class="inline-flex w-fit rounded-md bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
-            #{{ activity.id }}
+            活動編碼 #{{ activity.id }}
           </span>
         </div>
       </div>
 
       <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 class="mb-4 text-base font-semibold text-gray-900">活動資訊</h2>
+        <h2 class="mb-4 text-base font-semibold text-gray-900">活動基本資訊</h2>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <span class="text-xs text-gray-400">活動日期</span>
@@ -220,16 +283,20 @@ function downloadLicensePlates() {
             <p class="text-sm font-medium text-gray-700">{{ venueText }}</p>
           </div>
           <div>
+            <span class="text-xs text-gray-400">主要聯絡人</span>
+            <p class="text-sm font-medium text-gray-700">{{ primaryContactName(activity) }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">聯絡電話</span>
+            <p class="text-sm font-medium text-gray-700">{{ primaryContactPhone(activity) }}</p>
+          </div>
+          <div>
             <span class="text-xs text-gray-400">活動類型</span>
             <p class="text-sm font-medium text-gray-700">{{ activity.activityType || '-' }}</p>
           </div>
           <div>
             <span class="text-xs text-gray-400">入場方式</span>
             <p class="text-sm font-medium text-gray-700">{{ activity.admissionType || '-' }}</p>
-          </div>
-          <div>
-            <span class="text-xs text-gray-400">活動編號</span>
-            <p class="text-sm font-medium text-gray-700">#{{ activity.id }}</p>
           </div>
           <div class="sm:col-span-2 lg:col-span-4">
             <span class="text-xs text-gray-400">活動說明</span>
@@ -239,7 +306,7 @@ function downloadLicensePlates() {
       </section>
 
       <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 class="mb-4 text-base font-semibold text-gray-900">聯絡資訊</h2>
+        <h2 class="mb-4 text-base font-semibold text-gray-900">負責人員名單</h2>
         <div v-if="personnelRows.length" class="space-y-3">
           <div
             v-for="(person, index) in personnelRows"
@@ -276,6 +343,9 @@ function downloadLicensePlates() {
             <h3 class="mt-3 font-semibold text-gray-900">下載車輛車牌資料</h3>
             <p class="mt-1 text-sm text-gray-500">
               {{ hasLicensePlates ? `共 ${licensePlateRows.length} 筆車牌資料` : '尚無已填寫車牌資料' }}
+            </p>
+            <p class="mt-1 text-xs text-gray-400">
+              最後更新：{{ licensePlateUpdatedAtText }}
             </p>
           </button>
         </div>
