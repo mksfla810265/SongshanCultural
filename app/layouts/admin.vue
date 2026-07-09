@@ -127,7 +127,7 @@ const navGroups = computed<NavItem[]>(() => {
   }
 
   if (can('read', 'anomaly')) {
-    items.push({ label: '異常通報', icon: 'alert-triangle', to: '/admin/anomaly', resource: 'anomaly' })
+    items.push({ label: '工單', icon: 'alert-triangle', to: '/admin/anomaly', resource: 'anomaly' })
   }
 
   if (can('read', 'search')) {

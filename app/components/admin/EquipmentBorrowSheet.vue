@@ -21,8 +21,13 @@ type EquipmentBorrowSheet = {
   version: number
   operations: EquipmentOperation[]
   signatures: Record<string, string>
+  signatureSaved?: Record<string, boolean>
+  signatureSavedAt?: Record<string, string | null>
   returnCompleted: boolean
   returnCompletedAt?: string | null
+  returnCompletedById?: string | null
+  returnCompletedByName?: string | null
+  returnCompletedByRole?: string | null
 }
 
 const props = defineProps<{
@@ -49,8 +54,13 @@ const signatures = ref<Record<string, string>>({
   operations: '',
   venueOps: '',
 })
+const signatureSaved = ref<Record<string, boolean>>(blankSignatureSaved())
+const signatureSavedAt = ref<Record<string, string | null>>(blankSignatureSavedAt())
 const returnCompleted = ref(false)
 const returnCompletedAt = ref<string | null>(null)
+const returnCompletedById = ref<string | null>(null)
+const returnCompletedByName = ref<string | null>(null)
+const returnCompletedByRole = ref<string | null>(null)
 const hydrated = ref(false)
 
 const modalAction = ref<EquipmentAction | null>(null)
@@ -58,7 +68,10 @@ const selectedItems = ref<Record<string, boolean>>({})
 const draftQuantities = ref<Record<string, number>>({})
 const savingAction = ref(false)
 const savingCompletion = ref(false)
+const savingSignature = ref<string | null>(null)
 const saveError = ref('')
+const pendingSignatureKey = ref<string | null>(null)
+const signatureSuccessKey = ref<string | null>(null)
 
 const isLoading = computed(() => (
   activityStatus.value === 'pending' || equipmentStatus.value === 'pending'
@@ -95,8 +108,11 @@ const summaryRows = computed(() => allItemNames.value.map((name) => {
 const hasOutstandingItems = computed(() => summaryRows.value.some(row => row.outstanding > 0))
 const hasAnyBorrowedItems = computed(() => summaryRows.value.some(row => row.borrowed > 0))
 const isBalanced = computed(() => hasAnyBorrowedItems.value && summaryRows.value.every(row => row.outstanding === 0))
+const canOperateEquipment = computed(() => !returnCompleted.value)
 const canCompleteReturn = computed(() => (
   isBalanced.value
+  && !returnCompleted.value
+  && areAllSignaturesSaved(signatureSaved.value)
   && !!signatures.value.applicant
   && !!signatures.value.operations
   && !!signatures.value.venueOps
@@ -141,14 +157,19 @@ watch(
 function hydrateFromSavedData() {
   const sheet = findSavedSheet()
   if (sheet) {
+    const nextSignatures = normalizeSignatures(sheet.signatures)
+    const nextSignatureSaved = normalizeSignatureSaved(sheet.signatureSaved, nextSignatures, !!sheet.returnCompleted)
+    const nextSignatureSavedAt = normalizeSignatureSavedAt(sheet.signatureSavedAt, nextSignatures, sheet.returnCompletedAt, !!sheet.returnCompleted)
     operations.value = normalizeOperations(sheet.operations)
-    signatures.value = {
-      applicant: sheet.signatures?.applicant || '',
-      operations: sheet.signatures?.operations || '',
-      venueOps: sheet.signatures?.venueOps || '',
-    }
+    signatures.value = nextSignatures
+    signatureSaved.value = nextSignatureSaved
+    signatureSavedAt.value = nextSignatureSavedAt
     returnCompleted.value = !!sheet.returnCompleted
     returnCompletedAt.value = sheet.returnCompletedAt || null
+    returnCompletedById.value = sheet.returnCompletedById || null
+    returnCompletedByName.value = sheet.returnCompletedByName || null
+    returnCompletedByRole.value = sheet.returnCompletedByRole || null
+    persistRecoveredSignatureTimestamps(sheet, nextSignatures, nextSignatureSaved, nextSignatureSavedAt)
     return
   }
 
@@ -168,13 +189,29 @@ function hydrateFromSavedData() {
 function findSavedSheet(): EquipmentBorrowSheet | null {
   const section = savedEquipment.value as any
   const act = activity.value as any
+  const sectionData = section?.data ?? {}
   const candidates = [
-    section?.equipmentBorrowSheet,
-    section?.data?.equipmentBorrowSheet,
-    act?.equipmentBorrowSheet,
+    mergeSheetMetadata(section?.equipmentBorrowSheet, section),
+    mergeSheetMetadata(sectionData?.equipmentBorrowSheet, sectionData),
+    mergeSheetMetadata(act?.equipmentBorrowSheet, act),
   ]
 
   return candidates.find(candidate => candidate?.operations?.length) || null
+}
+
+function mergeSheetMetadata(sheet: any, source: any): EquipmentBorrowSheet | null {
+  if (!sheet) return null
+  return {
+    ...sheet,
+    signatures: sheet.signatures ?? source?.signatures,
+    signatureSaved: sheet.signatureSaved ?? source?.signatureSaved,
+    signatureSavedAt: sheet.signatureSavedAt ?? source?.signatureSavedAt,
+    returnCompleted: sheet.returnCompleted ?? source?.returnCompleted ?? false,
+    returnCompletedAt: sheet.returnCompletedAt ?? source?.returnCompletedAt ?? null,
+    returnCompletedById: sheet.returnCompletedById ?? source?.returnCompletedById ?? null,
+    returnCompletedByName: sheet.returnCompletedByName ?? source?.returnCompletedByName ?? null,
+    returnCompletedByRole: sheet.returnCompletedByRole ?? source?.returnCompletedByRole ?? null,
+  }
 }
 
 function findOldEquipment(): EquipmentLineItem[] {
@@ -234,6 +271,7 @@ function outstandingQuantity(name: string) {
 }
 
 function openActionModal(action: EquipmentAction) {
+  if (!canOperateEquipment.value) return
   if (action === 'return' && !hasOutstandingItems.value) return
 
   modalAction.value = action
@@ -276,6 +314,7 @@ function adjustDraftQuantity(name: string, delta: number) {
 }
 
 async function submitModal() {
+  if (!canOperateEquipment.value) return
   if (!modalAction.value || !canSubmitModal.value) return
 
   savingAction.value = true
@@ -298,9 +337,11 @@ async function submitModal() {
     },
   ]
   const nextSignatures = returnCompleted.value ? blankSignatures() : signatures.value
+  const nextSignatureSaved = returnCompleted.value ? blankSignatureSaved() : signatureSaved.value
+  const nextSignatureSavedAt = returnCompleted.value ? blankSignatureSavedAt() : signatureSavedAt.value
 
   try {
-    applySavedSheet(await saveSheet(nextOperations, nextSignatures, false, null))
+    applySavedSheet(await saveSheet(nextOperations, nextSignatures, nextSignatureSaved, nextSignatureSavedAt, false, null))
     modalAction.value = null
   }
   catch (err) {
@@ -318,9 +359,22 @@ async function completeReturn() {
   savingCompletion.value = true
   saveError.value = ''
   const completedAt = new Date().toISOString()
+  const completedById = authStore.userId || null
+  const completedByName = operatorName.value
+  const completedByRole = authStore.role || null
 
   try {
-    applySavedSheet(await saveSheet(operations.value, signatures.value, true, completedAt))
+    applySavedSheet(await saveSheet(
+      operations.value,
+      signatures.value,
+      signatureSaved.value,
+      signatureSavedAt.value,
+      true,
+      completedAt,
+      completedById,
+      completedByName,
+      completedByRole,
+    ))
   }
   catch (err) {
     console.error('Failed to complete equipment return:', err)
@@ -331,18 +385,75 @@ async function completeReturn() {
   }
 }
 
+async function saveSignature(key: string) {
+  if (returnCompleted.value || signatureSaved.value[key] || !signatures.value[key]) return
+  pendingSignatureKey.value = key
+}
+
+function closeSignatureConfirm() {
+  if (savingSignature.value) return
+  pendingSignatureKey.value = null
+}
+
+async function confirmSaveSignature() {
+  const key = pendingSignatureKey.value
+  if (!key || returnCompleted.value || signatureSaved.value[key] || !signatures.value[key]) {
+    pendingSignatureKey.value = null
+    return
+  }
+
+  savingSignature.value = key
+  saveError.value = ''
+  const savedAt = new Date().toISOString()
+
+  try {
+    const nextSignatureSaved = {
+      ...signatureSaved.value,
+      [key]: true,
+    }
+    const nextSignatureSavedAt = {
+      ...signatureSavedAt.value,
+      [key]: savedAt,
+    }
+    applySavedSheet(await saveSheet(operations.value, signatures.value, nextSignatureSaved, nextSignatureSavedAt, false, null))
+    pendingSignatureKey.value = null
+    signatureSuccessKey.value = key
+  }
+  catch (err) {
+    console.error('Failed to save equipment return signature:', err)
+    saveError.value = `${signatureLabel(key)}簽名儲存失敗，請稍後再試。`
+  }
+  finally {
+    savingSignature.value = null
+  }
+}
+
+function closeSignatureSuccess() {
+  signatureSuccessKey.value = null
+}
+
 async function saveSheet(
   nextOperations: EquipmentOperation[],
   nextSignatures: Record<string, string>,
+  nextSignatureSaved: Record<string, boolean>,
+  nextSignatureSavedAt: Record<string, string | null>,
   nextReturnCompleted: boolean,
   nextReturnCompletedAt: string | null,
+  nextReturnCompletedById: string | null = null,
+  nextReturnCompletedByName: string | null = null,
+  nextReturnCompletedByRole: string | null = null,
 ) {
   const equipmentBorrowSheet: EquipmentBorrowSheet = {
     version: 1,
     operations: nextOperations,
     signatures: nextSignatures,
+    signatureSaved: nextSignatureSaved,
+    signatureSavedAt: nextSignatureSavedAt,
     returnCompleted: nextReturnCompleted,
     returnCompletedAt: nextReturnCompletedAt,
+    returnCompletedById: nextReturnCompletedById,
+    returnCompletedByName: nextReturnCompletedByName,
+    returnCompletedByRole: nextReturnCompletedByRole,
   }
 
   const response = await $fetch<any>(equipmentUrl.value, {
@@ -350,27 +461,84 @@ async function saveSheet(
     body: {
       equipmentBorrowSheet,
       equipment: buildOutstandingEquipment(nextOperations),
+      signatureSaved: nextSignatureSaved,
+      signatureSavedAt: nextSignatureSavedAt,
       returnCompleted: nextReturnCompleted,
       returnCompletedAt: nextReturnCompletedAt,
+      returnCompletedById: nextReturnCompletedById,
+      returnCompletedByName: nextReturnCompletedByName,
+      returnCompletedByRole: nextReturnCompletedByRole,
     },
   })
 
-  if (!response?.equipmentBorrowSheet) {
+  const savedSheet = response?.equipmentBorrowSheet
+    ?? response?.data?.equipmentBorrowSheet
+
+  if (!savedSheet) {
     throw new Error('Backend did not return equipmentBorrowSheet')
   }
 
-  return response.equipmentBorrowSheet as EquipmentBorrowSheet
+  return {
+    ...equipmentBorrowSheet,
+    ...savedSheet,
+    operations: savedSheet.operations ?? nextOperations,
+    signatures: savedSheet.signatures ?? nextSignatures,
+    signatureSaved: savedSheet.signatureSaved ?? nextSignatureSaved,
+    signatureSavedAt: savedSheet.signatureSavedAt ?? nextSignatureSavedAt,
+    returnCompleted: savedSheet.returnCompleted ?? nextReturnCompleted,
+    returnCompletedAt: savedSheet.returnCompletedAt ?? nextReturnCompletedAt,
+    returnCompletedById: savedSheet.returnCompletedById ?? nextReturnCompletedById,
+    returnCompletedByName: savedSheet.returnCompletedByName ?? nextReturnCompletedByName,
+    returnCompletedByRole: savedSheet.returnCompletedByRole ?? nextReturnCompletedByRole,
+  } as EquipmentBorrowSheet
 }
 
 function applySavedSheet(sheet: EquipmentBorrowSheet) {
+  const nextSignatures = normalizeSignatures(sheet.signatures)
   operations.value = normalizeOperations(sheet.operations)
-  signatures.value = {
-    applicant: sheet.signatures?.applicant || '',
-    operations: sheet.signatures?.operations || '',
-    venueOps: sheet.signatures?.venueOps || '',
-  }
+  signatures.value = nextSignatures
+  signatureSaved.value = normalizeSignatureSaved(sheet.signatureSaved, nextSignatures, !!sheet.returnCompleted)
+  signatureSavedAt.value = normalizeSignatureSavedAt(sheet.signatureSavedAt, nextSignatures, sheet.returnCompletedAt, !!sheet.returnCompleted)
   returnCompleted.value = !!sheet.returnCompleted
   returnCompletedAt.value = sheet.returnCompletedAt || null
+  returnCompletedById.value = sheet.returnCompletedById || null
+  returnCompletedByName.value = sheet.returnCompletedByName || null
+  returnCompletedByRole.value = sheet.returnCompletedByRole || null
+  if (returnCompleted.value) modalAction.value = null
+}
+
+async function persistRecoveredSignatureTimestamps(
+  sheet: EquipmentBorrowSheet,
+  nextSignatures: Record<string, string>,
+  nextSignatureSaved: Record<string, boolean>,
+  nextSignatureSavedAt: Record<string, string | null>,
+) {
+  if (!hasMissingSignatureTimestamp(sheet.signatureSavedAt, nextSignatures)) return
+
+  try {
+    applySavedSheet(await saveSheet(
+      normalizeOperations(sheet.operations),
+      nextSignatures,
+      nextSignatureSaved,
+      nextSignatureSavedAt,
+      !!sheet.returnCompleted,
+      sheet.returnCompletedAt || null,
+    ))
+  }
+  catch (err) {
+    console.error('Failed to persist recovered signature timestamps:', err)
+  }
+}
+
+function hasMissingSignatureTimestamp(
+  source: Record<string, string | null> | undefined,
+  currentSignatures: Record<string, string>,
+) {
+  return Boolean(
+    (currentSignatures.applicant && !source?.applicant)
+    || (currentSignatures.operations && !source?.operations)
+    || (currentSignatures.venueOps && !source?.venueOps),
+  )
 }
 
 function buildOutstandingEquipment(source: EquipmentOperation[]) {
@@ -398,6 +566,86 @@ function blankSignatures() {
     operations: '',
     venueOps: '',
   }
+}
+
+function normalizeSignatures(source: Record<string, string> | undefined) {
+  return {
+    applicant: source?.applicant || '',
+    operations: source?.operations || '',
+    venueOps: source?.venueOps || '',
+  }
+}
+
+function blankSignatureSaved() {
+  return {
+    applicant: false,
+    operations: false,
+    venueOps: false,
+  }
+}
+
+function blankSignatureSavedAt() {
+  return {
+    applicant: null,
+    operations: null,
+    venueOps: null,
+  }
+}
+
+function normalizeSignatureSaved(
+  source: Record<string, boolean> | undefined,
+  currentSignatures: Record<string, string>,
+  completed: boolean,
+) {
+  if (completed) {
+    return {
+      applicant: true,
+      operations: true,
+      venueOps: true,
+    }
+  }
+
+  return {
+    applicant: !!source?.applicant || !!currentSignatures.applicant,
+    operations: !!source?.operations || !!currentSignatures.operations,
+    venueOps: !!source?.venueOps || !!currentSignatures.venueOps,
+  }
+}
+
+function normalizeSignatureSavedAt(
+  source: Record<string, string | null> | undefined,
+  currentSignatures: Record<string, string>,
+  completedAt: string | null | undefined,
+  completed: boolean,
+) {
+  const fallbackAt = completedAt || new Date().toISOString()
+
+  if (completed) {
+    return {
+      applicant: source?.applicant || (currentSignatures.applicant ? fallbackAt : null),
+      operations: source?.operations || (currentSignatures.operations ? fallbackAt : null),
+      venueOps: source?.venueOps || (currentSignatures.venueOps ? fallbackAt : null),
+    }
+  }
+
+  return {
+    applicant: source?.applicant || (currentSignatures.applicant ? fallbackAt : null),
+    operations: source?.operations || (currentSignatures.operations ? fallbackAt : null),
+    venueOps: source?.venueOps || (currentSignatures.venueOps ? fallbackAt : null),
+  }
+}
+
+function areAllSignaturesSaved(source: Record<string, boolean>) {
+  return !!source.applicant && !!source.operations && !!source.venueOps
+}
+
+function signatureLabel(key: string) {
+  const labels: Record<string, string> = {
+    applicant: '活動單位',
+    operations: '維運單位',
+    venueOps: '場務單位',
+  }
+  return labels[key] || '此欄位'
 }
 
 function createOperationId() {
@@ -452,7 +700,8 @@ function formatDateTime(value: string | null | undefined) {
             <div class="flex gap-2">
               <button
                 type="button"
-                class="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800"
+                :disabled="!canOperateEquipment"
+                class="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
                 @click="openActionModal('borrow')"
               >
                 <LucidePlus class="h-4 w-4" />
@@ -460,7 +709,7 @@ function formatDateTime(value: string | null | undefined) {
               </button>
               <button
                 type="button"
-                :disabled="!hasOutstandingItems"
+                :disabled="!canOperateEquipment || !hasOutstandingItems"
                 class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
                 @click="openActionModal('return')"
               >
@@ -545,8 +794,16 @@ function formatDateTime(value: string | null | undefined) {
             借用與歸還數量尚未相符，需全數歸還後才能進行歸還簽名。
           </div>
           <div v-else class="space-y-4">
-            <UnitSignatureSet v-model="signatures" />
+            <UnitSignatureSet
+              v-model="signatures"
+              :disabled="returnCompleted"
+              :saved-signatures="signatureSaved"
+              :saved-at="signatureSavedAt"
+              :saving-key="savingSignature"
+              @save-signature="saveSignature"
+            />
             <button
+              v-if="!returnCompleted"
               type="button"
               :disabled="!canCompleteReturn || savingCompletion"
               class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-700 px-5 py-3 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
@@ -558,9 +815,17 @@ function formatDateTime(value: string | null | undefined) {
             </button>
           </div>
 
-          <p v-if="returnCompleted" class="mt-3 text-sm text-green-700">
-            已於 {{ formatDateTime(returnCompletedAt) }} 完成歸還簽名。
-          </p>
+          <div
+            v-if="returnCompleted"
+            class="mt-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800"
+          >
+            <p>
+              已於 {{ formatDateTime(returnCompletedAt) }} 完成歸還簽名。
+            </p>
+            <p class="mt-1">
+              由 {{ returnCompletedByName || '未記錄' }} 確認歸還完畢。
+            </p>
+          </div>
         </div>
 
         <div class="rounded-lg border border-gray-200 bg-white shadow-sm">
@@ -724,6 +989,83 @@ function formatDateTime(value: string | null | undefined) {
           >
             <LucideLoader2 v-if="savingAction" class="h-4 w-4 animate-spin" />
             {{ modalSubmitLabel }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="pendingSignatureKey"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4"
+      role="dialog"
+      aria-modal="true"
+      @keydown.esc="closeSignatureConfirm"
+    >
+      <div class="w-full max-w-md rounded-lg bg-white shadow-xl">
+        <div class="border-b border-gray-100 px-5 py-4">
+          <h2 class="text-lg font-semibold text-gray-900">確認儲存簽名</h2>
+        </div>
+
+        <div class="space-y-3 px-5 py-4 text-sm text-gray-700">
+          <p>
+            請確認「{{ signatureLabel(pendingSignatureKey) }}」簽名是否正確。
+          </p>
+          <p class="font-medium text-red-700">
+            儲存成功後不得清除或重新簽名。
+          </p>
+        </div>
+
+        <div class="flex justify-end gap-2 border-t border-gray-100 px-5 py-4">
+          <button
+            type="button"
+            :disabled="!!savingSignature"
+            class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
+            @click="closeSignatureConfirm"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            :disabled="!!savingSignature"
+            class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+            @click="confirmSaveSignature"
+          >
+            <LucideLoader2 v-if="savingSignature" class="h-4 w-4 animate-spin" />
+            <LucideSave v-else class="h-4 w-4" />
+            確認儲存
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="signatureSuccessKey"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4"
+      role="dialog"
+      aria-modal="true"
+      @keydown.esc="closeSignatureSuccess"
+    >
+      <div class="w-full max-w-md rounded-lg bg-white shadow-xl">
+        <div class="border-b border-gray-100 px-5 py-4">
+          <h2 class="text-lg font-semibold text-gray-900">簽名已儲存</h2>
+        </div>
+
+        <div class="space-y-3 px-5 py-4 text-sm text-gray-700">
+          <p>
+            「{{ signatureLabel(signatureSuccessKey) }}」簽名已正確儲存。
+          </p>
+          <p class="text-gray-500">
+            上傳時間：{{ formatDateTime(signatureSavedAt[signatureSuccessKey]) }}
+          </p>
+        </div>
+
+        <div class="flex justify-end border-t border-gray-100 px-5 py-4">
+          <button
+            type="button"
+            class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800"
+            @click="closeSignatureSuccess"
+          >
+            確定
           </button>
         </div>
       </div>

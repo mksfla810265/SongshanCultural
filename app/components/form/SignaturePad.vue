@@ -5,12 +5,16 @@ const props = withDefaults(
     width?: number
     height?: number
     label?: string
+    disabled?: boolean
+    showClear?: boolean
   }>(),
   {
     modelValue: '',
     width: 400,
     height: 200,
     label: '簽名',
+    disabled: false,
+    showClear: true,
   },
 )
 
@@ -37,12 +41,7 @@ onMounted(() => {
   ctx.lineJoin = 'round'
 
   if (props.modelValue) {
-    const img = new Image()
-    img.onload = () => {
-      ctx?.drawImage(img, 0, 0)
-      hasContent.value = true
-    }
-    img.src = props.modelValue
+    drawImage(props.modelValue)
   }
 })
 
@@ -56,16 +55,20 @@ watch(
       return
     }
 
-    const img = new Image()
-    img.onload = () => {
-      if (!ctx || !canvasRef.value) return
-      ctx.clearRect(0, 0, canvasRef.value.width, canvasRef.value.height)
-      ctx.drawImage(img, 0, 0)
-      hasContent.value = true
-    }
-    img.src = value
+    drawImage(value)
   },
 )
+
+function drawImage(value: string) {
+  const img = new Image()
+  img.onload = () => {
+    if (!ctx || !canvasRef.value) return
+    ctx.clearRect(0, 0, canvasRef.value.width, canvasRef.value.height)
+    ctx.drawImage(img, 0, 0)
+    hasContent.value = true
+  }
+  img.src = value
+}
 
 function getPos(e: MouseEvent | TouchEvent): { x: number; y: number } {
   const canvas = canvasRef.value!
@@ -88,6 +91,7 @@ function getPos(e: MouseEvent | TouchEvent): { x: number; y: number } {
 }
 
 function startDraw(e: MouseEvent | TouchEvent) {
+  if (props.disabled) return
   if (!ctx || !canvasRef.value) return
   e.preventDefault()
 
@@ -122,23 +126,12 @@ function emitValue() {
 }
 
 function clear() {
+  if (props.disabled) return
   if (!ctx || !canvasRef.value) return
   ctx.clearRect(0, 0, canvasRef.value.width, canvasRef.value.height)
   hasContent.value = false
   history.value = []
   emit('update:modelValue', '')
-}
-
-function undo() {
-  if (!ctx || !canvasRef.value || !history.value.length) return
-
-  const prev = history.value.pop()
-  if (!prev) return
-
-  ctx.putImageData(prev, 0, 0)
-  const data = ctx.getImageData(0, 0, canvasRef.value.width, canvasRef.value.height).data
-  hasContent.value = data.some((v, i) => i % 4 === 3 && v > 0)
-  emitValue()
 }
 </script>
 
@@ -153,7 +146,8 @@ function undo() {
         ref="canvasRef"
         :width="width"
         :height="height"
-        class="block max-w-full cursor-crosshair touch-none"
+        class="block max-w-full touch-none"
+        :class="disabled ? 'cursor-not-allowed opacity-90' : 'cursor-crosshair'"
         :style="{ width: `${width}px`, height: `${height}px`, maxWidth: '100%', aspectRatio: `${width}/${height}` }"
         @mousedown="startDraw"
         @mousemove="draw"
@@ -172,15 +166,7 @@ function undo() {
       </div>
     </div>
 
-    <div class="flex gap-2">
-      <button
-        type="button"
-        class="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-50"
-        @click="undo"
-      >
-        <LucideUndo2 class="size-3.5" />
-        復原
-      </button>
+    <div v-if="showClear && !disabled" class="flex gap-2">
       <button
         type="button"
         class="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-50"
