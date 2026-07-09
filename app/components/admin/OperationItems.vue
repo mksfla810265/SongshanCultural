@@ -4,17 +4,17 @@ const props = withDefaults(defineProps<{
   basePath: '/admin/operations' | '/admin/venue-ops'
   title?: string
 }>(), {
-  title: '操作項目',
+  title: '作業項目',
 })
 
 const sections = [
-  { key: 'handover', label: '點交 點回', icon: 'ClipboardCheck', description: '場地點交與點回確認簽名' },
-  { key: 'power', label: '用電確認', icon: 'Zap', description: '用電設備與電力需求檢核' },
-  { key: 'safety', label: '安全檢查', icon: 'ShieldCheck', description: '消防安全與現場動線檢核' },
-  { key: 'equipment', label: '設備物品', icon: 'Package', description: '設備借用、物品數量與狀態紀錄' },
-  { key: 'garbage', label: '垃圾袋追加', icon: 'Trash2', description: '追加垃圾袋與費用紀錄' },
-  { key: 'violation', label: '違規紀錄', icon: 'AlertTriangle', description: '現場違規或異常事項紀錄' },
-  { key: 'meeting', label: '協調會議紀錄', icon: 'MessageSquare', description: '協調會議與後續追蹤事項' },
+  { key: 'handover', label: '交接紀錄', icon: 'ClipboardCheck', description: '活動交接與現場確認紀錄' },
+  { key: 'power', label: '接拆電', icon: 'Zap', description: '接電、拆電與用電確認' },
+  { key: 'safety', label: '公安檢查', icon: 'ShieldCheck', description: '公安與安全檢查紀錄' },
+  { key: 'equipment', label: '借用單', icon: 'Package', description: '設備借用、歸還與簽名紀錄' },
+  { key: 'garbage', label: '垃圾袋', icon: 'Trash2', description: '垃圾袋加購與數量紀錄' },
+  { key: 'violation', label: '違規紀錄', icon: 'AlertTriangle', description: '違規事項與處理紀錄' },
+  { key: 'meeting', label: '協調會議', icon: 'MessageSquare', description: '協調會議與溝通紀錄' },
 ]
 </script>
 

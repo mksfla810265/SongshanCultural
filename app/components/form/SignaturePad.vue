@@ -21,8 +21,6 @@ const emit = defineEmits<{
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const isDrawing = ref(false)
 const hasContent = ref(!!props.modelValue)
-
-// Undo history: store snapshots of canvas image data
 const history = ref<ImageData[]>([])
 
 let ctx: CanvasRenderingContext2D | null = null
@@ -38,16 +36,36 @@ onMounted(() => {
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
 
-  // Restore from modelValue if provided
   if (props.modelValue) {
     const img = new Image()
     img.onload = () => {
-      ctx!.drawImage(img, 0, 0)
+      ctx?.drawImage(img, 0, 0)
       hasContent.value = true
     }
     img.src = props.modelValue
   }
 })
+
+watch(
+  () => props.modelValue,
+  (value) => {
+    if (!ctx || !canvasRef.value) return
+    if (!value) {
+      ctx.clearRect(0, 0, canvasRef.value.width, canvasRef.value.height)
+      hasContent.value = false
+      return
+    }
+
+    const img = new Image()
+    img.onload = () => {
+      if (!ctx || !canvasRef.value) return
+      ctx.clearRect(0, 0, canvasRef.value.width, canvasRef.value.height)
+      ctx.drawImage(img, 0, 0)
+      hasContent.value = true
+    }
+    img.src = value
+  },
+)
 
 function getPos(e: MouseEvent | TouchEvent): { x: number; y: number } {
   const canvas = canvasRef.value!
@@ -62,6 +80,7 @@ function getPos(e: MouseEvent | TouchEvent): { x: number; y: number } {
       y: (touch.clientY - rect.top) * scaleY,
     }
   }
+
   return {
     x: (e.clientX - rect.left) * scaleX,
     y: (e.clientY - rect.top) * scaleY,
@@ -69,14 +88,12 @@ function getPos(e: MouseEvent | TouchEvent): { x: number; y: number } {
 }
 
 function startDraw(e: MouseEvent | TouchEvent) {
-  if (!ctx) return
+  if (!ctx || !canvasRef.value) return
   e.preventDefault()
 
-  // Save snapshot for undo
-  const canvas = canvasRef.value!
-  history.value.push(ctx.getImageData(0, 0, canvas.width, canvas.height))
-
+  history.value.push(ctx.getImageData(0, 0, canvasRef.value.width, canvasRef.value.height))
   isDrawing.value = true
+
   const pos = getPos(e)
   ctx.beginPath()
   ctx.moveTo(pos.x, pos.y)
@@ -85,6 +102,7 @@ function startDraw(e: MouseEvent | TouchEvent) {
 function draw(e: MouseEvent | TouchEvent) {
   if (!isDrawing.value || !ctx) return
   e.preventDefault()
+
   const pos = getPos(e)
   ctx.lineTo(pos.x, pos.y)
   ctx.stroke()
@@ -113,10 +131,11 @@ function clear() {
 
 function undo() {
   if (!ctx || !canvasRef.value || !history.value.length) return
-  const prev = history.value.pop()!
-  ctx.putImageData(prev, 0, 0)
 
-  // Check if canvas is now empty
+  const prev = history.value.pop()
+  if (!prev) return
+
+  ctx.putImageData(prev, 0, 0)
   const data = ctx.getImageData(0, 0, canvasRef.value.width, canvasRef.value.height).data
   hasContent.value = data.some((v, i) => i % 4 === 3 && v > 0)
   emitValue()
@@ -145,7 +164,6 @@ function undo() {
         @touchend="endDraw"
       />
 
-      <!-- Placeholder -->
       <div
         v-if="!hasContent"
         class="pointer-events-none absolute inset-0 flex items-center justify-center"

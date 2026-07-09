@@ -13,7 +13,7 @@ const { data: feesData, status } = useFetch('/api/admin/business/fees', {
   <div>
     <div class="mb-6">
       <h1 class="text-2xl font-bold text-gray-900">租燈和垃圾清運費用</h1>
-      <p class="mt-1 text-sm text-gray-500">同步場務設備租借與加購垃圾袋頁面資料</p>
+      <p class="mt-1 text-sm text-gray-500">同步場務借用單與加購垃圾袋頁面資料</p>
     </div>
 
     <!-- Search -->

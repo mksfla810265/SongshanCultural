@@ -75,7 +75,7 @@ const venueOpsSections = [
   { key: 'handover', label: '點交點回', icon: 'ClipboardCheck' },
   { key: 'power', label: '用電確認', icon: 'Zap' },
   { key: 'safety', label: '安全檢查', icon: 'ShieldCheck' },
-  { key: 'equipment', label: '設備物品', icon: 'Package' },
+  { key: 'equipment', label: '借用單', icon: 'Package' },
   { key: 'garbage', label: '垃圾袋追加', icon: 'Trash2' },
   { key: 'violation', label: '違規紀錄', icon: 'AlertTriangle' },
   { key: 'meeting', label: '協調會議紀錄', icon: 'MessageSquare' },
