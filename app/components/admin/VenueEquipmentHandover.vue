@@ -24,8 +24,14 @@ interface HandoverVenue {
     otherNotes?: string | null
     timestamp?: string | null
   } | null
+  return?: {
+    cleanupConfirmed?: boolean
+    otherNotes?: string | null
+    timestamp?: string | null
+  } | null
   equipmentHandoverSheet?: {
     completed?: boolean
+    items?: EquipmentItem[]
     signatures?: Partial<Record<SignatureKey, string>>
     signatureSaved?: Partial<Record<SignatureKey, boolean>>
     signatureSavedAt?: Partial<Record<SignatureKey, string | null>>
@@ -57,6 +63,7 @@ interface NormalizedVenue {
   requiresSignatures: boolean
   equipment: EquipmentItem[]
   handover?: HandoverVenue['handover']
+  returnRecord?: HandoverVenue['return']
   equipmentHandoverSheet?: HandoverVenue['equipmentHandoverSheet']
   signatures?: HandoverVenue['signatures']
 }
@@ -74,6 +81,30 @@ const signatureUnits = [
   { key: 'venueOps', label: '場務單位' },
 ]
 
+const legacyVenueIdMap: Record<string, string> = {
+  warehouse_1: 'warehouse-1',
+  warehouse_2: 'warehouse-2',
+  warehouse_3: 'warehouse-3',
+  warehouse_4: 'warehouse-4',
+  warehouse_5: 'warehouse-5',
+  multi_function_hall: 'multi-function-hall',
+  north_tobacco_factory: 'north-tobacco-factory',
+  south_tobacco_factory: 'south-tobacco-factory',
+  creative_space: 'creative-space',
+  male_bathhouse: 'mens-bathhouse',
+  art_alley: 'art-alley-space',
+  art_different: 'art-different-space',
+  art_thought: 'art-thought-space',
+  baroque_garden: 'baroque-garden',
+  cultural_street_full: 'creative-street-full',
+  cultural_street_east: 'creative-street-east',
+  cultural_street_west: 'creative-street-west',
+  coconut_avenue: 'coconut-boulevard',
+  maple_avenue: 'maple-boulevard',
+  small_circle: 'small-roundabout',
+  songshan_entrance: 'songyan-entrance',
+}
+
 const { data, status, error, refresh } = useFetch<HandoverPayload>(() => props.apiPath)
 const { data: activity, status: activityStatus } = useFetch<ActivityDetail>(
   computed(() => `/api/admin/venue-ops/activities/${props.activityId}`),
@@ -83,10 +114,12 @@ const expanded = ref<Record<string, boolean>>({})
 const confirmed = ref<Record<string, boolean>>({})
 const cleanupConfirmed = ref<Record<string, boolean>>({})
 const notes = ref<Record<string, string>>({})
+const returnNotes = ref<Record<string, string>>({})
 const signatures = ref<Record<string, Record<SignatureKey, string>>>({})
 const signatureSaved = ref<Record<string, Record<SignatureKey, boolean>>>({})
 const signatureSavedAt = ref<Record<string, Record<SignatureKey, string | null>>>({})
 const submittingVenueId = ref<string | null>(null)
+const submittingReturnVenueId = ref<string | null>(null)
 const savingSignature = ref<string | null>(null)
 const pendingSignature = ref<{ venueId: string, key: SignatureKey } | null>(null)
 const signatureSuccess = ref<{ venueId: string, key: SignatureKey } | null>(null)
@@ -118,8 +151,9 @@ watch(
 
       expanded.value[venueId] ??= venue.hasEquipment
       confirmed.value[venueId] = !!venue.handover?.venueItemsConfirmed
-      cleanupConfirmed.value[venueId] = !!venue.handover?.cleanupConfirmed
+      cleanupConfirmed.value[venueId] = !!venue.returnRecord?.cleanupConfirmed
       notes.value[venueId] = venue.handover?.otherNotes || ''
+      returnNotes.value[venueId] = venue.returnRecord?.otherNotes || ''
       signatures.value[venueId] = nextSignatures
       signatureSaved.value[venueId] = nextSaved
       signatureSavedAt.value[venueId] = normalizeSignatureSavedAt(
@@ -149,7 +183,7 @@ function mergeVenues(payload?: HandoverPayload | null, activityDetail?: Activity
 
   for (const venue of payload?.venues ?? []) {
     if (!venue?.venueId) continue
-    byId.set(venue.venueId, venue)
+    byId.set(normalizeVenueId(venue.venueId), venue)
   }
 
   const ids = normalizeVenueIds([
@@ -162,15 +196,18 @@ function mergeVenues(payload?: HandoverPayload | null, activityDetail?: Activity
 
   return ids.map((venueId) => {
     const source = byId.get(venueId)
-    const equipment = normalizeEquipment(source?.equipment)
+    const equipment = resolveEquipment(source, venueId)
+    const hasEquipment = source?.hasEquipment ?? equipment.length > 0
+    const requiresSignatures = source?.requiresSignatures ?? hasEquipment
 
     return {
       venueId,
-      venueName: source?.venueName || getVenueById(venueId)?.name || venueId,
-      hasEquipment: equipment.length > 0,
-      requiresSignatures: equipment.length > 0,
+      venueName: source?.venueName || getVenueById(venueId)?.name || '未命名場地',
+      hasEquipment,
+      requiresSignatures,
       equipment,
       handover: source?.handover ?? null,
+      returnRecord: source?.return ?? null,
       equipmentHandoverSheet: source?.equipmentHandoverSheet ?? null,
       signatures: source?.signatures,
     }
@@ -178,7 +215,23 @@ function mergeVenues(payload?: HandoverPayload | null, activityDetail?: Activity
 }
 
 function normalizeVenueIds(values: Array<string | null | undefined>) {
-  return Array.from(new Set(values.map(value => value?.trim()).filter((value): value is string => !!value)))
+  return Array.from(new Set(values.map(value => normalizeVenueId(value)).filter((value): value is string => !!value)))
+}
+
+function normalizeVenueId(value: string | null | undefined) {
+  const id = value?.trim()
+  if (!id) return ''
+  return legacyVenueIdMap[id] || id
+}
+
+function resolveEquipment(source: HandoverVenue | undefined, venueId: string) {
+  const explicitEquipment = normalizeEquipment(source?.equipment)
+  if (explicitEquipment.length) return explicitEquipment
+
+  const savedEquipment = normalizeEquipment(source?.equipmentHandoverSheet?.items)
+  if (savedEquipment.length) return savedEquipment
+
+  return []
 }
 
 function normalizeEquipment(items: HandoverVenue['equipment']) {
@@ -279,11 +332,51 @@ function signatureLabel(key: string) {
   return labels[key] || key
 }
 
+function isHandoverCompleted(venue: NormalizedVenue) {
+  const sheetCompleted = !venue.hasEquipment || !!venue.equipmentHandoverSheet?.completed
+  return !!venue.handover?.venueItemsConfirmed && sheetCompleted
+}
+
+function handoverCompletedAt(venue: NormalizedVenue) {
+  return isHandoverCompleted(venue) ? venue.handover?.timestamp : null
+}
+
+function isReturnCompleted(venue: NormalizedVenue) {
+  return !!venue.returnRecord?.cleanupConfirmed
+}
+
+function returnCompletedAt(venue: NormalizedVenue) {
+  return isReturnCompleted(venue) ? venue.returnRecord?.timestamp : null
+}
+
 function canSave(venue: NormalizedVenue) {
+  if (isHandoverCompleted(venue)) return false
   if (!confirmed.value[venue.venueId]) return false
   if (!venue.hasEquipment) return true
 
   return areAllSignaturesSaved(signatureSaved.value[venue.venueId] || blankSignatureSaved())
+}
+
+function saveDisabledReason(venue: NormalizedVenue) {
+  if (isHandoverCompleted(venue)) return ''
+  if (canSave(venue)) return ''
+  if (!confirmed.value[venue.venueId]) return '請先勾選「完成場地設備點交確認」。'
+  if (venue.hasEquipment && !areAllSignaturesSaved(signatureSaved.value[venue.venueId] || blankSignatureSaved())) {
+    return '請先在三方簽名區逐一按「儲存」，完成簽名上傳。'
+  }
+  return ''
+}
+
+function canSaveReturn(venue: NormalizedVenue) {
+  if (isReturnCompleted(venue)) return false
+  return isHandoverCompleted(venue) && !!cleanupConfirmed.value[venue.venueId]
+}
+
+function returnDisabledReason(venue: NormalizedVenue) {
+  if (isReturnCompleted(venue) || canSaveReturn(venue)) return ''
+  if (!isHandoverCompleted(venue)) return '請先完成場地設備點交。'
+  if (!cleanupConfirmed.value[venue.venueId]) return '請先勾選「完成場地點回確認」。'
+  return ''
 }
 
 function areAllSignaturesSaved(source: Record<SignatureKey, boolean>) {
@@ -347,6 +440,10 @@ function closeSignatureSuccess() {
   signatureSuccess.value = null
 }
 
+function closeSaveSuccess() {
+  saveSuccess.value = ''
+}
+
 async function saveVenue(venue: NormalizedVenue) {
   if (!canSave(venue)) return
 
@@ -358,7 +455,7 @@ async function saveVenue(venue: NormalizedVenue) {
     await persistVenue(venue, {
       completed: venue.hasEquipment,
     })
-    saveSuccess.value = `${venue.venueName} 點交資料已儲存`
+    saveSuccess.value = `${venue.venueName} 場地設備點交已完成`
     await refresh()
   }
   catch (err: any) {
@@ -366,6 +463,26 @@ async function saveVenue(venue: NormalizedVenue) {
   }
   finally {
     submittingVenueId.value = null
+  }
+}
+
+async function saveVenueReturn(venue: NormalizedVenue) {
+  if (!canSaveReturn(venue)) return
+
+  submittingReturnVenueId.value = venue.venueId
+  saveError.value = ''
+  saveSuccess.value = ''
+
+  try {
+    await persistVenueReturn(venue)
+    saveSuccess.value = `${venue.venueName} 場地點回已完成`
+    await refresh()
+  }
+  catch (err: any) {
+    saveError.value = err?.data?.message || err?.message || '點回資料儲存失敗'
+  }
+  finally {
+    submittingReturnVenueId.value = null
   }
 }
 
@@ -387,8 +504,9 @@ async function persistVenue(
       venues: [{
         venueId: venue.venueId,
         venueName: venue.venueName,
+        mode: 'handover',
         venueItemsConfirmed: !!confirmed.value[venue.venueId],
-        cleanupConfirmed: !!cleanupConfirmed.value[venue.venueId],
+        cleanupConfirmed: !!venue.handover?.cleanupConfirmed,
         otherNotes: notes.value[venue.venueId] || '',
         timestamp: new Date().toISOString(),
         equipmentHandoverSheet: {
@@ -399,6 +517,22 @@ async function persistVenue(
           signatureSaved: venueSignatureSaved,
           signatureSavedAt: venueSignatureSavedAt,
         },
+      }],
+    },
+  })
+}
+
+async function persistVenueReturn(venue: NormalizedVenue) {
+  return await $fetch(props.apiPath, {
+    method: 'POST',
+    body: {
+      venues: [{
+        venueId: venue.venueId,
+        venueName: venue.venueName,
+        mode: 'return',
+        cleanupConfirmed: !!cleanupConfirmed.value[venue.venueId],
+        otherNotes: returnNotes.value[venue.venueId] || '',
+        timestamp: new Date().toISOString(),
       }],
     },
   })
@@ -429,7 +563,7 @@ function formatDateTime(value: string | null | undefined) {
       <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 class="text-2xl font-bold text-gray-900">
-            場地設備點交
+            場地設備點交／點回
           </h1>
           <p class="mt-1 text-sm text-gray-500">
             {{ activityName }} · {{ organizationName }}
@@ -461,12 +595,6 @@ function formatDateTime(value: string | null | undefined) {
     >
       {{ saveError }}
     </p>
-    <p
-      v-if="saveSuccess"
-      class="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700"
-    >
-      {{ saveSuccess }}
-    </p>
 
     <div
       v-if="!isLoading && venues.length"
@@ -479,13 +607,24 @@ function formatDateTime(value: string | null | undefined) {
       >
         <div class="border-b border-gray-100 p-5">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <h2 class="text-lg font-semibold text-gray-900">
-                {{ venue.venueName }}
-              </h2>
-              <p class="mt-1 text-sm text-gray-500">
-                {{ venue.venueId }}
-              </p>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-lg font-semibold text-gray-900">
+                  {{ venue.venueName }}
+                </h2>
+                <span
+                  v-if="isHandoverCompleted(venue)"
+                  class="rounded-full bg-green-50 px-2.5 py-1 text-xs font-medium text-green-700"
+                >
+                  已於 {{ formatDateTime(handoverCompletedAt(venue)) }} 完成點交
+                </span>
+                <span
+                  v-if="isReturnCompleted(venue)"
+                  class="rounded-full bg-green-50 px-2.5 py-1 text-xs font-medium text-green-700"
+                >
+                  已於 {{ formatDateTime(returnCompletedAt(venue)) }} 完成點回
+                </span>
+              </div>
             </div>
             <div class="flex flex-wrap gap-2">
               <span class="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600">
@@ -502,13 +641,17 @@ function formatDateTime(value: string | null | undefined) {
         </div>
 
         <div class="space-y-5 p-5">
-          <FormChecklistItem
-            v-model="confirmed[venue.venueId]"
-            label="已確認場地與設備數量狀態"
-            description="依活動申請場地逐項確認場地內設備"
-          />
+          <div>
+            <h3 class="text-sm font-semibold text-gray-900">
+              場地設備點交
+            </h3>
+            <p class="mt-1 text-xs text-gray-500">
+              進場前確認設備清單、數量與三方簽名。
+            </p>
+          </div>
 
           <button
+            v-if="venue.hasEquipment"
             type="button"
             class="flex w-full items-center justify-between rounded-lg border border-gray-200 px-4 py-3 text-left transition-colors hover:bg-gray-50"
             @click="expanded[venue.venueId] = !expanded[venue.venueId]"
@@ -522,9 +665,15 @@ function formatDateTime(value: string | null | undefined) {
               :class="{ 'rotate-180': expanded[venue.venueId] }"
             />
           </button>
+          <p
+            v-else
+            class="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-500"
+          >
+            此場地無設備點交需求
+          </p>
 
           <div
-            v-if="expanded[venue.venueId]"
+            v-if="venue.hasEquipment && expanded[venue.venueId]"
             class="overflow-hidden rounded-lg border border-gray-200"
           >
             <table
@@ -592,23 +741,42 @@ function formatDateTime(value: string | null | undefined) {
             />
           </div>
 
-          <FormChecklistItem
-            v-model="cleanupConfirmed[venue.venueId]"
-            label="場地完成清潔、設備功能正常，無損毀異常狀況"
-            description="點回時確認清潔與設備狀態"
-          />
-
           <div>
             <label class="mb-2 block text-sm font-medium text-gray-700">其它點交事項</label>
             <input
               v-model="notes[venue.venueId]"
               type="text"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500 read-only:bg-gray-50 read-only:text-gray-500"
               placeholder="請輸入其它點交事項..."
+              :readonly="isHandoverCompleted(venue)"
             />
           </div>
 
+          <label
+            :for="`handover-confirmed-${venue.venueId}`"
+            class="flex cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 transition-colors"
+            :class="confirmed[venue.venueId] ? 'border-teal-200 bg-teal-50/50' : 'border-amber-200 bg-amber-50/50 hover:bg-amber-50'"
+          >
+            <input
+              :id="`handover-confirmed-${venue.venueId}`"
+              v-model="confirmed[venue.venueId]"
+              type="checkbox"
+              class="mt-0.5 size-5 shrink-0 cursor-pointer rounded border-amber-300 text-teal-700 focus:ring-2 focus:ring-teal-500"
+              :disabled="isHandoverCompleted(venue)"
+            />
+            <span class="min-w-0">
+              <span class="block text-sm font-semibold text-gray-900">
+                完成場地設備點交確認
+                <span class="text-red-600">*</span>
+              </span>
+              <span class="mt-1 block text-xs text-gray-600">
+                確認場地狀態與設備清單、數量皆正確後勾選，才能儲存點交作業
+              </span>
+            </span>
+          </label>
+
           <button
+            v-if="!isHandoverCompleted(venue)"
             type="button"
             class="inline-flex w-full items-center justify-center rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
             :disabled="!canSave(venue) || submittingVenueId === venue.venueId"
@@ -620,6 +788,77 @@ function formatDateTime(value: string | null | undefined) {
             />
             儲存此場地點交
           </button>
+          <p
+            v-if="!isHandoverCompleted(venue) && saveDisabledReason(venue)"
+            class="text-sm text-amber-700"
+          >
+            {{ saveDisabledReason(venue) }}
+          </p>
+
+          <template v-if="isHandoverCompleted(venue)">
+            <div class="border-t border-gray-100 pt-5">
+              <h3 class="text-sm font-semibold text-gray-900">
+                場地點回
+              </h3>
+              <p class="mt-1 text-xs text-gray-500">
+                撤場後確認清潔、設備功能與損毀異常狀況。
+              </p>
+            </div>
+
+            <label
+              :for="`return-confirmed-${venue.venueId}`"
+              class="flex cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 transition-colors"
+              :class="cleanupConfirmed[venue.venueId] ? 'border-teal-200 bg-teal-50/50' : 'border-amber-200 bg-amber-50/50 hover:bg-amber-50'"
+            >
+              <input
+                :id="`return-confirmed-${venue.venueId}`"
+                v-model="cleanupConfirmed[venue.venueId]"
+                type="checkbox"
+                class="mt-0.5 size-5 shrink-0 cursor-pointer rounded border-amber-300 text-teal-700 focus:ring-2 focus:ring-teal-500"
+                :disabled="isReturnCompleted(venue)"
+              />
+              <span class="min-w-0">
+                <span class="block text-sm font-semibold text-gray-900">
+                  完成場地點回確認
+                  <span class="text-red-600">*</span>
+                </span>
+                <span class="mt-1 block text-xs text-gray-600">
+                  場地已完成清潔，設備功能正常，無損毀異常狀況
+                </span>
+              </span>
+            </label>
+
+            <div>
+              <label class="mb-2 block text-sm font-medium text-gray-700">其它點回事項</label>
+              <input
+                v-model="returnNotes[venue.venueId]"
+                type="text"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500 read-only:bg-gray-50 read-only:text-gray-500"
+                placeholder="請輸入其它點回事項..."
+                :readonly="isReturnCompleted(venue)"
+              />
+            </div>
+
+            <button
+              v-if="!isReturnCompleted(venue)"
+              type="button"
+              class="inline-flex w-full items-center justify-center rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+              :disabled="!canSaveReturn(venue) || submittingReturnVenueId === venue.venueId"
+              @click="saveVenueReturn(venue)"
+            >
+              <LucideLoader2
+                v-if="submittingReturnVenueId === venue.venueId"
+                class="mr-2 h-4 w-4 animate-spin"
+              />
+              儲存此場地點回
+            </button>
+            <p
+              v-if="!isReturnCompleted(venue) && returnDisabledReason(venue)"
+              class="text-sm text-amber-700"
+            >
+              {{ returnDisabledReason(venue) }}
+            </p>
+          </template>
         </div>
       </section>
     </div>
@@ -711,6 +950,36 @@ function formatDateTime(value: string | null | undefined) {
             type="button"
             class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800"
             @click="closeSignatureSuccess"
+          >
+            確定
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="saveSuccess"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4"
+      role="dialog"
+      aria-modal="true"
+      @keydown.esc="closeSaveSuccess"
+    >
+      <div class="w-full max-w-md rounded-lg bg-white shadow-xl">
+        <div class="border-b border-gray-100 px-5 py-4">
+          <h2 class="text-lg font-semibold text-gray-900">
+            作業已完成
+          </h2>
+        </div>
+
+        <div class="px-5 py-4 text-sm text-gray-700">
+          {{ saveSuccess }}
+        </div>
+
+        <div class="flex justify-end border-t border-gray-100 px-5 py-4">
+          <button
+            type="button"
+            class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800"
+            @click="closeSaveSuccess"
           >
             確定
           </button>

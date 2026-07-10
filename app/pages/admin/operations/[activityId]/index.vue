@@ -321,12 +321,6 @@ async function downloadLicensePlates() {
         <p v-else class="text-sm font-medium text-gray-700">-</p>
       </section>
 
-      <VenueEquipmentSummary
-        :activity-id="activityId"
-        :api-path="`/api/admin/operations/${activityId}/handover`"
-        :handover-path="`/admin/operations/${activityId}/handover`"
-      />
-
       <section>
         <h2 class="mb-3 text-base font-semibold text-gray-900">下載項目</h2>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

@@ -3,5 +3,5 @@ export default defineEventHandler(async (event) => {
   const body = await readBody(event)
   const { proxyToBackend } = await import('~~/server/utils/proxy')
 
-  return proxyToBackend(event, `/admin/venue-ops/${activityId}/handover`, { method: 'POST', body })
+  return proxyToBackend(event, `/admin/venue-ops/activities/${activityId}/handover-detail`, { method: 'POST', body })
 })
