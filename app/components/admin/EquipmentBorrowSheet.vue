@@ -82,7 +82,7 @@ const organizationName = computed(() => (activity.value as any)?.organizationNam
 
 const operatorName = computed(() => (
   authStore.user?.name
-  || authStore.user?.email
+  || authStore.user?.account
   || '未命名使用者'
 ))
 

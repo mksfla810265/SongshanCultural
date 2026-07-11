@@ -9,10 +9,10 @@ export function useAuth() {
   const isAuthenticated = computed(() => authStore.isAuthenticated)
   const role = computed(() => authStore.role)
 
-  async function login(email: string, password: string) {
+  async function login(account: string, password: string) {
     const data = await $fetch<{ user: User; token?: string }>('/api/auth/login', {
       method: 'POST',
-      body: { email, password },
+      body: { account, password },
     })
 
     if (!data?.user) {

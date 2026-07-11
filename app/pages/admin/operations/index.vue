@@ -8,7 +8,8 @@ definePageMeta({ layout: 'admin' })
 interface StaffUser {
   id: string
   name: string
-  email: string
+  account: string
+  email?: string | null
   role: Role
 }
 
@@ -41,7 +42,6 @@ interface AssignedActivity {
   id: string
   activityName?: string
   organizationName?: string
-  email?: string
   account?: string
   loginAccount?: string
   password?: string
@@ -49,7 +49,6 @@ interface AssignedActivity {
   initialPassword?: string
   applicant?: {
     name?: string
-    email?: string
     account?: string
   }
   venueIds?: string[]
@@ -376,11 +375,6 @@ function mailTemplateAccount(activity: AssignedActivity) {
     'loginAccount',
     'login_account',
     'account',
-    'accountEmail',
-    'account_email',
-    'applicantEmail',
-    'applicant_email',
-    'email',
   ])
 }
 

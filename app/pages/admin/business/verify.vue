@@ -74,6 +74,7 @@ interface ApprovedApplicationItem {
   applicant?: {
     id?: string | null
     name?: string | null
+    account?: string | null
     email?: string | null
   } | null
   basicInfo?: {
@@ -1111,8 +1112,8 @@ async function approveApplication() {
               <dd class="mt-0.5 break-words text-gray-700">{{ formatPeriod(application) }}</dd>
             </div>
             <div>
-              <dt class="text-xs text-gray-500">Email</dt>
-              <dd class="mt-0.5 break-all text-gray-700">{{ application.applicant?.email || '-' }}</dd>
+              <dt class="text-xs text-gray-500">帳號</dt>
+              <dd class="mt-0.5 break-all text-gray-700">{{ application.applicant?.account || '-' }}</dd>
             </div>
           </dl>
         </article>
@@ -1126,7 +1127,7 @@ async function approveApplication() {
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">申請單位</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動名稱</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動期間</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">Email</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">帳號</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">操作</th>
             </tr>
           </thead>
@@ -1145,7 +1146,7 @@ async function approveApplication() {
                 {{ formatPeriod(application) }}
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
-                {{ application.applicant?.email || '-' }}
+                {{ application.applicant?.account || '-' }}
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-right">
                 <button

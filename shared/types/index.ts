@@ -26,10 +26,11 @@ export type VenueCategory = 'indoor' | 'outdoor'
 export interface User {
   id: string
   name: string
-  email: string
+  account: string
+  email?: string | null
   role: Role
   roles?: Role[]
-  phone: string
+  phone?: string | null
 }
 
 /** Contact information */

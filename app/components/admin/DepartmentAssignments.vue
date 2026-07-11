@@ -11,7 +11,8 @@ const props = defineProps<{ department: DepartmentKey }>()
 interface StaffUser {
   id: string
   name: string
-  email: string
+  account: string
+  email?: string | null
   role: Role
 }
 

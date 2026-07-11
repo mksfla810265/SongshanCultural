@@ -5,13 +5,13 @@ definePageMeta({
 
 const { login } = useAuth()
 
-const email = ref('')
+const account = ref('')
 const password = ref('')
 const isLoading = ref(false)
 const errorMessage = ref('')
 
 async function handleLogin() {
-  if (!email.value || !password.value) {
+  if (!account.value || !password.value) {
     errorMessage.value = '請輸入帳號和密碼'
     return
   }
@@ -20,7 +20,7 @@ async function handleLogin() {
   errorMessage.value = ''
 
   try {
-    await login(email.value, password.value)
+    await login(account.value, password.value)
   } catch (e: any) {
     errorMessage.value = e?.data?.message || '登入失敗，請檢查帳號密碼'
   } finally {
@@ -48,17 +48,18 @@ async function handleLogin() {
       >
         <div class="space-y-5">
           <div>
-            <label for="email" class="block text-sm font-medium text-gray-700">
-              電子郵件
+            <label for="account" class="block text-sm font-medium text-gray-700">
+              帳號
             </label>
             <input
-              id="email"
-              v-model="email"
-              type="email"
-              autocomplete="email"
+              id="account"
+              v-model="account"
+              type="text"
+              autocomplete="username"
+              maxlength="255"
               required
               class="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm shadow-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-              placeholder="請輸入電子郵件"
+              placeholder="請輸入帳號"
             />
           </div>
 

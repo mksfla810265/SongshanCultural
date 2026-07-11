@@ -157,7 +157,7 @@ POST /auth/login
 **Request Body**
 ```json
 {
-  "email": "user@example.com",
+  "account": "aB3dE8xY",
   "password": "********"
 }
 ```
@@ -169,7 +169,8 @@ POST /auth/login
   "expiresIn": 28800,
   "user": {
     "id": "u_123",
-    "email": "user@example.com",
+    "account": "aB3dE8xY",
+    "email": null,
     "name": "王小明",
     "role": "venue_ops",
     "phone": "0912345678"
@@ -217,7 +218,8 @@ GET /auth/session
 {
   "user": {
     "id": "u_123",
-    "email": "user@example.com",
+    "account": "aB3dE8xY",
+    "email": null,
     "name": "王小明",
     "role": "venue_ops",
     "phone": "0912345678"

@@ -3,19 +3,19 @@ import { proxyToBackend } from '../../utils/proxy'
 import { setVmsSession } from '../../utils/session'
 
 export default defineEventHandler(async (event) => {
-  const body = await readBody<{ email?: string; password?: string }>(event)
+  const body = await readBody<{ account?: string; password?: string }>(event)
 
-  if (!body?.email || !body?.password) {
+  if (!body?.account || !body?.password) {
     throw createError({
       statusCode: 400,
-      message: '請輸入電子郵件和密碼',
+      message: '請輸入帳號和密碼',
     })
   }
 
   // Proxy to backend login endpoint (skip auth since user is not logged in yet)
   const result = await proxyToBackend(event, '/auth/login', {
     method: 'POST',
-    body: { email: body.email, password: body.password },
+    body: { account: body.account, password: body.password },
     skipAuth: true,
   })
 
@@ -41,6 +41,7 @@ export default defineEventHandler(async (event) => {
   return {
     user: {
       id: userData.id ?? userData.userId,
+      account: userData.account,
       email: userData.email,
       name: userData.name,
       role: userData.role,

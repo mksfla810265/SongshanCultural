@@ -12,7 +12,8 @@ const props = defineProps<{ department: DepartmentKey }>()
 interface StaffUser {
   id: string
   name: string
-  email: string
+  account: string
+  email?: string | null
   role: Role
   isActive: boolean
 }
@@ -23,7 +24,7 @@ const { data: staff, status, refresh } = useFetch<StaffUser[]>('/api/admin/staff
 
 const form = reactive({
   name: '',
-  email: '',
+  account: '',
   password: '',
   role: DEPARTMENT_ROLES[props.department].staff as Role,
 })
@@ -53,13 +54,13 @@ async function createUser() {
       body: {
         department: props.department,
         name: form.name,
-        email: form.email,
+        account: form.account,
         password: form.password,
-        role: form.role,
+        roles: [form.role],
       },
     })
     form.name = ''
-    form.email = ''
+    form.account = ''
     form.password = ''
     form.role = DEPARTMENT_ROLES[props.department].staff
     await refresh()
@@ -84,7 +85,7 @@ async function createUser() {
       </label>
       <label class="space-y-1">
         <span class="text-sm font-medium text-gray-700">帳號</span>
-        <input v-model="form.email" required type="email" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" />
+        <input v-model="form.account" required type="text" autocomplete="username" maxlength="255" pattern="[A-Za-z0-9]+" title="只能使用英文字母與數字" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500" />
       </label>
       <label class="space-y-1">
         <span class="text-sm font-medium text-gray-700">密碼</span>
@@ -120,7 +121,7 @@ async function createUser() {
           </tr>
           <tr v-for="item in staff || []" :key="item.id">
             <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ item.name }}</td>
-            <td class="px-4 py-3 text-sm text-gray-600">{{ item.email }}</td>
+            <td class="px-4 py-3 text-sm text-gray-600">{{ item.account }}</td>
             <td class="px-4 py-3 text-sm text-gray-600">{{ ROLE_LABELS[item.role] }}</td>
           </tr>
         </tbody>

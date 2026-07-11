@@ -12,7 +12,8 @@ interface CoordinationMeeting {
   setBy?: {
     id: string
     name: string
-    email: string
+    account: string
+    email?: string | null
   } | null
 }
 

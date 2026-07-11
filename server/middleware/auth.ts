@@ -33,6 +33,7 @@ export default defineEventHandler(async (event) => {
 
     event.context.user = {
       id: payload.sub ?? payload.userId ?? payload.id,
+      account: payload.account,
       email: payload.email,
       role: payload.role,
       roles: payload.roles ?? (payload.role ? [payload.role] : []),

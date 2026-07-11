@@ -10,7 +10,8 @@ definePageMeta({
 interface StaffUser {
   id: string
   name: string
-  email: string
+  account: string
+  email?: string | null
   role: Role
   roles?: Role[]
   isActive: boolean
@@ -18,7 +19,7 @@ interface StaffUser {
 
 type AccountForm = {
   name: string
-  email: string
+  account: string
   password: string
   roles: Role[]
 }
@@ -40,7 +41,7 @@ const { data: staff, status, refresh } = useFetch<StaffUser[]>('/api/admin/staff
 
 const createForm = reactive<AccountForm>({
   name: '',
-  email: '',
+  account: '',
   password: '',
   roles: [],
 })
@@ -109,7 +110,7 @@ function coveredStaffLabel(role: Role): string {
 
 function resetCreateForm() {
   createForm.name = ''
-  createForm.email = ''
+  createForm.account = ''
   createForm.password = ''
   createForm.roles = []
   errorMessage.value = ''
@@ -152,11 +153,11 @@ function showToast(type: 'success' | 'error', message: string) {
 }
 
 function resolveErrorMessage(error: any, fallback: string): string {
-  const validationEmail = error?.data?.errors?.email?.[0]
-  const message = validationEmail || error?.data?.message || error?.message || fallback
+  const validationAccount = error?.data?.errors?.account?.[0]
+  const message = validationAccount || error?.data?.message || error?.message || fallback
 
-  return String(message).includes('email') && String(message).includes('taken')
-    ? 'email 已有人使用'
+  return String(message).includes('account') && String(message).includes('taken')
+    ? '帳號已有人使用'
     : message
 }
 
@@ -174,7 +175,7 @@ async function createUser() {
       method: 'POST',
       body: {
         name: createForm.name,
-        email: createForm.email,
+        account: createForm.account,
         password: createForm.password,
         roles: normalizeRoles(createForm.roles),
       },
@@ -278,7 +279,7 @@ async function toggleActive(user: StaffUser, checked: boolean) {
             <p class="font-medium text-gray-900">{{ staffUser.name }}</p>
             <p class="text-xs text-gray-500">#{{ staffUser.id }}</p>
           </div>
-          <p class="text-sm text-gray-600">{{ staffUser.email }}</p>
+          <p class="text-sm text-gray-600">{{ staffUser.account }}</p>
           <div class="flex flex-wrap gap-1.5">
             <span
               v-for="role in roleList(staffUser)"
@@ -342,8 +343,8 @@ async function toggleActive(user: StaffUser, checked: boolean) {
                 <input v-model="createForm.name" required class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
               </label>
               <label class="space-y-1">
-                <span class="text-sm font-medium text-gray-700">Email</span>
-                <input v-model="createForm.email" required type="email" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
+                <span class="text-sm font-medium text-gray-700">帳號</span>
+                <input v-model="createForm.account" required type="text" autocomplete="username" maxlength="255" pattern="[A-Za-z0-9]+" title="只能使用英文字母與數字" class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500">
               </label>
               <label class="space-y-1">
                 <span class="text-sm font-medium text-gray-700">密碼</span>
@@ -400,7 +401,7 @@ async function toggleActive(user: StaffUser, checked: boolean) {
           <div class="flex items-center justify-between border-b border-gray-100 px-4 py-3">
             <div>
               <h3 class="text-lg font-semibold text-gray-900">編輯權限</h3>
-              <p class="mt-1 text-sm text-gray-500">{{ editingUser.name }} · {{ editingUser.email }}</p>
+              <p class="mt-1 text-sm text-gray-500">{{ editingUser.name }} · {{ editingUser.account }}</p>
             </div>
             <button type="button" class="rounded-md p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700" @click="closeEditModal">
               <LucideX class="h-5 w-5" />

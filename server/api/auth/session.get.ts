@@ -19,6 +19,7 @@ export default defineEventHandler(async (event) => {
   return {
     user: {
       id: result.user?.id ?? result.id,
+      account: result.user?.account ?? result.account,
       email: result.user?.email ?? result.email,
       name: result.user?.name ?? result.name,
       role: result.user?.role ?? result.role,
