@@ -4,6 +4,18 @@ import { getVenueNames } from '~~/shared/constants/venues'
 
 definePageMeta({ layout: 'admin' })
 
+interface ActivityAttachment {
+  id: string
+  fileId?: string
+  section: string
+  label: string
+  name: string
+  filename?: string
+  size?: number
+  mimeType?: string
+  missing?: boolean
+}
+
 interface ActivityDetail {
   id: string
   activityName?: string
@@ -37,6 +49,7 @@ interface ActivityDetail {
     plateNumber?: string
     name?: string
   }>
+  attachments?: ActivityAttachment[]
 }
 
 type LicensePlateSource = Array<string | {
@@ -134,6 +147,17 @@ function formatDateTime(value?: string | null) {
   if (!value) return '-'
   const date = dayjs(value)
   return date.isValid() ? date.format('YYYY/MM/DD HH:mm') : '-'
+}
+
+function formatSize(bytes?: number) {
+  if (!bytes) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function downloadUrl(attachment: ActivityAttachment) {
+  return `/api/files/${attachment.fileId || attachment.id}/download`
 }
 
 function businessContactRows(activityDetail?: ActivityDetail | null) {
@@ -294,31 +318,70 @@ async function downloadLicensePlates() {
             <p class="mt-1 whitespace-pre-line text-sm text-gray-700">{{ activity.activityDescription || '-' }}</p>
           </div>
         </div>
+
+        <div class="mt-5 border-t border-gray-100 pt-5">
+          <h3 class="mb-3 text-sm font-semibold text-gray-900">負責人員名單</h3>
+          <div v-if="personnelRows.length" class="grid gap-3 lg:grid-cols-2">
+            <div
+              v-for="(person, index) in personnelRows"
+              :key="index"
+              class="grid gap-3 rounded-md bg-gray-50 p-4 sm:grid-cols-3"
+            >
+              <div>
+                <span class="text-xs text-gray-400">姓名</span>
+                <p class="text-sm font-medium text-gray-700">{{ person.name || '-' }}</p>
+              </div>
+              <div>
+                <span class="text-xs text-gray-400">手機號碼</span>
+                <p class="text-sm font-medium text-gray-700">{{ person.phone || '-' }}</p>
+              </div>
+              <div>
+                <span class="text-xs text-gray-400">負責事務</span>
+                <p class="text-sm font-medium text-gray-700">{{ person.responsibility || '-' }}</p>
+              </div>
+            </div>
+          </div>
+          <p v-else class="text-sm font-medium text-gray-700">-</p>
+        </div>
       </section>
 
       <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 class="mb-4 text-base font-semibold text-gray-900">負責人員名單</h2>
-        <div v-if="personnelRows.length" class="space-y-3">
+        <h2 class="mb-4 text-base font-semibold text-gray-900">活動進階資訊</h2>
+        <div class="mb-3 flex items-center gap-2">
+          <LucidePaperclip class="h-4 w-4 text-teal-700" />
+          <h3 class="text-sm font-semibold text-gray-900">附件</h3>
+        </div>
+
+        <div v-if="activity.attachments?.length" class="grid gap-2 lg:grid-cols-2">
           <div
-            v-for="(person, index) in personnelRows"
-            :key="index"
-            class="grid gap-3 rounded-lg bg-gray-50 p-4 sm:grid-cols-3"
+            v-for="attachment in activity.attachments"
+            :key="`${attachment.label}-${attachment.id}`"
+            class="flex items-center justify-between gap-3 rounded-md border border-gray-200 px-3 py-2"
           >
-            <div>
-              <span class="text-xs text-gray-400">姓名</span>
-              <p class="text-sm font-medium text-gray-700">{{ person.name || '-' }}</p>
+            <div class="min-w-0">
+              <p class="truncate text-sm font-medium text-gray-800">
+                {{ attachment.label }}：{{ attachment.name }}
+              </p>
+              <p class="mt-0.5 text-xs text-gray-500">
+                {{ attachment.section }}
+                <span v-if="formatSize(attachment.size)"> · {{ formatSize(attachment.size) }}</span>
+                <span v-if="attachment.missing" class="text-red-600"> · 檔案不存在</span>
+              </p>
             </div>
-            <div>
-              <span class="text-xs text-gray-400">手機號碼</span>
-              <p class="text-sm font-medium text-gray-700">{{ person.phone || '-' }}</p>
-            </div>
-            <div>
-              <span class="text-xs text-gray-400">負責事務</span>
-              <p class="text-sm font-medium text-gray-700">{{ person.responsibility || '-' }}</p>
-            </div>
+
+            <a
+              v-if="!attachment.missing"
+              :href="downloadUrl(attachment)"
+              :download="attachment.name"
+              class="inline-flex shrink-0 items-center gap-1 rounded-md border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:border-teal-300 hover:text-teal-700"
+            >
+              <LucideDownload class="h-3.5 w-3.5" />
+              下載
+            </a>
           </div>
         </div>
-        <p v-else class="text-sm font-medium text-gray-700">-</p>
+
+        <p v-else class="text-sm text-gray-500">尚無附件</p>
       </section>
 
       <section>

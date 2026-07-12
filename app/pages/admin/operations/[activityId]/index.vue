@@ -4,6 +4,26 @@ import { getVenueNames } from '~~/shared/constants/venues'
 
 definePageMeta({ layout: 'admin' })
 
+interface ActivityAttachment {
+  id: string
+  fileId?: string
+  section: string
+  label: string
+  name: string
+  filename?: string
+  size?: number
+  mimeType?: string
+  missing?: boolean
+}
+
+interface CoordinationMeeting {
+  meetingAt?: string | null
+  setAt?: string | null
+  setBy?: {
+    name?: string | null
+  } | null
+}
+
 interface ActivityDetail {
   id: string
   activityName?: string
@@ -37,6 +57,8 @@ interface ActivityDetail {
     plateNumber?: string
     name?: string
   }>
+  coordinationMeeting?: CoordinationMeeting
+  attachments?: ActivityAttachment[]
 }
 
 type LicensePlateSource = Array<string | {
@@ -72,6 +94,7 @@ interface PersonnelSectionPayload {
 
 const route = useRoute()
 const activityId = computed(() => route.params.activityId as string)
+const selectedDate = computed(() => routeDate(route.query.date) || dayjs().format('YYYY-MM-DD'))
 const operationsListRoute = computed(() => {
   const date = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date
 
@@ -80,9 +103,18 @@ const operationsListRoute = computed(() => {
     : { path: '/admin/operations' }
 })
 
-const { data: activity, status, error } = useFetch<ActivityDetail>(
+const { data: activity, status, error, refresh: refreshActivity } = useFetch<ActivityDetail>(
   computed(() => `/api/admin/venue-ops/activities/${activityId.value}`),
 )
+
+const meetingDateInput = ref('')
+const meetingHourInput = ref('09')
+const meetingMinuteInput = ref('00')
+const meetingSaving = ref(false)
+const meetingError = ref('')
+const meetingModalOpen = ref(false)
+const meetingHourOptions = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
+const meetingMinuteOptions = ['00', '10', '20', '30', '40', '50']
 
 const { data: vehicleSection } = useFetch<VehicleSectionPayload>(
   computed(() => `/api/applications/${activityId.value}/vehicle`),
@@ -125,6 +157,14 @@ const licensePlateUpdatedAt = computed(() =>
 
 const licensePlateUpdatedAtText = computed(() => formatDateTime(licensePlateUpdatedAt.value))
 
+function routeDate(value: unknown) {
+  const dateText = Array.isArray(value) ? value[0] : value
+  if (typeof dateText !== 'string') return null
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateText)) return null
+  const date = dayjs(dateText)
+  return date.isValid() && date.format('YYYY-MM-DD') === dateText ? dateText : null
+}
+
 function dateRange(start?: string, end?: string) {
   if (!start && !end) return '-'
   return `${start || '-'} ~ ${end || '-'}`
@@ -134,6 +174,17 @@ function formatDateTime(value?: string | null) {
   if (!value) return '-'
   const date = dayjs(value)
   return date.isValid() ? date.format('YYYY/MM/DD HH:mm') : '-'
+}
+
+function formatSize(bytes?: number) {
+  if (!bytes) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function downloadUrl(attachment: ActivityAttachment) {
+  return `/api/files/${attachment.fileId || attachment.id}/download`
 }
 
 function businessContactRows(activityDetail?: ActivityDetail | null) {
@@ -222,6 +273,87 @@ async function downloadLicensePlates() {
   document.body.removeChild(link)
   URL.revokeObjectURL(url)
 }
+
+function roundUpToTenMinutes(value: dayjs.Dayjs) {
+  const remainder = value.minute() % 10
+  return (remainder ? value.add(10 - remainder, 'minute') : value)
+    .second(0)
+    .millisecond(0)
+}
+
+function setMeetingInputParts(value: dayjs.Dayjs) {
+  meetingDateInput.value = value.format('YYYY-MM-DD')
+  meetingHourInput.value = value.format('HH')
+  meetingMinuteInput.value = value.format('mm')
+}
+
+function defaultMeetingTime() {
+  const baseDate = dayjs(selectedDate.value)
+  if (baseDate.isSame(dayjs(), 'day')) {
+    return roundUpToTenMinutes(dayjs())
+  }
+
+  return baseDate.hour(9).minute(0).second(0).millisecond(0)
+}
+
+function meetingAtPayload() {
+  if (!meetingDateInput.value) return null
+  return `${meetingDateInput.value}T${meetingHourInput.value}:${meetingMinuteInput.value}`
+}
+
+function normalizeCoordinationMeetingPayload(payload: unknown, fallbackMeetingAt: string | null): CoordinationMeeting {
+  const data = payload as any
+  const meeting = data?.coordinationMeeting ?? data?.data?.coordinationMeeting ?? data?.data ?? data
+
+  return {
+    meetingAt: meeting?.meetingAt ?? fallbackMeetingAt,
+    setAt: meeting?.setAt ?? data?.setAt ?? null,
+    setBy: meeting?.setBy ?? data?.setBy ?? null,
+  }
+}
+
+function openMeetingModal() {
+  setMeetingInputParts(
+    activity.value?.coordinationMeeting?.meetingAt
+      ? dayjs(activity.value.coordinationMeeting.meetingAt)
+      : defaultMeetingTime(),
+  )
+  meetingError.value = ''
+  meetingModalOpen.value = true
+}
+
+function closeMeetingModal(force = false) {
+  if (meetingSaving.value && !force) return
+  meetingModalOpen.value = false
+  meetingDateInput.value = ''
+  meetingHourInput.value = '09'
+  meetingMinuteInput.value = '00'
+  meetingError.value = ''
+}
+
+async function saveMeetingTime() {
+  if (!activity.value) return
+
+  meetingSaving.value = true
+  meetingError.value = ''
+
+  try {
+    const meetingAt = meetingAtPayload()
+    const payload = await $fetch<unknown>(`/api/admin/operations/activities/${activityId.value}/coordination-meeting`, {
+      method: 'POST',
+      body: {
+        meetingAt,
+      },
+    })
+    activity.value.coordinationMeeting = normalizeCoordinationMeetingPayload(payload, meetingAt)
+    closeMeetingModal(true)
+    await refreshActivity()
+  } catch (error: any) {
+    meetingError.value = error?.data?.message || error?.message || '儲存協調會議時間失敗'
+  } finally {
+    meetingSaving.value = false
+  }
+}
 </script>
 
 <template>
@@ -294,31 +426,104 @@ async function downloadLicensePlates() {
             <p class="mt-1 whitespace-pre-line text-sm text-gray-700">{{ activity.activityDescription || '-' }}</p>
           </div>
         </div>
+
+        <div class="mt-5 border-t border-gray-100 pt-5">
+          <h3 class="mb-3 text-sm font-semibold text-gray-900">負責人員名單</h3>
+          <div v-if="personnelRows.length" class="grid gap-3 lg:grid-cols-2">
+            <div
+              v-for="(person, index) in personnelRows"
+              :key="index"
+              class="grid gap-3 rounded-md bg-gray-50 p-4 sm:grid-cols-3"
+            >
+              <div>
+                <span class="text-xs text-gray-400">姓名</span>
+                <p class="text-sm font-medium text-gray-700">{{ person.name || '-' }}</p>
+              </div>
+              <div>
+                <span class="text-xs text-gray-400">手機號碼</span>
+                <p class="text-sm font-medium text-gray-700">{{ person.phone || '-' }}</p>
+              </div>
+              <div>
+                <span class="text-xs text-gray-400">負責事務</span>
+                <p class="text-sm font-medium text-gray-700">{{ person.responsibility || '-' }}</p>
+              </div>
+            </div>
+          </div>
+          <p v-else class="text-sm font-medium text-gray-700">-</p>
+        </div>
       </section>
 
       <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 class="mb-4 text-base font-semibold text-gray-900">負責人員名單</h2>
-        <div v-if="personnelRows.length" class="space-y-3">
-          <div
-            v-for="(person, index) in personnelRows"
-            :key="index"
-            class="grid gap-3 rounded-lg bg-gray-50 p-4 sm:grid-cols-3"
-          >
-            <div>
-              <span class="text-xs text-gray-400">姓名</span>
-              <p class="text-sm font-medium text-gray-700">{{ person.name || '-' }}</p>
+        <h2 class="mb-4 text-base font-semibold text-gray-900">活動進階資訊</h2>
+        <div class="grid gap-6 lg:grid-cols-[minmax(18rem,24rem)_1fr]">
+          <div>
+            <div class="mb-3 flex items-center gap-2">
+              <LucideCalendarClock class="h-4 w-4 text-teal-700" />
+              <h3 class="text-sm font-semibold text-gray-900">協調會議時間</h3>
             </div>
-            <div>
-              <span class="text-xs text-gray-400">手機號碼</span>
-              <p class="text-sm font-medium text-gray-700">{{ person.phone || '-' }}</p>
-            </div>
-            <div>
-              <span class="text-xs text-gray-400">負責事務</span>
-              <p class="text-sm font-medium text-gray-700">{{ person.responsibility || '-' }}</p>
+
+            <div class="flex w-full flex-col gap-3 rounded-md border border-gray-200 bg-gray-50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between lg:flex-col lg:items-start xl:flex-row xl:items-center">
+              <div>
+                <p class="text-sm font-medium text-gray-800">
+                  <span v-if="activity.coordinationMeeting?.meetingAt">
+                    {{ formatDateTime(activity.coordinationMeeting.meetingAt) }}
+                  </span>
+                  <span v-else>尚未設定</span>
+                </p>
+                <p v-if="activity.coordinationMeeting?.setBy?.name" class="mt-1 text-xs text-gray-500">
+                  由 {{ activity.coordinationMeeting.setBy.name }} 設定
+                </p>
+              </div>
+
+              <button
+                type="button"
+                class="inline-flex w-fit items-center gap-2 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
+                @click="openMeetingModal"
+              >
+                <LucideCalendarClock class="h-4 w-4" />
+                設定時間
+              </button>
             </div>
           </div>
+
+          <div>
+            <div class="mb-3 flex items-center gap-2">
+              <LucidePaperclip class="h-4 w-4 text-teal-700" />
+              <h3 class="text-sm font-semibold text-gray-900">附件</h3>
+            </div>
+
+            <div v-if="activity.attachments?.length" class="grid gap-2">
+              <div
+                v-for="attachment in activity.attachments"
+                :key="`${attachment.label}-${attachment.id}`"
+                class="flex items-center justify-between gap-3 rounded-md border border-gray-200 px-3 py-2"
+              >
+                <div class="min-w-0">
+                  <p class="truncate text-sm font-medium text-gray-800">
+                    {{ attachment.label }}：{{ attachment.name }}
+                  </p>
+                  <p class="mt-0.5 text-xs text-gray-500">
+                    {{ attachment.section }}
+                    <span v-if="formatSize(attachment.size)"> · {{ formatSize(attachment.size) }}</span>
+                    <span v-if="attachment.missing" class="text-red-600"> · 檔案不存在</span>
+                  </p>
+                </div>
+
+                <a
+                  v-if="!attachment.missing"
+                  :href="downloadUrl(attachment)"
+                  :download="attachment.name"
+                  class="inline-flex shrink-0 items-center gap-1 rounded-md border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:border-teal-300 hover:text-teal-700"
+                >
+                  <LucideDownload class="h-3.5 w-3.5" />
+                  下載
+                </a>
+              </div>
+            </div>
+
+            <p v-else class="text-sm text-gray-500">尚無附件</p>
+          </div>
         </div>
-        <p v-else class="text-sm font-medium text-gray-700">-</p>
       </section>
 
       <section>
@@ -347,5 +552,94 @@ async function downloadLicensePlates() {
         base-path="/admin/operations"
       />
     </template>
+
+    <Teleport to="body">
+      <Transition name="modal-fade">
+        <div
+          v-if="meetingModalOpen"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
+          @click.self="closeMeetingModal()"
+        >
+          <div class="modal-panel w-full max-w-md rounded-lg bg-white shadow-xl">
+            <div class="border-b border-gray-100 px-5 py-4">
+              <div class="flex items-start justify-between gap-4">
+                <div>
+                  <h2 class="text-lg font-semibold text-gray-900">設定協調會議時間</h2>
+                  <p class="mt-1 text-sm text-gray-500">{{ activity?.activityName || '未命名活動' }}</p>
+                </div>
+                <button
+                  type="button"
+                  class="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                  @click="closeMeetingModal()"
+                >
+                  <LucideX class="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-4 px-5 py-4">
+              <div class="grid gap-3 sm:grid-cols-[1fr_6rem_6rem]">
+                <div>
+                  <span class="mb-1 block text-sm font-medium text-gray-700">日期</span>
+                  <input
+                    v-model="meetingDateInput"
+                    type="date"
+                    class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  >
+                </div>
+
+                <div>
+                  <span class="mb-1 block text-sm font-medium text-gray-700">時</span>
+                  <select
+                    v-model="meetingHourInput"
+                    class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  >
+                    <option v-for="hour in meetingHourOptions" :key="hour" :value="hour">
+                      {{ hour }}
+                    </option>
+                  </select>
+                </div>
+
+                <div>
+                  <span class="mb-1 block text-sm font-medium text-gray-700">分</span>
+                  <select
+                    v-model="meetingMinuteInput"
+                    class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  >
+                    <option v-for="minute in meetingMinuteOptions" :key="minute" :value="minute">
+                      {{ minute }}
+                    </option>
+                  </select>
+                </div>
+              </div>
+
+              <p v-if="meetingError" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {{ meetingError }}
+              </p>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 border-t border-gray-100 px-5 py-4">
+              <button
+                type="button"
+                class="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                :disabled="meetingSaving"
+                @click="closeMeetingModal()"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
+                :disabled="meetingSaving"
+                @click="saveMeetingTime"
+              >
+                <LucideLoader2 v-if="meetingSaving" class="h-4 w-4 animate-spin" />
+                儲存
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>

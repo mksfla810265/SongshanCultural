@@ -20,18 +20,6 @@ interface ActivityAssignment {
   assignedAt?: string
 }
 
-interface ActivityAttachment {
-  id: string
-  fileId?: string
-  section: string
-  label: string
-  name: string
-  filename?: string
-  size?: number
-  mimeType?: string
-  missing?: boolean
-}
-
 interface VenueOpsActivity {
   id: string
   activityName?: string
@@ -54,7 +42,6 @@ interface VenueOpsActivity {
   admissionType?: string
   activityDescription?: string
   assignments?: ActivityAssignment[]
-  attachments?: ActivityAttachment[]
 }
 
 interface PersonnelEntry {
@@ -71,16 +58,6 @@ const centerDate = ref(initialDate)
 const selectedDate = ref(initialDate)
 const selectedOrganizationNames = ref<string[]>([])
 const slideDirection = ref<'left' | 'right'>('right')
-
-const venueOpsSections = [
-  { key: 'handover', label: '點交點回', icon: 'ClipboardCheck' },
-  { key: 'power', label: '用電確認', icon: 'Zap' },
-  { key: 'safety', label: '安全檢查', icon: 'ShieldCheck' },
-  { key: 'equipment', label: '借用單', icon: 'Package' },
-  { key: 'garbage', label: '垃圾袋追加', icon: 'Trash2' },
-  { key: 'violation', label: '違規紀錄', icon: 'AlertTriangle' },
-  { key: 'meeting', label: '協調會議紀錄', icon: 'MessageSquare' },
-]
 
 const { data: rawActivities, status, error } = useFetch<VenueOpsActivity[]>('/api/admin/venue-ops/activities', {
   query: computed(() => ({ date: selectedDate.value })),
@@ -259,16 +236,6 @@ function assignerText(activity: VenueOpsActivity) {
   return assignment?.assigner?.name ? `由 ${assignment.assigner.name} 指派` : ''
 }
 
-function formatSize(bytes?: number) {
-  if (!bytes) return ''
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-function downloadUrl(attachment: ActivityAttachment) {
-  return `/api/files/${attachment.fileId || attachment.id}/download`
-}
 </script>
 
 <template>
@@ -337,7 +304,7 @@ function downloadUrl(attachment: ActivityAttachment) {
 
       <fieldset class="mt-4 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <legend class="text-sm font-medium text-gray-700">活動單位</legend>
+          <legend class="text-sm font-medium text-gray-700">本日活動</legend>
           <label
             v-if="availableOrganizationNames.length"
             class="flex w-fit cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors"
@@ -451,62 +418,6 @@ function downloadUrl(attachment: ActivityAttachment) {
           </div>
         </div>
 
-        <div class="border-t border-gray-100 px-5 py-4">
-          <div class="mb-3 flex items-center gap-2 text-sm font-medium text-gray-800">
-            <LucidePaperclip class="h-4 w-4 text-teal-700" />
-            附件
-          </div>
-
-          <div v-if="activity.attachments?.length" class="grid gap-2 lg:grid-cols-2">
-            <div
-              v-for="attachment in activity.attachments"
-              :key="`${attachment.label}-${attachment.id}`"
-              class="flex items-center justify-between gap-3 rounded-md border border-gray-200 px-3 py-2"
-            >
-              <div class="min-w-0">
-                <p class="truncate text-sm font-medium text-gray-800">
-                  {{ attachment.label }}：{{ attachment.name }}
-                </p>
-                <p class="mt-0.5 text-xs text-gray-500">
-                  {{ attachment.section }}
-                  <span v-if="formatSize(attachment.size)"> · {{ formatSize(attachment.size) }}</span>
-                  <span v-if="attachment.missing" class="text-red-600"> · 檔案不存在</span>
-                </p>
-              </div>
-
-              <a
-                v-if="!attachment.missing"
-                :href="downloadUrl(attachment)"
-                :download="attachment.name"
-                class="inline-flex shrink-0 items-center gap-1 rounded-md border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:border-teal-300 hover:text-teal-700"
-              >
-                <LucideDownload class="h-3.5 w-3.5" />
-                下載
-              </a>
-            </div>
-          </div>
-
-          <p v-else class="text-sm text-gray-500">尚無附件</p>
-        </div>
-
-        <div class="border-t border-gray-100 px-5 py-4">
-          <div class="mb-3 flex items-center gap-2 text-sm font-medium text-gray-800">
-            <LucideSettings class="h-4 w-4 text-teal-700" />
-            操作
-          </div>
-
-          <div class="flex flex-wrap gap-2">
-            <NuxtLink
-              v-for="section in venueOpsSections"
-              :key="section.key"
-              :to="`/admin/venue-ops/${activity.id}/${section.key}`"
-              class="inline-flex items-center gap-1.5 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-medium text-gray-700 hover:border-teal-300 hover:text-teal-700"
-            >
-              <component :is="`Lucide${section.icon}`" class="h-4 w-4" />
-              {{ section.label }}
-            </NuxtLink>
-          </div>
-        </div>
       </div>
     </div>
 

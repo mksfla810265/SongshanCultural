@@ -20,24 +20,6 @@ interface ActivityAssignment {
   assignedAt?: string
 }
 
-interface ActivityAttachment {
-  id: string
-  fileId?: string
-  section: string
-  label: string
-  name: string
-  filename?: string
-  size?: number
-  mimeType?: string
-  missing?: boolean
-}
-
-interface CoordinationMeeting {
-  meetingAt?: string | null
-  setAt?: string | null
-  setBy?: StaffUser | null
-}
-
 interface AssignedActivity {
   id: string
   activityName?: string
@@ -68,9 +50,7 @@ interface AssignedActivity {
   activityType?: string
   admissionType?: string
   activityDescription?: string
-  coordinationMeeting?: CoordinationMeeting
   assignments?: ActivityAssignment[]
-  attachments?: ActivityAttachment[]
 }
 
 interface PersonnelEntry {
@@ -87,19 +67,13 @@ const centerDate = ref(initialDate)
 const selectedDate = ref(initialDate)
 const selectedOrganizationNames = ref<string[]>([])
 const slideDirection = ref<'left' | 'right'>('right')
-const meetingModalActivity = ref<AssignedActivity | null>(null)
-const meetingDateInput = ref('')
-const meetingHourInput = ref('09')
-const meetingMinuteInput = ref('00')
-const meetingSaving = ref(false)
-const meetingError = ref('')
 const copiedTemplateActivityId = ref('')
 const mailTemplateModalActivity = ref<AssignedActivity | null>(null)
 const mailTemplateAccountInput = ref('')
 const mailTemplatePasswordInput = ref('')
+const mailTemplateSaving = ref(false)
+const mailTemplateError = ref('')
 const notificationStore = useNotificationStore()
-const meetingHourOptions = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
-const meetingMinuteOptions = ['00', '10', '20', '30', '40', '50']
 
 const mailTemplatePreview = computed(() => {
   if (!mailTemplateModalActivity.value) return ''
@@ -110,11 +84,13 @@ const mailTemplatePreview = computed(() => {
   )
 })
 
-const canCopyMailTemplate = computed(() =>
+const hasMailTemplateCredential = computed(() =>
   Boolean(mailTemplateAccountInput.value.trim() && mailTemplatePasswordInput.value.trim()),
 )
 
-const { data: rawActivities, status, error, refresh: refreshActivities } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
+const canCopyMailTemplate = computed(() => hasMailTemplateCredential.value && !mailTemplateSaving.value)
+
+const { data: rawActivities, status, error } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
   query: computed(() => ({ date: selectedDate.value })),
   watch: [selectedDate],
   default: () => [],
@@ -325,17 +301,6 @@ function activityStatusClass(status?: string) {
   return activityStatusClasses[status] ?? 'bg-gray-50 text-gray-600 ring-gray-100'
 }
 
-function formatSize(bytes?: number) {
-  if (!bytes) return ''
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-function downloadUrl(attachment: ActivityAttachment) {
-  return `/api/files/${attachment.fileId || attachment.id}/download`
-}
-
 function normalizedKey(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]/g, '')
 }
@@ -438,129 +403,65 @@ function openMailTemplateModal(activity: AssignedActivity) {
   mailTemplateModalActivity.value = activity
   mailTemplateAccountInput.value = mailTemplateAccount(activity)
   mailTemplatePasswordInput.value = mailTemplatePassword(activity)
+  mailTemplateError.value = ''
   copiedTemplateActivityId.value = ''
 }
 
-function closeMailTemplateModal() {
+function closeMailTemplateModal(force = false) {
+  if (mailTemplateSaving.value && !force) return
+
   mailTemplateModalActivity.value = null
   mailTemplateAccountInput.value = ''
   mailTemplatePasswordInput.value = ''
+  mailTemplateError.value = ''
 }
 
 async function copyMailTemplate() {
-  if (import.meta.server || !mailTemplateModalActivity.value) return
+  if (import.meta.server || !mailTemplateModalActivity.value || mailTemplateSaving.value) return
 
-  const template = mailTemplatePreview.value
+  const account = mailTemplateAccountInput.value.trim()
+  const password = mailTemplatePasswordInput.value.trim()
+
+  if (!account || !password) {
+    mailTemplateError.value = '請輸入活動單位帳號與密碼。'
+    return
+  }
+
+  const activity = mailTemplateModalActivity.value
+  const template = buildMailTemplate(activity, account, password)
+
+  mailTemplateSaving.value = true
+  mailTemplateError.value = ''
 
   try {
+    await $fetch(`/api/admin/venue-ops/activities/${activity.id}/applicant-password`, {
+      method: 'POST',
+      body: {
+        password,
+      },
+    })
+
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(template)
     } else {
       fallbackCopyText(template)
     }
 
-    copiedTemplateActivityId.value = mailTemplateModalActivity.value.id
-    notificationStore.add('success', '信件模板已複製', '可直接貼到 email 內文。', 2500)
-    closeMailTemplateModal()
+    mailTemplatePasswordInput.value = password
+    copiedTemplateActivityId.value = activity.id
+    notificationStore.add('success', '信件模板已複製', '活動單位密碼已同步更新，可直接貼到 email 內文。', 2500)
+    closeMailTemplateModal(true)
     window.setTimeout(() => {
       copiedTemplateActivityId.value = ''
     }, 2500)
   } catch (error: any) {
-    notificationStore.add('error', '複製失敗', error?.message || '瀏覽器無法寫入剪貼簿，請稍後再試。')
-  }
-}
-
-function formatDateTime(value?: string | null) {
-  if (!value) return ''
-  return dayjs(value).format('YYYY/MM/DD HH:mm')
-}
-
-function roundUpToTenMinutes(value: dayjs.Dayjs) {
-  const remainder = value.minute() % 10
-  return (remainder ? value.add(10 - remainder, 'minute') : value)
-    .second(0)
-    .millisecond(0)
-}
-
-function setMeetingInputParts(value: dayjs.Dayjs) {
-  meetingDateInput.value = value.format('YYYY-MM-DD')
-  meetingHourInput.value = value.format('HH')
-  meetingMinuteInput.value = value.format('mm')
-}
-
-function defaultMeetingTime() {
-  const baseDate = dayjs(selectedDate.value)
-  if (baseDate.isSame(dayjs(), 'day')) {
-    return roundUpToTenMinutes(dayjs())
-  }
-
-  return baseDate.hour(9).minute(0).second(0).millisecond(0)
-}
-
-function meetingAtPayload() {
-  if (!meetingDateInput.value) return null
-  return `${meetingDateInput.value}T${meetingHourInput.value}:${meetingMinuteInput.value}`
-}
-
-function normalizeCoordinationMeetingPayload(payload: unknown, fallbackMeetingAt: string | null): CoordinationMeeting {
-  const data = payload as any
-  const meeting = data?.coordinationMeeting ?? data?.data?.coordinationMeeting ?? data?.data ?? data
-
-  return {
-    meetingAt: meeting?.meetingAt ?? fallbackMeetingAt,
-    setAt: meeting?.setAt ?? data?.setAt ?? null,
-    setBy: meeting?.setBy ?? data?.setBy ?? null,
-  }
-}
-
-function openMeetingModal(activity: AssignedActivity) {
-  meetingModalActivity.value = activity
-  setMeetingInputParts(
-    activity.coordinationMeeting?.meetingAt
-      ? dayjs(activity.coordinationMeeting.meetingAt)
-      : defaultMeetingTime(),
-  )
-  meetingError.value = ''
-}
-
-function closeMeetingModal(force = false) {
-  if (meetingSaving.value && !force) return
-  meetingModalActivity.value = null
-  meetingDateInput.value = ''
-  meetingHourInput.value = '09'
-  meetingMinuteInput.value = '00'
-  meetingError.value = ''
-}
-
-async function saveMeetingTime() {
-  if (!meetingModalActivity.value) return
-
-  meetingSaving.value = true
-  meetingError.value = ''
-
-  try {
-    const activityId = meetingModalActivity.value.id
-    const meetingAt = meetingAtPayload()
-    const payload = await $fetch<unknown>(`/api/admin/operations/activities/${activityId}/coordination-meeting`, {
-      method: 'POST',
-      body: {
-        meetingAt,
-      },
-    })
-    const coordinationMeeting = normalizeCoordinationMeetingPayload(payload, meetingAt)
-
-    const target = rawActivities.value?.find(activity => activity.id === activityId)
-    if (target) {
-      target.coordinationMeeting = coordinationMeeting
-    }
-    closeMeetingModal(true)
-    refreshActivities()
-  } catch (error: any) {
-    meetingError.value = error?.data?.message || error?.message || '儲存協調會議時間失敗'
+    mailTemplateError.value = error?.data?.message || error?.message || '同步密碼或複製模板失敗，請稍後再試。'
+    notificationStore.add('error', '同步失敗', mailTemplateError.value)
   } finally {
-    meetingSaving.value = false
+    mailTemplateSaving.value = false
   }
 }
+
 </script>
 
 <template>
@@ -629,7 +530,7 @@ async function saveMeetingTime() {
 
       <fieldset class="mt-4 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <legend class="text-sm font-medium text-gray-700">活動單位</legend>
+          <legend class="text-sm font-medium text-gray-700">本日活動</legend>
           <label
             v-if="availableOrganizationNames.length"
             class="flex w-fit cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors"
@@ -756,74 +657,6 @@ async function saveMeetingTime() {
           </div>
         </div>
 
-        <div class="border-t border-gray-100 px-5 py-4">
-          <div class="mb-3 flex items-center gap-2 text-sm font-medium text-gray-800">
-            <LucidePaperclip class="h-4 w-4 text-teal-700" />
-            附件
-          </div>
-
-          <div v-if="activity.attachments?.length" class="grid gap-2 lg:grid-cols-2">
-            <div
-              v-for="attachment in activity.attachments"
-              :key="`${attachment.label}-${attachment.id}`"
-              class="flex items-center justify-between gap-3 rounded-md border border-gray-200 px-3 py-2"
-            >
-              <div class="min-w-0">
-                <p class="truncate text-sm font-medium text-gray-800">
-                  {{ attachment.label }}：{{ attachment.name }}
-                </p>
-                <p class="mt-0.5 text-xs text-gray-500">
-                  {{ attachment.section }}
-                  <span v-if="formatSize(attachment.size)"> · {{ formatSize(attachment.size) }}</span>
-                  <span v-if="attachment.missing" class="text-red-600"> · 檔案不存在</span>
-                </p>
-              </div>
-
-              <a
-                v-if="!attachment.missing"
-                :href="downloadUrl(attachment)"
-                :download="attachment.name"
-                class="inline-flex shrink-0 items-center gap-1 rounded-md border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:border-teal-300 hover:text-teal-700"
-              >
-                <LucideDownload class="h-3.5 w-3.5" />
-                下載
-              </a>
-            </div>
-          </div>
-
-          <p v-else class="text-sm text-gray-500">尚無附件</p>
-        </div>
-
-        <div class="border-t border-gray-100 px-5 py-4">
-          <div class="mb-3 flex items-center gap-2 text-sm font-medium text-gray-800">
-            <LucideSettings class="h-4 w-4 text-teal-700" />
-            操作
-          </div>
-
-          <div class="flex w-full flex-col gap-3 rounded-md border border-gray-200 bg-gray-50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between lg:max-w-xl">
-            <div>
-              <p class="text-sm font-medium text-gray-800">協調會議時間</p>
-              <p class="mt-1 text-sm text-gray-600">
-                <span v-if="activity.coordinationMeeting?.meetingAt">
-                  {{ formatDateTime(activity.coordinationMeeting.meetingAt) }}
-                  <span v-if="activity.coordinationMeeting.setBy?.name" class="text-xs text-gray-500">
-                    · 由 {{ activity.coordinationMeeting.setBy.name }} 設定
-                  </span>
-                </span>
-                <span v-else>尚未設定</span>
-              </p>
-            </div>
-
-            <button
-              type="button"
-              class="inline-flex w-fit items-center gap-2 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
-              @click="openMeetingModal(activity)"
-            >
-              <LucideCalendarClock class="h-4 w-4" />
-              設定時間
-            </button>
-          </div>
-        </div>
       </div>
     </div>
 
@@ -893,13 +726,17 @@ async function saveMeetingTime() {
                     </div>
                   </div>
 
-                  <div class="rounded-md border px-3 py-2.5 text-sm" :class="canCopyMailTemplate ? 'border-teal-100 bg-teal-50 text-teal-800' : 'border-amber-100 bg-amber-50 text-amber-800'">
+                  <div class="rounded-md border px-3 py-2.5 text-sm" :class="hasMailTemplateCredential ? 'border-teal-100 bg-teal-50 text-teal-800' : 'border-amber-100 bg-amber-50 text-amber-800'">
                     <div class="flex items-start gap-2">
-                      <LucideCheckCircle2 v-if="canCopyMailTemplate" class="mt-0.5 h-4 w-4 shrink-0" />
+                      <LucideCheckCircle2 v-if="hasMailTemplateCredential" class="mt-0.5 h-4 w-4 shrink-0" />
                       <LucideAlertCircle v-else class="mt-0.5 h-4 w-4 shrink-0" />
-                      <p>{{ canCopyMailTemplate ? '帳號密碼已代入，可複製信件。' : '請補上帳號與密碼後再複製。' }}</p>
+                      <p>{{ hasMailTemplateCredential ? '帳號密碼已代入，複製前會先同步更新活動單位密碼。' : '請補上帳號與密碼後再複製。' }}</p>
                     </div>
                   </div>
+
+                  <p v-if="mailTemplateError" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                    {{ mailTemplateError }}
+                  </p>
                 </div>
               </div>
 
@@ -924,6 +761,7 @@ async function saveMeetingTime() {
               <button
                 type="button"
                 class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                :disabled="mailTemplateSaving"
                 @click="closeMailTemplateModal"
               >
                 取消
@@ -934,8 +772,9 @@ async function saveMeetingTime() {
                 :disabled="!canCopyMailTemplate"
                 @click="copyMailTemplate"
               >
-                <LucideCopy class="h-4 w-4" />
-                複製信件內容
+                <LucideLoader2 v-if="mailTemplateSaving" class="h-4 w-4 animate-spin" />
+                <LucideCopy v-else class="h-4 w-4" />
+                {{ mailTemplateSaving ? '同步中' : '同步密碼並複製模板' }}
               </button>
             </div>
           </div>
@@ -943,94 +782,6 @@ async function saveMeetingTime() {
       </Transition>
     </Teleport>
 
-    <Teleport to="body">
-      <Transition name="modal-fade">
-        <div
-          v-if="meetingModalActivity"
-          class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4"
-          @click.self="closeMeetingModal"
-        >
-        <div class="modal-panel w-full max-w-md rounded-lg bg-white shadow-xl">
-          <div class="border-b border-gray-100 px-5 py-4">
-            <div class="flex items-start justify-between gap-4">
-              <div>
-                <h2 class="text-lg font-semibold text-gray-900">設定協調會議時間</h2>
-                <p class="mt-1 text-sm text-gray-500">{{ meetingModalActivity.activityName || '未命名活動' }}</p>
-              </div>
-              <button
-                type="button"
-                class="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-                @click="closeMeetingModal"
-              >
-                <LucideX class="h-5 w-5" />
-              </button>
-            </div>
-          </div>
-
-          <div class="space-y-4 px-5 py-4">
-            <div class="grid gap-3 sm:grid-cols-[1fr_6rem_6rem]">
-              <div>
-                <span class="mb-1 block text-sm font-medium text-gray-700">日期</span>
-                <input
-                  v-model="meetingDateInput"
-                  type="date"
-                  class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                >
-              </div>
-
-              <div>
-                <span class="mb-1 block text-sm font-medium text-gray-700">時</span>
-                <select
-                  v-model="meetingHourInput"
-                  class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                >
-                  <option v-for="hour in meetingHourOptions" :key="hour" :value="hour">
-                    {{ hour }}
-                  </option>
-                </select>
-              </div>
-
-              <div>
-                <span class="mb-1 block text-sm font-medium text-gray-700">分</span>
-                <select
-                  v-model="meetingMinuteInput"
-                  class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                >
-                  <option v-for="minute in meetingMinuteOptions" :key="minute" :value="minute">
-                    {{ minute }}
-                  </option>
-                </select>
-              </div>
-            </div>
-
-            <p v-if="meetingError" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {{ meetingError }}
-            </p>
-          </div>
-
-          <div class="flex items-center justify-end gap-2 border-t border-gray-100 px-5 py-4">
-            <button
-              type="button"
-              class="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-              :disabled="meetingSaving"
-              @click="closeMeetingModal"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
-              :disabled="meetingSaving"
-              @click="saveMeetingTime"
-            >
-              <LucideLoader2 v-if="meetingSaving" class="h-4 w-4 animate-spin" />
-              儲存
-            </button>
-          </div>
-        </div>
-        </div>
-      </Transition>
-    </Teleport>
   </div>
 </template>
 
