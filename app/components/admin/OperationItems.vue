@@ -7,7 +7,7 @@ const props = withDefaults(defineProps<{
   title: '操作項目',
 })
 
-const sections = [
+const sections = computed(() => [
   { key: 'handover', label: '點交點回紀錄', icon: 'ClipboardCheck', description: '活動交接與現場確認紀錄' },
   { key: 'power', label: '接拆電', icon: 'Zap', description: '接電、拆電與用電確認' },
   { key: 'safety', label: '公安檢查', icon: 'ShieldCheck', description: '公安與安全檢查紀錄' },
@@ -15,8 +15,10 @@ const sections = [
   { key: 'garbage', label: '垃圾袋', icon: 'Trash2', description: '垃圾袋加購與數量紀錄' },
   { key: 'violation', label: '違規紀錄', icon: 'AlertTriangle', description: '違規事項與處理紀錄' },
   { key: 'anomaly', label: '異常通報', icon: 'ClipboardList', description: '新增與追蹤活動異常工單' },
-  { key: 'meeting', label: '協調會議', icon: 'MessageSquare', description: '協調會議與溝通紀錄' },
-]
+  ...(props.basePath === '/admin/operations'
+    ? [{ key: 'meeting', label: '協調會議', icon: 'MessageSquare', description: '協調會議紀錄與簽署檔案' }]
+    : []),
+])
 </script>
 
 <template>

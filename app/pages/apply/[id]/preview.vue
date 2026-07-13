@@ -5,8 +5,12 @@ const route = useRoute()
 const applicationId = computed(() => route.params.id as string)
 
 const { data: application, status } = useFetch(`/api/applications/${applicationId.value}`)
+const { data: coordination } = useFetch<{ meetings?: Array<{ status: string }> }>(
+  computed(() => `/api/applications/${applicationId.value}/coordination-meeting`),
+)
 const isSubmitting = ref(false)
 const showConfirm = ref(false)
+const hasPendingMeeting = computed(() => coordination.value?.meetings?.some(meeting => meeting.status !== 'completed') ?? false)
 
 const sections = [
   { key: 'basicInfo', label: '活動基本資料' },
@@ -92,6 +96,15 @@ async function submitApplication() {
         <p class="mt-2 text-sm text-gray-500">
           送出後將進入園區審核流程。
         </p>
+        <div v-if="hasPendingMeeting" class="mt-4 flex items-start gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <LucideCircleAlert class="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p>尚有協調會議紀錄未完成簽署，暫時無法送出申請。</p>
+            <NuxtLink :to="`/apply/${applicationId}/coordination`" class="mt-1 inline-block font-medium underline">
+              前往協調會議紀錄
+            </NuxtLink>
+          </div>
+        </div>
         <div class="mt-4 flex gap-3">
           <NuxtLink
             :to="`/apply/${applicationId}/faq`"
@@ -100,7 +113,8 @@ async function submitApplication() {
             返回修改
           </NuxtLink>
           <button
-            class="rounded-lg bg-teal-700 px-6 py-2 text-sm font-medium text-white transition-colors hover:bg-teal-800"
+            :disabled="hasPendingMeeting"
+            class="rounded-lg bg-teal-700 px-6 py-2 text-sm font-medium text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
             @click="showConfirm = true"
           >
             送出申請

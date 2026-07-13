@@ -468,10 +468,10 @@ async function saveMeetingTime() {
                   <span v-if="activity.coordinationMeeting?.meetingAt">
                     {{ formatDateTime(activity.coordinationMeeting.meetingAt) }}
                   </span>
-                  <span v-else>尚未設定</span>
+                  <span v-else>尚未公告</span>
                 </p>
                 <p v-if="activity.coordinationMeeting?.setBy?.name" class="mt-1 text-xs text-gray-500">
-                  由 {{ activity.coordinationMeeting.setBy.name }} 設定
+                  由 {{ activity.coordinationMeeting.setBy.name }} 發起
                 </p>
               </div>
 
