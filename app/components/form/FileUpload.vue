@@ -220,6 +220,7 @@ function removeFile(index: number) {
   <div class="space-y-3">
     <!-- Drop zone -->
     <div
+      data-readonly-block
       class="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 transition-colors"
       :class="
         isDragging
@@ -283,6 +284,7 @@ function removeFile(index: number) {
         <button
           v-if="canPreviewPdf(file)"
           type="button"
+          data-readonly-allowed
           class="rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-teal-700"
           title="瀏覽 PDF"
           @click.stop="previewFile(file)"
@@ -293,6 +295,7 @@ function removeFile(index: number) {
         <button
           v-if="canDownloadFile(file)"
           type="button"
+          data-readonly-allowed
           class="rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-teal-700"
           title="下載檔案"
           @click.stop="downloadFile(file)"

@@ -4,6 +4,35 @@ const { user } = useAuth()
 const uiStore = useUiStore()
 
 const applicationId = computed(() => route.params.id as string | undefined)
+const editState = useApplicationEditState(applicationId)
+const formLocked = editState.formLocked
+
+function blockReadonlyInteraction(event: Event) {
+  if (!formLocked.value) return
+
+  const target = event.target as HTMLElement | null
+  if (!target) return
+
+  if (event.type === 'dragover' || event.type === 'drop') {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+
+  if (target.closest('[data-readonly-allowed], a')) return
+
+  const writeTarget = target.closest(
+    'input:not([type="hidden"]), select, textarea, button, [role="button"], [data-readonly-block]',
+  )
+
+  if (!writeTarget) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  if ('stopImmediatePropagation' in event) {
+    event.stopImmediatePropagation()
+  }
+}
 </script>
 
 <template>
@@ -64,10 +93,63 @@ const applicationId = computed(() => route.params.id as string | undefined)
 
       <!-- Main Content -->
       <main class="flex-1 lg:ml-64">
-        <div class="mx-auto max-w-4xl p-4 lg:p-8">
+        <div
+          class="mx-auto max-w-4xl p-4 lg:p-8"
+          :class="{ 'applicant-readonly': formLocked }"
+          @click.capture="blockReadonlyInteraction"
+          @input.capture="blockReadonlyInteraction"
+          @change.capture="blockReadonlyInteraction"
+          @submit.capture="blockReadonlyInteraction"
+          @dragover.capture="blockReadonlyInteraction"
+          @drop.capture="blockReadonlyInteraction"
+        >
+          <div
+            v-if="formLocked"
+            class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+          >
+            <div class="flex items-start gap-2">
+              <LucideLock class="mt-0.5 h-4 w-4 shrink-0" />
+              <p>此申請已送出，目前僅可檢視表單內容；如需修改，請等待後台人員重新開啟表單。</p>
+            </div>
+          </div>
           <slot />
         </div>
       </main>
     </div>
   </div>
 </template>
+
+<style scoped>
+:deep(.applicant-readonly input:not([type="hidden"])),
+:deep(.applicant-readonly select),
+:deep(.applicant-readonly textarea) {
+  pointer-events: none;
+  background-color: rgb(249 250 251);
+  color: rgb(75 85 99);
+}
+
+:deep(.applicant-readonly input[type="checkbox"]),
+:deep(.applicant-readonly input[type="radio"]) {
+  opacity: 0.65;
+}
+
+:deep(.applicant-readonly button:not([data-readonly-allowed])),
+:deep(.applicant-readonly [role="button"]:not([data-readonly-allowed])) {
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+:deep(.applicant-readonly [data-readonly-block]) {
+  pointer-events: none;
+  cursor: default;
+}
+
+:deep(.applicant-readonly label:has(input:not([type="hidden"]))) {
+  pointer-events: none;
+  cursor: default;
+}
+
+:deep(.applicant-readonly button[type="submit"]) {
+  display: none;
+}
+</style>

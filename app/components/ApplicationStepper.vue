@@ -22,6 +22,7 @@ const props = defineProps<{
 
 const route = useRoute()
 const notificationStore = useNotificationStore()
+const editState = useApplicationEditState(() => props.applicationId)
 const {
   isRulesAcknowledgementComplete,
   rulesAcknowledgementData,
@@ -180,6 +181,7 @@ function getStepNumber(index: number) {
 }
 
 function shouldBlockRulesNavigation(index: number, stepKey: string) {
+  if (editState.formLocked.value) return false
   if (freelyAccessibleStepKeys.has(stepKey)) return false
 
   return currentStepKey.value === 'rules'
@@ -188,6 +190,7 @@ function shouldBlockRulesNavigation(index: number, stepKey: string) {
 }
 
 function shouldBlockRegulationsNavigation(index: number, stepKey: string) {
+  if (editState.formLocked.value) return false
   if (freelyAccessibleStepKeys.has(stepKey)) return false
 
   return currentStepKey.value === 'regulations'
@@ -221,7 +224,7 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
     return
   }
 
-  if (currentStepKey.value === 'rules' && index >= 1 && !freelyAccessibleStepKeys.has(stepKey) && isRulesAcknowledgementComplete.value) {
+  if (!editState.formLocked.value && currentStepKey.value === 'rules' && index >= 1 && !freelyAccessibleStepKeys.has(stepKey) && isRulesAcknowledgementComplete.value) {
     event.preventDefault()
 
     try {
@@ -232,7 +235,7 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
     }
   }
 
-  if (currentStepKey.value === 'regulations' && index >= 3 && !freelyAccessibleStepKeys.has(stepKey) && isRegulationsAcknowledgementComplete.value) {
+  if (!editState.formLocked.value && currentStepKey.value === 'regulations' && index >= 3 && !freelyAccessibleStepKeys.has(stepKey) && isRegulationsAcknowledgementComplete.value) {
     event.preventDefault()
 
     try {

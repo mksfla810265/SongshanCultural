@@ -8,6 +8,8 @@ definePageMeta({ layout: 'applicant' })
 const route = useRoute()
 const applicationId = route.params.id as string
 const notificationStore = useNotificationStore()
+const editState = useApplicationEditState(applicationId)
+const formLocked = editState.formLocked
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/personnel`)
 
@@ -55,6 +57,8 @@ const canAddRow = computed(() => {
 })
 
 function addRow() {
+  if (formLocked.value) return
+
   if (!canAddRow.value) {
     showPersonnelRequiredNotification(['請先完成目前人員的姓名、聯絡電話與負責項目，再新增下一組。'])
     return
@@ -64,6 +68,8 @@ function addRow() {
 }
 
 function removeRow(index: number) {
+  if (formLocked.value) return
+
   if (fields.value.length > 1) {
     remove(index)
   }
@@ -181,7 +187,7 @@ const onSubmit = handleSubmit(
         <button
           type="button"
           class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-          :disabled="isSaving"
+          :disabled="isSaving || formLocked"
           @click="saveNow"
         >
           儲存
@@ -262,7 +268,7 @@ const onSubmit = handleSubmit(
               <button
                 type="button"
                 class="rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-30"
-                :disabled="fields.length <= 1"
+                :disabled="formLocked || fields.length <= 1"
                 @click="removeRow(index)"
               >
                 <LucideTrash2 class="h-4 w-4" />
@@ -274,7 +280,8 @@ const onSubmit = handleSubmit(
           <button
             type="button"
             class="flex items-center gap-2 rounded-lg border border-dashed border-gray-300 px-4 py-2.5 text-sm text-gray-500 hover:border-teal-400 hover:text-teal-600 transition-colors w-full justify-center"
-            :class="{ 'cursor-not-allowed opacity-50': !canAddRow }"
+            :class="{ 'cursor-not-allowed opacity-50': formLocked || !canAddRow }"
+            :disabled="formLocked || !canAddRow"
             @click="addRow"
           >
             <LucidePlus class="h-4 w-4" />

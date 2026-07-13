@@ -8,6 +8,8 @@ definePageMeta({ layout: 'applicant' })
 
 const route = useRoute()
 const applicationId = route.params.id as string
+const editState = useApplicationEditState(applicationId)
+const formLocked = editState.formLocked
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/vehicle`)
 
@@ -107,6 +109,8 @@ const canAddPlate = computed(() =>
 
 // License plate management
 function addPlate() {
+  if (formLocked.value) return
+
   if (!canAddPlate.value) {
     return
   }
@@ -116,6 +120,8 @@ function addPlate() {
 }
 
 function removePlate(index: number) {
+  if (formLocked.value) return
+
   const plates = licensePlates.value.value ?? []
   if (plates.length > 1) {
     licensePlates.value.value = plates.filter((_: LicensePlateEntry, i: number) => i !== index)
@@ -123,6 +129,8 @@ function removePlate(index: number) {
 }
 
 function updatePlate(index: number, field: keyof LicensePlateEntry, value: string) {
+  if (formLocked.value) return
+
   const plates = [...(licensePlates.value.value ?? [])]
   plates[index] = {
     ...emptyLicensePlateEntry(),
@@ -172,7 +180,7 @@ const onSubmit = handleSubmit(async (formValues) => {
         <button
           type="button"
           class="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-          :disabled="isSaving"
+          :disabled="isSaving || formLocked"
           @click="saveNow"
         >
           儲存
@@ -260,7 +268,7 @@ const onSubmit = handleSubmit(async (formValues) => {
               <button
                 type="button"
                 class="self-end rounded-lg p-2 text-gray-400 hover:bg-red-50 hover:text-red-500 transition-colors disabled:opacity-30"
-                :disabled="(licensePlates.value.value ?? []).length <= 1"
+                :disabled="formLocked || (licensePlates.value.value ?? []).length <= 1"
                 @click="removePlate(index)"
               >
                 <LucideTrash2 class="h-4 w-4" />
@@ -270,7 +278,7 @@ const onSubmit = handleSubmit(async (formValues) => {
             <button
               type="button"
               class="flex items-center gap-2 rounded-lg border border-dashed border-gray-300 px-4 py-2.5 text-sm text-gray-500 hover:border-teal-400 hover:text-teal-600 transition-colors w-full justify-center disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-gray-300 disabled:hover:text-gray-500"
-              :disabled="!canAddPlate"
+              :disabled="formLocked || !canAddPlate"
               @click="addPlate"
             >
               <LucidePlus class="h-4 w-4" />

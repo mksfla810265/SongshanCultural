@@ -13,25 +13,76 @@ const { data: applicationData } = await useFetch(`/api/applications/${applicatio
 
 const validationSchema = toTypedSchema(inspectionSchema)
 
-const { handleSubmit, values } = useForm<InspectionForm>({
+const emptyInspectionValues: InspectionForm = {
+  venueHandoverTime: '',
+  outdoorHandoverTime: '',
+  equipmentPickupTime: '',
+  powerConnectionTime: '',
+  networkConnectionTime: '',
+  adPublishTime: '',
+  adPublishLocation: '',
+  safetyInspectionTime: '',
+  networkDisconnectTime: '',
+  powerDisconnectTime: '',
+  adUnpublishTime: '',
+  adUnpublishLocation: '',
+  equipmentReturnTime: '',
+  venueReturnTime: '',
+}
+
+const dateTimeFields = new Set<keyof InspectionForm>([
+  'venueHandoverTime',
+  'outdoorHandoverTime',
+  'equipmentPickupTime',
+  'powerConnectionTime',
+  'networkConnectionTime',
+  'adPublishTime',
+  'safetyInspectionTime',
+  'networkDisconnectTime',
+  'powerDisconnectTime',
+  'adUnpublishTime',
+  'equipmentReturnTime',
+  'venueReturnTime',
+])
+
+function normalizeDateTimeLocal(value: unknown) {
+  if (typeof value !== 'string') return ''
+
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+
+  const directMatch = trimmed.replace(' ', 'T').match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/)
+  if (directMatch) return directMatch[1]
+
+  const date = new Date(trimmed)
+  if (Number.isNaN(date.getTime())) return trimmed
+
+  const localDate = new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+  return localDate.toISOString().slice(0, 16)
+}
+
+function normalizeInspectionValues(input: unknown): InspectionForm {
+  const source = input && typeof input === 'object'
+    ? input as Partial<Record<keyof InspectionForm, unknown>>
+    : {}
+
+  return (Object.keys(emptyInspectionValues) as Array<keyof InspectionForm>).reduce((values, key) => {
+    const value = source[key]
+    values[key] = dateTimeFields.has(key)
+      ? normalizeDateTimeLocal(value)
+      : typeof value === 'string' ? value : ''
+    return values
+  }, { ...emptyInspectionValues })
+}
+
+const { handleSubmit, values, setValues } = useForm<InspectionForm>({
   validationSchema,
-  initialValues: (existing.value as InspectionForm) ?? {
-    venueHandoverTime: '',
-    outdoorHandoverTime: '',
-    equipmentPickupTime: '',
-    powerConnectionTime: '',
-    networkConnectionTime: '',
-    adPublishTime: '',
-    adPublishLocation: '',
-    safetyInspectionTime: '',
-    networkDisconnectTime: '',
-    powerDisconnectTime: '',
-    adUnpublishTime: '',
-    adUnpublishLocation: '',
-    equipmentReturnTime: '',
-    venueReturnTime: '',
-  },
+  initialValues: normalizeInspectionValues(existing.value),
 })
+
+watch(existing, (next) => {
+  setValues(normalizeInspectionValues(next), false)
+}, { immediate: true })
 
 // Conditional visibility based on application data
 const hasOutdoor = computed(() => {

@@ -11,6 +11,7 @@ const { data: coordination } = useFetch<{ meetings?: Array<{ status: string }> }
 const isSubmitting = ref(false)
 const showConfirm = ref(false)
 const hasPendingMeeting = computed(() => coordination.value?.meetings?.some(meeting => meeting.status !== 'completed') ?? false)
+const formLocked = computed(() => Boolean((application.value as any)?.formLocked))
 
 const sections = [
   { key: 'basicInfo', label: '活動基本資料' },
@@ -37,6 +38,11 @@ function sectionPath(key: string): string {
 }
 
 async function submitApplication() {
+  if (formLocked.value) {
+    useNotificationStore().add('warning', '申請已送出', '此申請目前僅可檢視，後台重新開啟後才可再次送出。')
+    return
+  }
+
   isSubmitting.value = true
   try {
     await $fetch(`/api/applications/${applicationId.value}/submit`, { method: 'POST' })
@@ -86,12 +92,12 @@ async function submitApplication() {
             :to="`/apply/${applicationId}/${sectionPath(section.key)}`"
             class="text-sm text-teal-600 hover:text-teal-700"
           >
-            編輯
+            {{ formLocked ? '檢視' : '編輯' }}
           </NuxtLink>
         </div>
       </div>
 
-      <div class="mt-8 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+      <div v-if="!formLocked" class="mt-8 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
         <h2 class="text-lg font-semibold text-gray-900">送出申請</h2>
         <p class="mt-2 text-sm text-gray-500">
           送出後將進入園區審核流程。
@@ -105,6 +111,10 @@ async function submitApplication() {
             </NuxtLink>
           </div>
         </div>
+        <div v-if="formLocked" class="mt-4 flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <LucideLock class="mt-0.5 h-4 w-4 shrink-0" />
+          <p>此申請已送出，目前僅可檢視；如需修改或重新送出，請等待後台人員重新開啟表單。</p>
+        </div>
         <div class="mt-4 flex gap-3">
           <NuxtLink
             :to="`/apply/${applicationId}/faq`"
@@ -113,7 +123,7 @@ async function submitApplication() {
             返回修改
           </NuxtLink>
           <button
-            :disabled="hasPendingMeeting"
+            :disabled="hasPendingMeeting || formLocked"
             class="rounded-lg bg-teal-700 px-6 py-2 text-sm font-medium text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
             @click="showConfirm = true"
           >

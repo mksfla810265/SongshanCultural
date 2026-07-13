@@ -9,6 +9,8 @@ export interface UseAutoSaveOptions<T> {
   debounceMs?: number
   /** Periodic save interval in ms if dirty (default: 60000) */
   intervalMs?: number
+  /** Whether saving is allowed */
+  enabled?: Ref<boolean> | boolean
 }
 
 export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
@@ -17,7 +19,20 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
     saveFn,
     debounceMs = 2000,
     intervalMs = 60000,
+    enabled = true,
   } = options
+
+  const route = useRoute()
+  const applicationId = computed(() => {
+    const id = route.params.id
+    return typeof id === 'string' && route.path.startsWith('/apply/') ? id : null
+  })
+  const editState = useApplicationEditState(applicationId)
+  const canSave = computed(() =>
+    (isRef(enabled) ? enabled.value : enabled)
+    && (!applicationId.value || editState.status.value !== 'pending')
+    && !editState.formLocked.value,
+  )
 
   const isDirty = ref(false)
   const isSaving = ref(false)
@@ -27,7 +42,7 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
   let periodicTimer: ReturnType<typeof setInterval> | null = null
 
   async function saveNow() {
-    if (isSaving.value) return
+    if (isSaving.value || !canSave.value) return
 
     isSaving.value = true
     try {
@@ -43,6 +58,8 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
   }
 
   function scheduleDebouncedSave() {
+    if (!canSave.value) return
+
     if (debounceTimer) {
       clearTimeout(debounceTimer)
     }
@@ -53,13 +70,15 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
 
   // Watch for changes with deep comparison
   watch(data, () => {
+    if (!canSave.value) return
+
     isDirty.value = true
     scheduleDebouncedSave()
   }, { deep: true })
 
   // Periodic save if dirty
   periodicTimer = setInterval(() => {
-    if (isDirty.value && !isSaving.value) {
+    if (isDirty.value && !isSaving.value && canSave.value) {
       saveNow()
     }
   }, intervalMs)

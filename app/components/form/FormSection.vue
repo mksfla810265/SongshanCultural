@@ -32,6 +32,7 @@ const badgeClasses = computed(() => {
   <div class="rounded-xl border border-neutral-200 bg-white shadow-card">
     <button
       type="button"
+      data-readonly-allowed
       class="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-neutral-50"
       :class="{ 'cursor-default hover:bg-white': !collapsible }"
       @click="toggle"
