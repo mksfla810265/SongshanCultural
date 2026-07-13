@@ -228,9 +228,54 @@ export const INDOOR_VENUES = VENUES.filter((v) => v.category === 'indoor')
 /** Outdoor venues only */
 export const OUTDOOR_VENUES = VENUES.filter((v) => v.category === 'outdoor')
 
+/** Venue IDs written by earlier frontend and backend versions. */
+export const VENUE_ID_ALIASES: Record<string, string> = {
+  warehouse_1: 'warehouse-1',
+  warehouse_2: 'warehouse-2',
+  warehouse_3: 'warehouse-3',
+  warehouse_4: 'warehouse-4',
+  warehouse_5: 'warehouse-5',
+  multi_function_hall: 'multi-function-hall',
+  north_tobacco_factory: 'north-tobacco-factory',
+  south_tobacco_factory: 'south-tobacco-factory',
+  creative_space: 'creative-space',
+  male_bathhouse: 'mens-bathhouse',
+  'male-bathhouse': 'mens-bathhouse',
+  mens_bathhouse: 'mens-bathhouse',
+  art_alley: 'art-alley-space',
+  'art-alley': 'art-alley-space',
+  art_different: 'art-different-space',
+  'art-different': 'art-different-space',
+  art_thought: 'art-thought-space',
+  'art-thought': 'art-thought-space',
+  inspection_room: 'inspection-room',
+  baroque_garden: 'baroque-garden',
+  cultural_street_full: 'creative-street-full',
+  cultural_street_east: 'creative-street-east',
+  cultural_street_west: 'creative-street-west',
+  coconut_avenue: 'coconut-boulevard',
+  coconut_entrance: 'coconut-entrance',
+  maple_avenue: 'maple-boulevard',
+  small_circle: 'small-roundabout',
+  'small-circle': 'small-roundabout',
+  songshan_entrance: 'songyan-entrance',
+  'songshan-entrance': 'songyan-entrance',
+}
+
+/** Convert legacy IDs to the canonical IDs used by VENUES. */
+export function normalizeVenueId(id: string): string {
+  const value = id.trim()
+  const aliasedId = VENUE_ID_ALIASES[value]
+  if (aliasedId) return aliasedId
+
+  const hyphenatedId = value.replaceAll('_', '-')
+  return VENUES.some(venue => venue.id === hyphenatedId) ? hyphenatedId : value
+}
+
 /** Lookup venue by ID */
 export function getVenueById(id: string): Venue | undefined {
-  return VENUES.find((v) => v.id === id)
+  const venueId = normalizeVenueId(id)
+  return VENUES.find((v) => v.id === venueId)
 }
 
 /** Lookup venue names by IDs */

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { getVenueById } from '~~/shared/constants/venues'
+import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 
 type SignatureKey = 'applicant' | 'operations' | 'venueOps'
 
@@ -81,30 +81,6 @@ const signatureUnits = [
   { key: 'venueOps', label: '場務單位' },
 ]
 
-const legacyVenueIdMap: Record<string, string> = {
-  warehouse_1: 'warehouse-1',
-  warehouse_2: 'warehouse-2',
-  warehouse_3: 'warehouse-3',
-  warehouse_4: 'warehouse-4',
-  warehouse_5: 'warehouse-5',
-  multi_function_hall: 'multi-function-hall',
-  north_tobacco_factory: 'north-tobacco-factory',
-  south_tobacco_factory: 'south-tobacco-factory',
-  creative_space: 'creative-space',
-  male_bathhouse: 'mens-bathhouse',
-  art_alley: 'art-alley-space',
-  art_different: 'art-different-space',
-  art_thought: 'art-thought-space',
-  baroque_garden: 'baroque-garden',
-  cultural_street_full: 'creative-street-full',
-  cultural_street_east: 'creative-street-east',
-  cultural_street_west: 'creative-street-west',
-  coconut_avenue: 'coconut-boulevard',
-  maple_avenue: 'maple-boulevard',
-  small_circle: 'small-roundabout',
-  songshan_entrance: 'songyan-entrance',
-}
-
 const { data, status, error, refresh } = useFetch<HandoverPayload>(() => props.apiPath)
 const { data: activity, status: activityStatus } = useFetch<ActivityDetail>(
   computed(() => `/api/admin/venue-ops/activities/${props.activityId}`),
@@ -183,7 +159,7 @@ function mergeVenues(payload?: HandoverPayload | null, activityDetail?: Activity
 
   for (const venue of payload?.venues ?? []) {
     if (!venue?.venueId) continue
-    byId.set(normalizeVenueId(venue.venueId), venue)
+    byId.set(normalizeHandoverVenueId(venue.venueId), venue)
   }
 
   const ids = normalizeVenueIds([
@@ -215,13 +191,13 @@ function mergeVenues(payload?: HandoverPayload | null, activityDetail?: Activity
 }
 
 function normalizeVenueIds(values: Array<string | null | undefined>) {
-  return Array.from(new Set(values.map(value => normalizeVenueId(value)).filter((value): value is string => !!value)))
+  return Array.from(new Set(values.map(value => normalizeHandoverVenueId(value)).filter((value): value is string => !!value)))
 }
 
-function normalizeVenueId(value: string | null | undefined) {
+function normalizeHandoverVenueId(value: string | null | undefined) {
   const id = value?.trim()
   if (!id) return ''
-  return legacyVenueIdMap[id] || id
+  return normalizeVenueId(id)
 }
 
 function resolveEquipment(source: HandoverVenue | undefined, venueId: string) {

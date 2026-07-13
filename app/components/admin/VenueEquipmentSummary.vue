@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { getVenueById } from '~~/shared/constants/venues'
+import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 
 interface SummaryEquipmentItem {
   id: string
@@ -50,7 +50,7 @@ function mergeVenues(payload?: SummaryPayload | null, activityDetail?: ActivityD
 
   for (const venue of payload?.venues ?? []) {
     if (!venue?.venueId) continue
-    byId.set(venue.venueId, venue)
+    byId.set(normalizeVenueId(venue.venueId), venue)
   }
 
   const ids = normalizeVenueIds([
@@ -75,7 +75,12 @@ function mergeVenues(payload?: SummaryPayload | null, activityDetail?: ActivityD
 }
 
 function normalizeVenueIds(values: Array<string | null | undefined>) {
-  return Array.from(new Set(values.map(value => value?.trim()).filter((value): value is string => !!value)))
+  return Array.from(new Set(
+    values
+      .map(value => value?.trim())
+      .filter((value): value is string => !!value)
+      .map(value => normalizeVenueId(value)),
+  ))
 }
 
 function normalizeEquipment(items: SummaryVenue['equipment']) {

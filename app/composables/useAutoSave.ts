@@ -28,6 +28,7 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
     return typeof id === 'string' && route.path.startsWith('/apply/') ? id : null
   })
   const editState = useApplicationEditState(applicationId)
+  const notificationStore = useNotificationStore()
   const currentSection = computed(() => route.path.split('/').filter(Boolean).at(-1) ?? null)
   const canSave = computed(() =>
     (isRef(enabled) ? enabled.value : enabled)
@@ -42,7 +43,7 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
   let periodicTimer: ReturnType<typeof setInterval> | null = null
 
-  async function saveNow() {
+  async function persist(trigger: 'automatic' | 'manual') {
     if (isSaving.value || !canSave.value) return
 
     isSaving.value = true
@@ -51,11 +52,31 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
       await saveFn(value)
       isDirty.value = false
       lastSavedAt.value = new Date()
+      notificationStore.add(
+        'success',
+        trigger === 'automatic' ? '系統已儲存' : '儲存完成',
+        trigger === 'automatic' ? '表單內容已自動儲存。' : '表單內容已成功儲存。',
+        3000,
+      )
     } catch (error) {
       console.error('[useAutoSave] Save failed:', error)
     } finally {
       isSaving.value = false
     }
+  }
+
+  async function saveNow() {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
+
+    await persist('manual')
+  }
+
+  async function saveAutomatically() {
+    if (!isDirty.value) return
+    await persist('automatic')
   }
 
   function scheduleDebouncedSave() {
@@ -65,7 +86,8 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
       clearTimeout(debounceTimer)
     }
     debounceTimer = setTimeout(() => {
-      saveNow()
+      debounceTimer = null
+      saveAutomatically()
     }, debounceMs)
   }
 
@@ -80,7 +102,7 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
   // Periodic save if dirty
   periodicTimer = setInterval(() => {
     if (isDirty.value && !isSaving.value && canSave.value) {
-      saveNow()
+      saveAutomatically()
     }
   }, intervalMs)
 
