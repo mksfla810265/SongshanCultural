@@ -2,8 +2,33 @@
 import { useForm, useField, useFieldArray } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { electricitySchema, type ElectricityForm, type PowerEstimate } from '~~/shared/schemas'
-import { getVenueById } from '~~/shared/constants/venues'
+import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
+
+interface VenuePowerSupply {
+  id: string
+  type: 'power_supply_panel' | 'power_supply_box' | 'outlet' | string
+  equipmentName: string
+  supplyLabel: string
+  voltage: string | null
+  specification: string | null
+  maxAvailablePower: string | null
+  connector: string | null
+  dimensions: string | null
+  notes: string | null
+  sourceVenueName: string
+}
+
+interface VenuePowerSupplyGroup {
+  venueId: string
+  venueName: string
+  hasPowerSupplies: boolean
+  supplies: VenuePowerSupply[]
+}
+
+interface VenuePowerSupplyResponse {
+  venues: VenuePowerSupplyGroup[]
+}
 
 definePageMeta({ layout: 'applicant' })
 
@@ -13,6 +38,7 @@ const notificationStore = useNotificationStore()
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/electricity`)
 const { data: basicInfo } = await useFetch(`/api/applications/${applicationId}/basic-info`)
+const { data: powerSupplyData } = await useFetch<VenuePowerSupplyResponse>(`/api/applications/${applicationId}/venue-power-supplies`)
 
 const validationSchema = toTypedSchema(electricitySchema)
 
@@ -57,43 +83,52 @@ function getBasicInfoValue(key: string) {
   return (basicInfo.value as Record<string, any> | null)?.[key] ?? ''
 }
 
+function getVenueName(venueId: string) {
+  return getVenueById(venueId)?.name || venueId
+}
+
 function formatDateRange(start?: string, end?: string) {
   if (!start && !end) return ''
   if (start && end && start !== end) return `${start} ~ ${end}`
   return start || end || ''
 }
 
-function getVenueName(venueId: string) {
-  return getVenueById(venueId)?.name || venueId
+function getSelectedVenueIds() {
+  const venueIds = getBasicInfoValue('venueIds')
+  return Array.isArray(venueIds)
+    ? [...new Set((venueIds as string[]).map(normalizeVenueId).filter(Boolean))]
+    : []
+}
+
+function getPowerSupplyGroup(venueId: string) {
+  return (powerSupplyData.value?.venues ?? [])
+    .find(group => normalizeVenueId(group.venueId) === normalizeVenueId(venueId))
 }
 
 function buildExpectedPowerEstimates(saved: PowerEstimate[] = []) {
   const savedMap = new Map(saved.map(item => [item.key, item]))
-  const venueIds = Array.isArray(getBasicInfoValue('venueIds')) ? getBasicInfoValue('venueIds') as string[] : []
 
-  return venueIds.flatMap((venueId) => {
-    return periodDefinitions.map((period) => {
-      const startDate = getBasicInfoValue(period.start)
-      const endDate = getBasicInfoValue(period.end)
+  return getSelectedVenueIds()
+    .filter(venueId => (getPowerSupplyGroup(venueId)?.supplies.length ?? 0) > 0)
+    .flatMap((venueId) => periodDefinitions.map((period) => {
       const key = `${venueId}:${period.key}`
       const savedItem = savedMap.get(key)
 
       return {
         key,
         venueId,
-        venueName: getVenueName(venueId),
+        venueName: getPowerSupplyGroup(venueId)?.venueName || getVenueName(venueId),
         period: period.key,
         periodLabel: period.label,
-        startDate,
-        endDate,
+        startDate: getBasicInfoValue(period.start),
+        endDate: getBasicInfoValue(period.end),
         estimatedPowerAmps: savedItem?.estimatedPowerAmps,
         maxBreakerSpec: savedItem?.maxBreakerSpec ?? '',
         phaseR: savedItem?.phaseR,
         phaseS: savedItem?.phaseS,
         phaseT: savedItem?.phaseT,
       }
-    })
-  })
+    }))
 }
 
 function normalizeElectricityValues(input: unknown): ElectricityForm {
@@ -208,16 +243,49 @@ const purposeItems = [
   { field: purposeCatering, label: '餐飲設備' },
 ]
 
-const hasBasicInfoVenueSlots = computed(() => (values.powerEstimates ?? []).length > 0)
+const venuePowerSupplyGroups = computed<VenuePowerSupplyGroup[]>(() => {
+  const apiGroups = powerSupplyData.value?.venues ?? []
+  const apiMap = new Map(apiGroups.map(group => [normalizeVenueId(group.venueId), group]))
+
+  return getSelectedVenueIds().map((venueId) => {
+    const group = apiMap.get(venueId)
+
+    return {
+      venueId,
+      venueName: group?.venueName || getVenueName(venueId),
+      hasPowerSupplies: (group?.supplies.length ?? 0) > 0,
+      supplies: group?.supplies ?? [],
+    }
+  })
+})
+
+const hasBasicInfoVenueSlots = computed(() => venuePowerSupplyGroups.value.length > 0)
 
 watch(
-  () => basicInfo.value,
-  () => {
-    const current = values.powerEstimates ?? []
-    setFieldValue('powerEstimates', buildExpectedPowerEstimates(current))
-  },
+  () => [basicInfo.value, powerSupplyData.value],
+  () => setFieldValue('powerEstimates', buildExpectedPowerEstimates(values.powerEstimates ?? [])),
   { deep: true },
 )
+
+function getVenuePowerEstimates(venueId: string) {
+  return (values.powerEstimates ?? [])
+    .map((estimate, index) => ({ estimate, index }))
+    .filter(({ estimate }) => normalizeVenueId(estimate.venueId) === normalizeVenueId(venueId))
+}
+
+function updatePowerEstimateAmps(index: number, event: Event) {
+  const rawValue = (event.target as HTMLInputElement).value
+  const estimatedPowerAmps = rawValue === '' ? undefined : Number(rawValue)
+  const powerEstimates = (values.powerEstimates ?? []).map((estimate, estimateIndex) =>
+    estimateIndex === index ? { ...estimate, estimatedPowerAmps } : estimate,
+  )
+
+  setFieldValue('powerEstimates', powerEstimates)
+}
+
+function displayPowerSupplyValue(value: string | null | undefined) {
+  return value?.trim() || '未提供'
+}
 
 function addEquipment() {
   pushEquipment({ name: '', quantity: undefined, powerSpec: '', dimensions: '', notes: '' })
@@ -278,10 +346,6 @@ function isMissingNumber(value: unknown) {
   return value === undefined || value === null || value === ''
 }
 
-function hasFilledText(value: unknown) {
-  return typeof value === 'string' ? value.trim().length > 0 : value != null && value !== ''
-}
-
 function uniqueList(items: string[]) {
   return [...new Set(items.filter(Boolean))]
 }
@@ -296,21 +360,10 @@ function getPowerEstimateLabel(item: PowerEstimate, index: number) {
 
 const powerEstimateCompletionPercent = computed(() => {
   const estimates = values.powerEstimates ?? []
-  const requiredPerEstimate = 5
-  const total = estimates.length * requiredPerEstimate
+  if (estimates.length === 0) return 0
 
-  if (total === 0) return 0
-
-  const completed = estimates.reduce((count, item) => {
-    return count
-      + (isMissingNumber(item.estimatedPowerAmps) ? 0 : 1)
-      + (hasFilledText(item.maxBreakerSpec) ? 1 : 0)
-      + (isMissingNumber(item.phaseR) ? 0 : 1)
-      + (isMissingNumber(item.phaseS) ? 0 : 1)
-      + (isMissingNumber(item.phaseT) ? 0 : 1)
-  }, 0)
-
-  return Math.round((completed / total) * 100)
+  const completed = estimates.filter(item => !isMissingNumber(item.estimatedPowerAmps)).length
+  return Math.round((completed / estimates.length) * 100)
 })
 
 function getElectricityValidationMessages(data: ElectricityForm) {
@@ -327,30 +380,17 @@ function getElectricityValidationMessages(data: ElectricityForm) {
     messages.push(`電氣技師資料：${formatItems(electricianMissing)}。`)
   }
 
-  if ((payload.powerEstimates ?? []).length === 0) {
-    messages.push('預估用電量：請先回到基本資料填寫申請場地與進場、活動、撤場時段。')
-  } else {
-    const powerEstimateMessages = (payload.powerEstimates ?? [])
-      .map((item, index) => {
-        const missing: string[] = []
-        if (isMissingNumber(item.estimatedPowerAmps)) missing.push('預估用電量')
-        if (!item.maxBreakerSpec) missing.push('最大斷路器規格')
-        if (isMissingNumber(item.phaseR)) missing.push('R 相')
-        if (isMissingNumber(item.phaseS)) missing.push('S 相')
-        if (isMissingNumber(item.phaseT)) missing.push('T 相')
+  const powerEstimateMessages = (payload.powerEstimates ?? [])
+    .map((item, index) => isMissingNumber(item.estimatedPowerAmps)
+      ? `- ${getPowerEstimateLabel(item, index)}：預估用電量（安培）`
+      : '')
+    .filter(Boolean)
 
-        return missing.length > 0
-          ? `- ${getPowerEstimateLabel(item, index)}：${formatItems(missing)}`
-          : ''
-      })
-      .filter(Boolean)
-
-    if (powerEstimateMessages.length > 0) {
-      messages.push([
-        '預估用電量：請補齊下列場地時段。',
-        ...powerEstimateMessages,
-      ].join('\n'))
-    }
+  if (powerEstimateMessages.length > 0) {
+    messages.push([
+      '預估用電量：請補齊下列場地時段。',
+      ...powerEstimateMessages,
+    ].join('\n'))
   }
 
   if (payload.needs24Hour) {
@@ -440,20 +480,11 @@ function getApiValidationMessages(error: any) {
 }
 
 function getFieldLabel(path: string) {
-  const powerEstimateMatch = path.match(/^powerEstimates\[(\d+)]\.(.+)$/)
+  const powerEstimateMatch = path.match(/^powerEstimates\[(\d+)]\.estimatedPowerAmps$/)
   if (powerEstimateMatch) {
     const index = Number(powerEstimateMatch[1])
-    const field = powerEstimateMatch[2]
     const estimate = values.powerEstimates?.[index]
-    const fieldLabels: Record<string, string> = {
-      estimatedPowerAmps: '預估用電量',
-      maxBreakerSpec: '最大斷路器規格',
-      phaseR: 'R 相',
-      phaseS: 'S 相',
-      phaseT: 'T 相',
-    }
-
-    return `${estimate ? getPowerEstimateLabel(estimate, index) : `預估用電量第 ${index + 1} 筆`} ${fieldLabels[field] ?? '欄位'}`
+    return `${estimate ? getPowerEstimateLabel(estimate, index) : `預估用電量第 ${index + 1} 筆`} 預估用電量（安培）`
   }
 
   const labels: Record<string, string> = {
@@ -546,7 +577,7 @@ const onSubmit = handleSubmit(
           />
           <div>
             <p class="text-sm font-medium text-gray-700">本活動有用電需求</p>
-            <p class="text-xs text-gray-500">勾選後需填寫電氣技師資料、預估用電量與用電規則確認。</p>
+            <p class="text-xs text-gray-500">勾選後需填寫電氣技師資料、場地各時段預估用電量與用電規則確認。</p>
           </div>
         </label>
       </FormSection>
@@ -585,67 +616,95 @@ const onSubmit = handleSubmit(
           </FormField>
         </FormSection>
 
-        <FormSection title="預估用電量" access-key="electricity.estimates" class="mt-6" :completion-percent="powerEstimateCompletionPercent">
+        <FormSection title="場地電源設備" access-key="electricity.estimates" class="mt-6" :completion-percent="powerEstimateCompletionPercent">
           <p v-if="!hasBasicInfoVenueSlots" class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-            請先於基本資料填寫申請場地與進場、活動、撤場時段。
+            請先於基本資料選擇申請場地。
           </p>
 
-          <div v-else class="space-y-4">
-            <div
-              v-for="(estimate, index) in values.powerEstimates"
-              :key="estimate.key"
-              class="rounded-lg border border-gray-200 p-4"
+          <div v-else class="space-y-5">
+            <section
+              v-for="venue in venuePowerSupplyGroups"
+              :key="venue.venueId"
+              class="overflow-hidden rounded-xl border border-gray-200 bg-white"
             >
-              <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-4 py-3">
                 <div>
-                  <h3 class="text-sm font-semibold text-gray-800">{{ estimate.venueName }} - {{ estimate.periodLabel }}</h3>
-                  <p class="text-xs text-gray-500">{{ formatDateRange(estimate.startDate, estimate.endDate) }}</p>
+                  <h3 class="font-semibold text-gray-900">{{ venue.venueName }}</h3>
                 </div>
+                <span
+                  class="rounded-full px-2.5 py-1 text-xs font-medium"
+                  :class="venue.hasPowerSupplies ? 'bg-teal-100 text-teal-700' : 'bg-amber-100 text-amber-700'"
+                >
+                  {{ venue.hasPowerSupplies ? `${venue.supplies.length} 項電源設備` : '無電源設備' }}
+                </span>
               </div>
 
-              <div class="grid grid-cols-1 gap-4 md:grid-cols-5">
-                <FormField label="預估用電量 (A)" :name="`powerEstimates[${index}].estimatedPowerAmps`" required>
-                  <input
-                    v-model.number="estimate.estimatedPowerAmps"
-                    type="number"
-                    min="0"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  />
-                </FormField>
-                <FormField label="最大斷路器規格" :name="`powerEstimates[${index}].maxBreakerSpec`" required>
-                  <input
-                    v-model="estimate.maxBreakerSpec"
-                    type="text"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                    placeholder="例：3P 100A"
-                  />
-                </FormField>
-                <FormField label="R 相 (A)" :name="`powerEstimates[${index}].phaseR`" required>
-                  <input
-                    v-model.number="estimate.phaseR"
-                    type="number"
-                    min="0"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  />
-                </FormField>
-                <FormField label="S 相 (A)" :name="`powerEstimates[${index}].phaseS`" required>
-                  <input
-                    v-model.number="estimate.phaseS"
-                    type="number"
-                    min="0"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  />
-                </FormField>
-                <FormField label="T 相 (A)" :name="`powerEstimates[${index}].phaseT`" required>
-                  <input
-                    v-model.number="estimate.phaseT"
-                    type="number"
-                    min="0"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  />
-                </FormField>
+              <div class="space-y-5 p-4">
+                <div v-if="venue.hasPowerSupplies" class="space-y-5">
+                  <div class="overflow-x-auto rounded-lg border border-gray-200">
+                    <table class="min-w-[760px] w-full text-left text-sm">
+                      <thead class="bg-teal-50 text-xs text-teal-800">
+                        <tr>
+                          <th class="px-3 py-2.5 font-semibold">電源設備</th>
+                          <th class="px-3 py-2.5 font-semibold">電壓</th>
+                          <th class="px-3 py-2.5 font-semibold">規格</th>
+                          <th class="px-3 py-2.5 font-semibold">最大可用電力</th>
+                          <th class="px-3 py-2.5 font-semibold">接頭</th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-gray-100">
+                        <tr v-for="supply in venue.supplies" :key="supply.id" class="align-top">
+                          <td class="px-3 py-3">
+                            <p class="font-medium text-gray-800">{{ supply.supplyLabel }}</p>
+                            <p class="mt-0.5 text-xs text-gray-500">{{ supply.equipmentName }}</p>
+                            <p v-if="supply.dimensions" class="mt-0.5 text-xs text-gray-500">尺寸：{{ supply.dimensions }}</p>
+                          </td>
+                          <td class="px-3 py-3 text-gray-700">{{ displayPowerSupplyValue(supply.voltage) }}</td>
+                          <td class="px-3 py-3 text-gray-700">{{ displayPowerSupplyValue(supply.specification) }}</td>
+                          <td class="px-3 py-3 font-medium text-gray-800">{{ displayPowerSupplyValue(supply.maxAvailablePower) }}</td>
+                          <td class="px-3 py-3 text-gray-700">{{ displayPowerSupplyValue(supply.connector) }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div class="rounded-lg border border-teal-200 bg-teal-50/40 p-4">
+                    <div class="mb-4">
+                      <h4 class="text-sm font-semibold text-gray-800">各時段預估用電量</h4>
+                      <p class="mt-1 text-xs text-gray-500">請依進場、活動及撤場時段填寫預估使用的安培數。</p>
+                    </div>
+
+                    <div class="grid grid-cols-1 gap-4 md:grid-cols-3">
+                      <div
+                        v-for="({ estimate, index }) in getVenuePowerEstimates(venue.venueId)"
+                        :key="estimate.key"
+                        class="rounded-lg border border-gray-200 bg-white p-4"
+                      >
+                        <div class="mb-3">
+                          <p class="text-sm font-semibold text-gray-800">{{ estimate.periodLabel }}</p>
+                          <p class="text-xs text-gray-500">{{ formatDateRange(estimate.startDate, estimate.endDate) || '尚未設定日期' }}</p>
+                        </div>
+                        <FormField label="預估用電量 (A)" :name="`powerEstimates[${index}].estimatedPowerAmps`" required>
+                          <input
+                            :value="estimate.estimatedPowerAmps ?? ''"
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            placeholder="請填寫安培數"
+                            @input="updatePowerEstimateAmps(index, $event)"
+                          />
+                        </FormField>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div v-else class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                  此場地無電源設備。
+                </div>
               </div>
-            </div>
+            </section>
           </div>
         </FormSection>
 

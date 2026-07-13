@@ -76,7 +76,11 @@ export const FORM_ACCESS_PAGES: FormAccessPageDefinition[] = [
     blocks: [
       { key: 'electricity.demand', label: '用電需求' },
       { key: 'electricity.electrician', label: '電氣技師資料' },
-      { key: 'electricity.estimates', label: '預估用電量' },
+      {
+        key: 'electricity.estimates',
+        label: '各時段預估用電量（安培）',
+        description: '控制有電源設備場地的進場、活動及撤場預估安培欄位',
+      },
       { key: 'electricity.twenty-four-hour', label: '24 小時用電' },
       { key: 'electricity.outdoor-power', label: '戶外用電' },
       { key: 'electricity.purposes', label: '用電用途' },
@@ -145,4 +149,3 @@ export const FORM_ACCESS_PAGES: FormAccessPageDefinition[] = [
 ]
 
 export const FORM_ACCESS_BLOCK_KEYS = FORM_ACCESS_PAGES.flatMap(page => page.blocks.map(block => block.key))
-
