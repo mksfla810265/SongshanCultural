@@ -105,6 +105,7 @@ const currentStepKey = computed(() => {
   const segments = path.split('/')
   return segments[segments.length - 1] || 'basic-info'
 })
+const currentStepLocked = computed(() => editState.isSectionLocked(currentStepKey.value))
 
 function isMissingValue(value: unknown) {
   return value === undefined
@@ -181,7 +182,7 @@ function getStepNumber(index: number) {
 }
 
 function shouldBlockRulesNavigation(index: number, stepKey: string) {
-  if (editState.formLocked.value) return false
+  if (currentStepLocked.value) return false
   if (freelyAccessibleStepKeys.has(stepKey)) return false
 
   return currentStepKey.value === 'rules'
@@ -190,7 +191,7 @@ function shouldBlockRulesNavigation(index: number, stepKey: string) {
 }
 
 function shouldBlockRegulationsNavigation(index: number, stepKey: string) {
-  if (editState.formLocked.value) return false
+  if (currentStepLocked.value) return false
   if (freelyAccessibleStepKeys.has(stepKey)) return false
 
   return currentStepKey.value === 'regulations'
@@ -224,7 +225,7 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
     return
   }
 
-  if (!editState.formLocked.value && currentStepKey.value === 'rules' && index >= 1 && !freelyAccessibleStepKeys.has(stepKey) && isRulesAcknowledgementComplete.value) {
+  if (!currentStepLocked.value && currentStepKey.value === 'rules' && index >= 1 && !freelyAccessibleStepKeys.has(stepKey) && isRulesAcknowledgementComplete.value) {
     event.preventDefault()
 
     try {
@@ -235,7 +236,7 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
     }
   }
 
-  if (!editState.formLocked.value && currentStepKey.value === 'regulations' && index >= 3 && !freelyAccessibleStepKeys.has(stepKey) && isRegulationsAcknowledgementComplete.value) {
+  if (!currentStepLocked.value && currentStepKey.value === 'regulations' && index >= 3 && !freelyAccessibleStepKeys.has(stepKey) && isRegulationsAcknowledgementComplete.value) {
     event.preventDefault()
 
     try {

@@ -9,7 +9,7 @@ const route = useRoute()
 const applicationId = route.params.id as string
 const notificationStore = useNotificationStore()
 const editState = useApplicationEditState(applicationId)
-const formLocked = editState.formLocked
+const formLocked = computed(() => editState.isSectionLocked('personnel'))
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/personnel`)
 
@@ -217,7 +217,7 @@ const onSubmit = handleSubmit(
       </FormSection>
 
       <!-- Personnel Table -->
-      <FormSection title="負責人員名單" :completion-percent="completionPercent">
+      <FormSection title="負責人員名單" access-key="personnel.responsible-list" :completion-percent="completionPercent">
         <div class="space-y-4">
           <!-- Table header -->
           <div class="hidden sm:grid sm:grid-cols-[1fr_1fr_1.5fr_auto] gap-3 text-sm font-medium text-gray-600 px-1">

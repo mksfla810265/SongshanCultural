@@ -315,7 +315,7 @@ const onSubmit = handleSubmit(
     <form @submit.prevent="onSubmit" class="space-y-6">
       <!-- 場地配置圖面 -->
       <FormSection title="場地配置圖面" description="請上傳平面圖及立面圖">
-        <FormField label="平面圖" name="floorPlanFileId" required>
+        <FormField label="平面圖" name="floorPlanFileId" access-key="venue-layout.floor-plan" required>
           <FileUpload
             v-model="floorPlanFileId.value.value"
             :application-id="applicationId"
@@ -326,7 +326,7 @@ const onSubmit = handleSubmit(
           />
         </FormField>
 
-        <FormField label="立面圖" name="elevationPlanFileId" required>
+        <FormField label="立面圖" name="elevationPlanFileId" access-key="venue-layout.elevation-plan" required>
           <FileUpload
             v-model="elevationPlanFileId.value.value"
             :application-id="applicationId"
@@ -342,6 +342,7 @@ const onSubmit = handleSubmit(
       <ConditionalField :visible="hasWarehouseOrLargeVenue">
         <FormSection
           title="安全檢核項目"
+          access-key="venue-layout.safety-checklist"
           description="以下項目需活動單位全部勾選確認"
         >
           <div class="space-y-3">
@@ -365,7 +366,7 @@ const onSubmit = handleSubmit(
       </ConditionalField>
 
       <!-- 入口意象 -->
-      <FormSection title="入口意象">
+      <FormSection title="入口意象" access-key="venue-layout.entrance-display">
         <FormField label="是否設置入口意象" name="hasEntranceDisplay" required>
           <div class="flex gap-4">
             <label class="flex items-center gap-2">
@@ -418,7 +419,7 @@ const onSubmit = handleSubmit(
       </FormSection>
 
       <!-- 動線規劃 -->
-      <FormSection title="動線規劃">
+      <FormSection title="動線規劃" access-key="venue-layout.queuing-plan">
         <FormField label="是否有排隊動線規劃" name="hasQueuingPlan" required>
           <div class="flex gap-4">
             <label class="flex items-center gap-2">
@@ -472,7 +473,7 @@ const onSubmit = handleSubmit(
 
       <!-- 戶外市集 (conditional) -->
       <ConditionalField :visible="hasOutdoorVenue">
-        <FormSection title="戶外市集" description="使用戶外場地時，請確認以下事項">
+        <FormSection title="戶外市集" access-key="venue-layout.outdoor-market" description="使用戶外場地時，請確認以下事項">
           <div class="space-y-4">
             <label class="flex items-start gap-3 rounded-lg border border-gray-200 p-3 hover:bg-gray-50">
               <input

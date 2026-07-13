@@ -121,6 +121,11 @@ export const FORM_STEPS: FormStep[] = [
   },
 ]
 
+/** Steps whose fields can be independently opened for applicant editing. */
+export const EDITABLE_FORM_STEP_KEYS = FORM_STEPS
+  .filter((step) => !['coordination', 'downloads'].includes(step.key))
+  .map((step) => step.key)
+
 /**
  * Return the visible form steps given the current application state.
  * Steps without a conditionFn are always visible.

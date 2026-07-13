@@ -631,7 +631,7 @@ const onSubmit = handleSubmit(
         </div>
       </FormSection>
 
-      <FormSection title="活動類型">
+      <FormSection title="活動類型" access-key="basic-info.activity-type">
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <FormField label="活動類型" name="activityType" required>
             <select

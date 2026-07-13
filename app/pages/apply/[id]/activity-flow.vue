@@ -192,7 +192,7 @@ const onSubmit = handleSubmit(
     </div>
 
     <form class="space-y-6" @submit.prevent="onSubmit">
-      <FormSection title="活動流程文件" :completion-percent="completionPercent">
+      <FormSection title="活動流程文件" access-key="activity-flow.document" :completion-percent="completionPercent">
         <FormField label="活動流程文件" name="flowFileId" required>
           <FileUpload
             v-model="flowFileId.value.value"
@@ -208,7 +208,7 @@ const onSubmit = handleSubmit(
         </p>
       </FormSection>
 
-      <FormSection title="大型物品或特殊搬運">
+      <FormSection title="大型物品或特殊搬運" access-key="activity-flow.large-items">
         <FormField label="是否有大型物品或特殊搬運" name="hasLargeItems" required>
           <div class="flex gap-4">
             <label class="flex items-center gap-2">

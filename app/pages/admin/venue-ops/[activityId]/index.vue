@@ -51,8 +51,6 @@ interface ActivityDetail {
     name?: string
   }>
   caseProgress?: ActivityCaseProgress
-  formLocked?: boolean
-  canReopenForm?: boolean
   attachments?: ActivityAttachment[]
 }
 
@@ -88,7 +86,6 @@ interface PersonnelSectionPayload {
 }
 
 const route = useRoute()
-const notificationStore = useNotificationStore()
 const activityId = computed(() => route.params.activityId as string)
 const venueOpsListRoute = computed(() => {
   const date = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date
@@ -98,10 +95,9 @@ const venueOpsListRoute = computed(() => {
     : { path: '/admin/venue-ops' }
 })
 
-const { data: activity, status, error, refresh: refreshActivity } = useFetch<ActivityDetail>(
+const { data: activity, status, error } = useFetch<ActivityDetail>(
   computed(() => `/api/admin/venue-ops/activities/${activityId.value}`),
 )
-const reopeningForm = ref(false)
 
 const { data: vehicleSection } = useFetch<VehicleSectionPayload>(
   computed(() => `/api/applications/${activityId.value}/vehicle`),
@@ -253,22 +249,6 @@ async function downloadLicensePlates() {
   URL.revokeObjectURL(url)
 }
 
-async function reopenApplicantForm() {
-  if (!activity.value?.canReopenForm || reopeningForm.value) return
-
-  reopeningForm.value = true
-  try {
-    await $fetch(`/api/admin/venue-ops/activities/${activityId.value}/reopen-form`, {
-      method: 'POST',
-    })
-    await refreshActivity()
-    notificationStore.add('success', '表單已重新開啟', '活動單位可再次編輯並重新送出申請。')
-  } catch (error: any) {
-    notificationStore.add('error', '重新開啟失敗', error?.data?.message || error?.message || '請稍後再試')
-  } finally {
-    reopeningForm.value = false
-  }
-}
 </script>
 
 <template>
@@ -308,17 +288,6 @@ async function reopenApplicantForm() {
             <p v-if="activity.caseProgress?.description" class="max-w-xs text-left text-xs text-gray-500 sm:text-right">
               {{ activity.caseProgress.description }}
             </p>
-            <button
-              v-if="activity.canReopenForm"
-              type="button"
-              class="inline-flex w-fit items-center gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-60"
-              :disabled="reopeningForm"
-              @click="reopenApplicantForm"
-            >
-              <LucideLoader2 v-if="reopeningForm" class="h-3.5 w-3.5 animate-spin" />
-              <LucideUnlockKeyhole v-else class="h-3.5 w-3.5" />
-              重新開啟表單
-            </button>
           </div>
         </div>
       </div>

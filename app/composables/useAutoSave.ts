@@ -28,10 +28,11 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
     return typeof id === 'string' && route.path.startsWith('/apply/') ? id : null
   })
   const editState = useApplicationEditState(applicationId)
+  const currentSection = computed(() => route.path.split('/').filter(Boolean).at(-1) ?? null)
   const canSave = computed(() =>
     (isRef(enabled) ? enabled.value : enabled)
     && (!applicationId.value || editState.status.value !== 'pending')
-    && !editState.formLocked.value,
+    && !editState.isSectionLocked(currentSection.value),
   )
 
   const isDirty = ref(false)

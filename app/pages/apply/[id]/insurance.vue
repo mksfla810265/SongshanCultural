@@ -226,7 +226,7 @@ const onSubmit = handleSubmit(
         </div>
       </FormSection>
 
-      <FormSection title="上傳保險資料" :completion-percent="completionPercent">
+      <FormSection title="上傳保險資料" access-key="insurance.policy" :completion-percent="completionPercent">
         <FormField label="保險單" name="policyFileId" required>
           <FileUpload
             v-model="policyFileId.value.value"

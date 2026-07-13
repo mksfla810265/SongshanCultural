@@ -105,7 +105,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
     <form @submit.prevent="onSubmit" class="space-y-6">
       <!-- 是否有戶外裝置 -->
-      <FormSection title="戶外裝置" :completion-percent="completionPercent">
+      <FormSection title="戶外裝置" access-key="outdoor.installations" :completion-percent="completionPercent">
         <FormField label="是否有戶外裝置" name="hasOutdoorInstallations" required help-text="如帳篷、意象裝置、裝飾透風帆布、氣偶、舞臺、售票亭等">
           <div class="flex items-center gap-6">
             <label class="flex items-center gap-2 cursor-pointer">
@@ -156,7 +156,7 @@ const onSubmit = handleSubmit(async (formValues) => {
       </FormSection>
 
       <!-- 戶外帳篷 -->
-      <FormSection title="戶外帳篷">
+      <FormSection title="戶外帳篷" access-key="outdoor.tent">
         <FormField label="是否於戶外搭設帳篷" name="hasOutdoorTent" required>
           <div class="flex items-center gap-6">
             <label class="flex items-center gap-2 cursor-pointer">
@@ -218,7 +218,7 @@ const onSubmit = handleSubmit(async (formValues) => {
       </FormSection>
 
       <!-- 裝置高度 -->
-      <FormSection title="裝置高度">
+      <FormSection title="裝置高度" access-key="outdoor.height">
         <FormField label="戶外裝置高度是否超過2公尺" name="heightOver2m" required>
           <div class="flex items-center gap-6">
             <label class="flex items-center gap-2 cursor-pointer">
@@ -259,7 +259,7 @@ const onSubmit = handleSubmit(async (formValues) => {
       </FormSection>
 
       <!-- 颱風配合 -->
-      <FormSection title="颱風應變">
+      <FormSection title="颱風應變" access-key="outdoor.typhoon">
         <FormField label="颱風配合確認" name="typhoonCooperation" required>
           <label class="flex items-start gap-3 cursor-pointer">
             <input

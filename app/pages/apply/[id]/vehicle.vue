@@ -9,7 +9,7 @@ definePageMeta({ layout: 'applicant' })
 const route = useRoute()
 const applicationId = route.params.id as string
 const editState = useApplicationEditState(applicationId)
-const formLocked = editState.formLocked
+const formLocked = computed(() => editState.isSectionLocked('vehicle'))
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/vehicle`)
 
@@ -190,7 +190,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
     <form @submit.prevent="onSubmit" class="space-y-6">
       <!-- Needs Vehicle Access -->
-      <FormSection title="車輛進出需求" :completion-percent="completionPercent">
+      <FormSection title="車輛進出需求" access-key="vehicle.demand" :completion-percent="completionPercent">
         <label class="flex items-center gap-3 rounded-lg border border-gray-200 p-4 cursor-pointer hover:bg-gray-50">
           <input
             type="checkbox"
@@ -206,7 +206,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
       <ConditionalField :visible="needsVehicleAccess.value.value === true">
         <!-- Vehicle Rules Checklist -->
-        <FormSection title="車輛進場規範" description="以下規範須全部確認勾選" class="mt-6">
+        <FormSection title="車輛進場規範" access-key="vehicle.rules" description="以下規範須全部確認勾選" class="mt-6">
           <div class="space-y-3">
             <label
               v-for="item in vehicleRuleItems"
@@ -236,6 +236,7 @@ const onSubmit = handleSubmit(async (formValues) => {
         <!-- License Plates -->
         <FormSection
           title="車牌號碼"
+          access-key="vehicle.license-plates"
           description="請於進場3日前提供完整車牌號碼"
           class="mt-6"
         >

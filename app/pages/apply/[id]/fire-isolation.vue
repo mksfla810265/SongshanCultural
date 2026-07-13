@@ -103,7 +103,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
     <form @submit.prevent="onSubmit" class="space-y-6">
       <!-- 是否需要消防隔離 -->
-      <FormSection title="消防隔離需求">
+      <FormSection title="消防隔離需求" access-key="fire-isolation.demand">
         <FormField label="是否需要消防隔離" name="needsFireIsolation">
           <div class="flex items-center gap-6">
             <label class="flex items-center gap-2 cursor-pointer">
@@ -153,7 +153,7 @@ const onSubmit = handleSubmit(async (formValues) => {
         </FormSection>
 
         <!-- 現場管理人 -->
-        <FormSection title="現場管理人" class="mt-6">
+        <FormSection title="現場管理人" access-key="fire-isolation.site-manager" class="mt-6">
           <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <FormField label="姓名" name="siteManager.name" required>
               <input
@@ -176,7 +176,7 @@ const onSubmit = handleSubmit(async (formValues) => {
         </FormSection>
 
         <!-- 隔離時間 -->
-        <FormSection title="隔離時間" class="mt-6">
+        <FormSection title="隔離時間" access-key="fire-isolation.period" class="mt-6">
           <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 mb-4">
             <p class="text-xs text-amber-700">
               <LucideAlertTriangle class="inline h-3.5 w-3.5 mr-1" />
@@ -204,7 +204,7 @@ const onSubmit = handleSubmit(async (formValues) => {
         </FormSection>
 
         <!-- 木作施工 -->
-        <FormSection title="木作施工" class="mt-6">
+        <FormSection title="木作施工" access-key="fire-isolation.woodwork" class="mt-6">
           <FormField label="是否有木作施工" name="hasWoodwork" required>
             <div class="flex items-center gap-6">
               <label class="flex items-center gap-2 cursor-pointer">
@@ -245,7 +245,7 @@ const onSubmit = handleSubmit(async (formValues) => {
         </FormSection>
 
         <!-- 特效煙霧 -->
-        <FormSection title="特效煙霧" class="mt-6">
+        <FormSection title="特效煙霧" access-key="fire-isolation.smoke-effects" class="mt-6">
           <FormField label="是否使用特效煙霧" name="hasSmokeEffects" required>
             <div class="flex items-center gap-6">
               <label class="flex items-center gap-2 cursor-pointer">
@@ -286,7 +286,7 @@ const onSubmit = handleSubmit(async (formValues) => {
         </FormSection>
 
         <!-- 消防隔離原因 -->
-        <FormSection title="需啟動消防隔離的原因" class="mt-6">
+        <FormSection title="需啟動消防隔離的原因" access-key="fire-isolation.reasons" class="mt-6">
           <div class="space-y-3">
             <label class="flex items-center gap-3 cursor-pointer">
               <input
@@ -318,7 +318,7 @@ const onSubmit = handleSubmit(async (formValues) => {
         </FormSection>
 
         <!-- 安全責任確認 -->
-        <FormSection title="安全責任確認" class="mt-6">
+        <FormSection title="安全責任確認" access-key="fire-isolation.safety" class="mt-6">
           <FormField label="責任確認" name="safetyResponsibility" required>
             <label class="flex items-start gap-3 cursor-pointer">
               <input

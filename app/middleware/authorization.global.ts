@@ -1,0 +1,58 @@
+import { PERMISSION_MAP, type PermissionKey } from '~~/shared/constants/roles'
+
+interface ProtectedRoute {
+  prefix: string
+  permission: PermissionKey
+  areaLabel: string
+}
+
+const protectedRoutes: ProtectedRoute[] = [
+  { prefix: '/admin/operations', permission: 'operations:read', areaLabel: '維運作業' },
+  { prefix: '/admin/venue-ops', permission: 'venue-ops:read', areaLabel: '場務作業' },
+  { prefix: '/admin/security', permission: 'security:read', areaLabel: '保全作業' },
+  { prefix: '/admin/electrical', permission: 'electrical:read', areaLabel: '機電作業' },
+  { prefix: '/admin/business', permission: 'business:read', areaLabel: '業務作業' },
+  { prefix: '/admin/search', permission: 'search:read', areaLabel: '活動查詢' },
+  { prefix: '/admin/visitor-count', permission: 'visitor-count:read', areaLabel: '參觀人數' },
+  { prefix: '/admin/anomaly', permission: 'anomaly:read', areaLabel: '異常通報' },
+  { prefix: '/admin/daily', permission: 'daily:read', areaLabel: '每日作業' },
+  { prefix: '/admin/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
+]
+
+export default defineNuxtRouteMiddleware((to) => {
+  const authStore = useAuthStore()
+
+  if (to.path === '/apply' || to.path.startsWith('/apply/')) {
+    if (authStore.roles.some((role) => ['applicant', 'admin'].includes(role))) return
+
+    throw createError({
+      statusCode: 403,
+      statusMessage: '您無權限進入此頁面',
+      message: '目前帳號沒有「活動單位申請」的瀏覽權限。',
+      fatal: true,
+    })
+  }
+
+  if (!to.path.startsWith('/admin')) return
+
+  const rule = protectedRoutes.find(({ prefix }) =>
+    to.path === prefix || to.path.startsWith(`${prefix}/`),
+  )
+
+  const allowedRoles = rule
+    ? PERMISSION_MAP[rule.permission]
+    : Object.keys(PERMISSION_MAP)
+        .filter((key) => key.endsWith(':read') && key !== 'applications:read')
+        .flatMap((key) => PERMISSION_MAP[key as PermissionKey])
+
+  if (authStore.roles.some((role) => allowedRoles.includes(role))) return
+
+  throw createError({
+    statusCode: 403,
+    statusMessage: '您無權限進入此頁面',
+    message: rule
+      ? `目前帳號沒有「${rule.areaLabel}」的瀏覽權限。`
+      : '目前帳號沒有後台管理權限。',
+    fatal: true,
+  })
+})

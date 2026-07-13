@@ -37,6 +37,17 @@ function sectionPath(key: string): string {
   return key.replace(/([A-Z])/g, '-$1').toLowerCase()
 }
 
+function isSectionLocked(key: string): boolean {
+  const app = application.value as any
+  const path = sectionPath(key)
+
+  if (typeof app?.sectionLocks?.[path] === 'boolean') {
+    return app.sectionLocks[path]
+  }
+
+  return formLocked.value
+}
+
 async function submitApplication() {
   if (formLocked.value) {
     useNotificationStore().add('warning', '申請已送出', '此申請目前僅可檢視，後台重新開啟後才可再次送出。')
@@ -92,9 +103,14 @@ async function submitApplication() {
             :to="`/apply/${applicationId}/${sectionPath(section.key)}`"
             class="text-sm text-teal-600 hover:text-teal-700"
           >
-            {{ formLocked ? '檢視' : '編輯' }}
+            {{ isSectionLocked(section.key) ? '檢視' : '編輯' }}
           </NuxtLink>
         </div>
+      </div>
+
+      <div v-if="formLocked" class="mt-6 flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        <LucideLock class="mt-0.5 h-4 w-4 shrink-0" />
+        <p>目前所有申請頁面皆已鎖定，僅可檢視；如需修改，請等待維運人員開放對應頁面。</p>
       </div>
 
       <div v-if="!formLocked" class="mt-8 rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
@@ -110,10 +126,6 @@ async function submitApplication() {
               前往協調會議紀錄
             </NuxtLink>
           </div>
-        </div>
-        <div v-if="formLocked" class="mt-4 flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          <LucideLock class="mt-0.5 h-4 w-4 shrink-0" />
-          <p>此申請已送出，目前僅可檢視；如需修改或重新送出，請等待後台人員重新開啟表單。</p>
         </div>
         <div class="mt-4 flex gap-3">
           <NuxtLink

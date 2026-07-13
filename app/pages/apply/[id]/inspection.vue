@@ -171,7 +171,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
     <form @submit.prevent="onSubmit" class="space-y-6">
       <!-- 進場階段 -->
-      <FormSection title="進場階段" :completion-percent="completionPercent">
+      <FormSection title="進場階段" access-key="inspection.move-in" :completion-percent="completionPercent">
         <div class="space-y-5">
           <FormField label="場地點交時間" name="venueHandoverTime" required help-text="最早上午 8 時">
             <input
@@ -239,7 +239,7 @@ const onSubmit = handleSubmit(async (formValues) => {
       </FormSection>
 
       <!-- 活動期間 -->
-      <FormSection title="活動期間">
+      <FormSection title="活動期間" access-key="inspection.event">
         <FormField label="場地安檢時間" name="safetyInspectionTime" required help-text="消防安全和動線檢核，約需 30 分鐘">
           <input
             v-model="safetyInspectionTime.value.value"
@@ -250,7 +250,7 @@ const onSubmit = handleSubmit(async (formValues) => {
       </FormSection>
 
       <!-- 撤場階段 -->
-      <FormSection title="撤場階段">
+      <FormSection title="撤場階段" access-key="inspection.move-out">
         <div class="space-y-5">
           <FormField label="斷網路時間" name="networkDisconnectTime">
             <input

@@ -551,7 +551,7 @@ const onSubmit = handleSubmit(
       </FormSection>
 
       <FormSection title="消防文件上傳" :completion-percent="completionPercent" :collapsible="false">
-        <FormField label="消防防護計畫檔案" name="evacuationPlanFileId" required>
+        <FormField label="消防防護計畫檔案" name="evacuationPlanFileId" access-key="fire-protection.evacuation-plan" required>
           <FileUpload
             v-model="evacuationPlanFileId.value.value"
             :application-id="applicationId"
@@ -565,6 +565,7 @@ const onSubmit = handleSubmit(
 
         <FormField
           v-if="requiresFireTeam"
+          access-key="fire-protection.personnel-deployment"
           label="消防編組人員配置圖"
           name="personnelDeploymentFileId"
           required
@@ -584,6 +585,7 @@ const onSubmit = handleSubmit(
       <FormSection
         v-if="requiresFireTeam"
         title="消防編組人員"
+        access-key="fire-protection.fire-team"
         description="活動期間連續超過 7 天，以下消防編組人員皆為必填。"
         :collapsible="false"
       >

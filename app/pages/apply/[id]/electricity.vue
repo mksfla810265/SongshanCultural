@@ -537,7 +537,7 @@ const onSubmit = handleSubmit(
     </div>
 
     <form class="space-y-6" @submit.prevent="onSubmit">
-      <FormSection title="用電需求">
+      <FormSection title="用電需求" access-key="electricity.demand">
         <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
           <input
             v-model="needsElectricity.value.value"
@@ -552,7 +552,7 @@ const onSubmit = handleSubmit(
       </FormSection>
 
       <ConditionalField :visible="needsElectricity.value.value === true">
-        <FormSection title="電氣技師資料" class="mt-6">
+        <FormSection title="電氣技師資料" access-key="electricity.electrician" class="mt-6">
           <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <FormField label="電氣技師姓名" name="electricianName" required>
               <input
@@ -585,7 +585,7 @@ const onSubmit = handleSubmit(
           </FormField>
         </FormSection>
 
-        <FormSection title="預估用電量" class="mt-6" :completion-percent="powerEstimateCompletionPercent">
+        <FormSection title="預估用電量" access-key="electricity.estimates" class="mt-6" :completion-percent="powerEstimateCompletionPercent">
           <p v-if="!hasBasicInfoVenueSlots" class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             請先於基本資料填寫申請場地與進場、活動、撤場時段。
           </p>
@@ -649,7 +649,7 @@ const onSubmit = handleSubmit(
           </div>
         </FormSection>
 
-        <FormSection title="24 小時用電" class="mt-6">
+        <FormSection title="24 小時用電" access-key="electricity.twenty-four-hour" class="mt-6">
           <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
             <input
               v-model="needs24Hour.value.value"
@@ -688,7 +688,7 @@ const onSubmit = handleSubmit(
           </ConditionalField>
         </FormSection>
 
-        <FormSection title="戶外用電" class="mt-6">
+        <FormSection title="戶外用電" access-key="electricity.outdoor-power" class="mt-6">
           <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
             <input
               v-model="needsOutdoorPower.value.value"
@@ -727,7 +727,7 @@ const onSubmit = handleSubmit(
           </ConditionalField>
         </FormSection>
 
-        <FormSection title="用電用途" class="mt-6">
+        <FormSection title="用電用途" access-key="electricity.purposes" class="mt-6">
           <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <label
               v-for="item in purposeItems"
@@ -754,7 +754,7 @@ const onSubmit = handleSubmit(
           </FormField>
         </FormSection>
 
-        <FormSection title="少量電氣設備" class="mt-6">
+        <FormSection title="少量電氣設備" access-key="electricity.small-equipment" class="mt-6">
           <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
             <input
               v-model="smallEquipmentOnly.value.value"
@@ -851,7 +851,7 @@ const onSubmit = handleSubmit(
           </ConditionalField>
         </FormSection>
 
-        <FormSection title="用電規則確認" class="mt-6">
+        <FormSection title="用電規則確認" access-key="electricity.rules" class="mt-6">
           <label class="flex items-start gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
             <input
               v-model="cableFixedToWall.value.value"

@@ -5,10 +5,11 @@ const uiStore = useUiStore()
 
 const applicationId = computed(() => route.params.id as string | undefined)
 const editState = useApplicationEditState(applicationId)
-const formLocked = editState.formLocked
+const currentSection = computed(() => route.path.split('/').filter(Boolean).at(-1) ?? null)
+const sectionLocked = computed(() => editState.isSectionLocked(currentSection.value))
 
 function blockReadonlyInteraction(event: Event) {
-  if (!formLocked.value) return
+  if (!sectionLocked.value) return
 
   const target = event.target as HTMLElement | null
   if (!target) return
@@ -95,7 +96,7 @@ function blockReadonlyInteraction(event: Event) {
       <main class="flex-1 lg:ml-64">
         <div
           class="mx-auto max-w-4xl p-4 lg:p-8"
-          :class="{ 'applicant-readonly': formLocked }"
+          :class="{ 'applicant-readonly': sectionLocked }"
           @click.capture="blockReadonlyInteraction"
           @input.capture="blockReadonlyInteraction"
           @change.capture="blockReadonlyInteraction"
@@ -104,12 +105,12 @@ function blockReadonlyInteraction(event: Event) {
           @drop.capture="blockReadonlyInteraction"
         >
           <div
-            v-if="formLocked"
+            v-if="sectionLocked"
             class="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
           >
             <div class="flex items-start gap-2">
               <LucideLock class="mt-0.5 h-4 w-4 shrink-0" />
-              <p>此申請已送出，目前僅可檢視表單內容；如需修改，請等待後台人員重新開啟表單。</p>
+              <p>此頁面目前已鎖定，僅可檢視內容；如需修改，請等待維運人員開放此頁面。</p>
             </div>
           </div>
           <slot />

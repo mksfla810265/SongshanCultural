@@ -6,6 +6,7 @@ const props = withDefaults(
     defaultOpen?: boolean
     collapsible?: boolean
     completionPercent?: number
+    accessKey?: string
   }>(),
   {
     defaultOpen: true,
@@ -14,6 +15,10 @@ const props = withDefaults(
 )
 
 const isOpen = ref(props.defaultOpen)
+const route = useRoute()
+const applicationId = computed(() => route.params.id as string | undefined)
+const editState = useApplicationEditState(applicationId)
+const accessLocked = computed(() => Boolean(props.accessKey) && editState.isBlockLocked(props.accessKey))
 
 function toggle() {
   if (!props.collapsible) return
@@ -26,6 +31,30 @@ const badgeClasses = computed(() => {
     ? 'bg-success/10 text-success'
     : 'bg-secondary-100 text-secondary-700'
 })
+
+function blockReadonlyInteraction(event: Event) {
+  if (!accessLocked.value) return
+
+  const target = event.target as HTMLElement | null
+  if (!target) return
+
+  if (event.type === 'dragover' || event.type === 'drop') {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+
+  if (target.closest('[data-readonly-allowed], a')) return
+
+  const writeTarget = target.closest(
+    'input:not([type="hidden"]), select, textarea, button, [role="button"], [data-readonly-block]',
+  )
+  if (!writeTarget) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  if ('stopImmediatePropagation' in event) event.stopImmediatePropagation()
+}
 </script>
 
 <template>
@@ -39,6 +68,13 @@ const badgeClasses = computed(() => {
     >
       <div class="flex items-center gap-3">
         <h3 class="text-base font-semibold text-neutral-800">{{ title }}</h3>
+        <span
+          v-if="accessLocked"
+          class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700"
+        >
+          <LucideLock class="size-3" />
+          已鎖定
+        </span>
         <span
           v-if="completionPercent != null"
           class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
@@ -67,10 +103,45 @@ const badgeClasses = computed(() => {
       :class="isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'"
     >
       <div class="overflow-hidden">
-        <div class="space-y-5 px-5 pb-5 pt-4">
+        <div
+          class="space-y-5 px-5 pb-5 pt-4"
+          :class="{ 'form-access-readonly': accessLocked }"
+          @click.capture="blockReadonlyInteraction"
+          @input.capture="blockReadonlyInteraction"
+          @change.capture="blockReadonlyInteraction"
+          @submit.capture="blockReadonlyInteraction"
+          @dragover.capture="blockReadonlyInteraction"
+          @drop.capture="blockReadonlyInteraction"
+        >
           <slot />
         </div>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+:deep(.form-access-readonly input:not([type="hidden"])),
+:deep(.form-access-readonly select),
+:deep(.form-access-readonly textarea) {
+  pointer-events: none;
+  background-color: rgb(249 250 251);
+  color: rgb(75 85 99);
+}
+
+:deep(.form-access-readonly input[type="checkbox"]),
+:deep(.form-access-readonly input[type="radio"]) {
+  opacity: 0.65;
+}
+
+:deep(.form-access-readonly button:not([data-readonly-allowed])),
+:deep(.form-access-readonly [role="button"]:not([data-readonly-allowed])),
+:deep(.form-access-readonly [data-readonly-block]),
+:deep(.form-access-readonly label:has(input:not([type="hidden"]))) {
+  pointer-events: none;
+}
+
+:deep(.form-access-readonly button:not([data-readonly-allowed])) {
+  opacity: 0.55;
+}
+</style>

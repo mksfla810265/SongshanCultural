@@ -3,8 +3,10 @@ const props = withDefaults(defineProps<{
   activityId: string
   basePath: '/admin/operations' | '/admin/venue-ops'
   title?: string
+  date?: string
 }>(), {
   title: '操作項目',
+  date: '',
 })
 
 const sections = computed(() => [
@@ -16,9 +18,27 @@ const sections = computed(() => [
   { key: 'violation', label: '違規紀錄', icon: 'AlertTriangle', description: '違規事項與處理紀錄' },
   { key: 'anomaly', label: '異常通報', icon: 'ClipboardList', description: '新增與追蹤活動異常工單' },
   ...(props.basePath === '/admin/operations'
-    ? [{ key: 'meeting', label: '協調會議', icon: 'MessageSquare', description: '協調會議紀錄與簽署檔案' }]
+    ? [
+        { key: 'meeting', label: '協調會議', icon: 'MessageSquare', description: '協調會議紀錄與簽署檔案' },
+        { key: 'form-access', label: '表單開放管理', icon: 'ListChecks', description: '逐頁開放或鎖定活動單位表單' },
+      ]
     : []),
 ])
+
+function sectionRoute(sectionKey: string) {
+  if (sectionKey === 'anomaly') {
+    return { path: '/admin/anomaly', query: { activityId: props.activityId } }
+  }
+
+  if (sectionKey === 'form-access') {
+    return {
+      path: `${props.basePath}/${props.activityId}/${sectionKey}`,
+      query: props.date ? { date: props.date } : undefined,
+    }
+  }
+
+  return `${props.basePath}/${props.activityId}/${sectionKey}`
+}
 </script>
 
 <template>
@@ -28,9 +48,7 @@ const sections = computed(() => [
       <NuxtLink
         v-for="section in sections"
         :key="section.key"
-        :to="section.key === 'anomaly'
-          ? { path: '/admin/anomaly', query: { activityId: props.activityId } }
-          : `${props.basePath}/${props.activityId}/${section.key}`"
+        :to="sectionRoute(section.key)"
         class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm transition-all hover:border-teal-200 hover:shadow-md"
       >
         <component :is="`Lucide${section.icon}`" class="h-6 w-6 text-teal-600" />

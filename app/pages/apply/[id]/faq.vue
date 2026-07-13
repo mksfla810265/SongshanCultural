@@ -90,7 +90,7 @@ const onSubmit = handleSubmit(async (formValues) => {
     </div>
 
     <form @submit.prevent="onSubmit" class="space-y-6">
-      <FormSection title="其他疑問或特殊需求">
+      <FormSection title="其他疑問或特殊需求" access-key="faq.special-requests">
         <FormField label="其他疑問或特殊需求" name="specialRequests" help-text="如有場地使用上的特殊需求或疑問，請在此說明">
           <textarea
             v-model="specialRequests.value.value"
@@ -101,7 +101,7 @@ const onSubmit = handleSubmit(async (formValues) => {
         </FormField>
       </FormSection>
 
-      <FormSection title="系統建議">
+      <FormSection title="系統建議" access-key="faq.system-feedback">
         <FormField label="對此系統的建議" name="systemFeedback" help-text="您的意見有助於我們改善系統使用體驗">
           <textarea
             v-model="systemFeedback.value.value"
