@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
+import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
 
 definePageMeta({ layout: 'admin' })
 
@@ -58,6 +59,7 @@ interface ActivityDetail {
     name?: string
   }>
   coordinationMeeting?: CoordinationMeeting
+  caseProgress?: ActivityCaseProgress
   attachments?: ActivityAttachment[]
 }
 
@@ -380,9 +382,20 @@ async function saveMeetingTime() {
             <h1 class="text-2xl font-bold text-gray-900">{{ activity.activityName || '未命名活動' }}</h1>
             <p class="mt-1 text-sm text-gray-500">{{ activity.organizationName || '-' }}</p>
           </div>
-          <span class="inline-flex w-fit rounded-md bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
-            活動編碼 #{{ activity.id }}
-          </span>
+          <div class="flex flex-col items-start gap-2 sm:items-end">
+            <span class="inline-flex w-fit rounded-md bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
+              活動編碼 #{{ activity.id }}
+            </span>
+            <span
+              class="inline-flex w-fit rounded-md px-2.5 py-1 text-xs font-semibold ring-1"
+              :class="activityCaseProgressClass(activity.caseProgress)"
+            >
+              {{ activityCaseProgressLabel(activity.caseProgress) }}
+            </span>
+            <p v-if="activity.caseProgress?.description" class="max-w-xs text-left text-xs text-gray-500 sm:text-right">
+              {{ activity.caseProgress.description }}
+            </p>
+          </div>
         </div>
       </div>
 

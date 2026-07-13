@@ -2,6 +2,7 @@
 import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
 import type { Role } from '~~/shared/constants/roles'
+import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
 
 definePageMeta({ layout: 'admin' })
 
@@ -50,6 +51,7 @@ interface AssignedActivity {
   activityType?: string
   admissionType?: string
   activityDescription?: string
+  caseProgress?: ActivityCaseProgress
   assignments?: ActivityAssignment[]
 }
 
@@ -90,7 +92,7 @@ const hasMailTemplateCredential = computed(() =>
 
 const canCopyMailTemplate = computed(() => hasMailTemplateCredential.value && !mailTemplateSaving.value)
 
-const { data: rawActivities, status, error } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
+const { data: rawActivities, status, error, refresh: refreshActivities } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
   query: computed(() => ({ date: selectedDate.value })),
   watch: [selectedDate],
   default: () => [],
@@ -449,6 +451,7 @@ async function copyMailTemplate() {
 
     mailTemplatePasswordInput.value = password
     copiedTemplateActivityId.value = activity.id
+    await refreshActivities()
     notificationStore.add('success', '信件模板已複製', '活動單位密碼已同步更新，可直接貼到 email 內文。', 2500)
     closeMailTemplateModal(true)
     window.setTimeout(() => {
@@ -598,6 +601,13 @@ async function copyMailTemplate() {
             <div>
               <div class="flex flex-wrap items-center gap-2">
                 <h3 class="font-semibold text-gray-900">{{ activity.activityName || '未命名活動' }}</h3>
+                <span
+                  class="inline-flex w-fit rounded-md px-2.5 py-1 text-xs font-semibold ring-1"
+                  :class="activityCaseProgressClass(activity.caseProgress)"
+                  :title="activity.caseProgress?.description"
+                >
+                  {{ activityCaseProgressLabel(activity.caseProgress) }}
+                </span>
               </div>
               <p class="mt-1 text-sm text-gray-500">{{ activity.organizationName || '-' }}</p>
             </div>
