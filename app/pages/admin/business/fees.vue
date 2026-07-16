@@ -13,7 +13,7 @@ const { data: feesData, status } = useFetch('/api/admin/business/fees', {
   <div>
     <div class="mb-6">
       <h1 class="text-2xl font-bold text-gray-900">租燈和垃圾清運費用</h1>
-      <p class="mt-1 text-sm text-gray-500">同步場務借用單與加購垃圾袋頁面資料</p>
+      <p class="mt-1 text-sm text-gray-500">同步場務借用單與收費項目頁面資料</p>
     </div>
 
     <!-- Search -->
@@ -77,11 +77,11 @@ const { data: feesData, status } = useFetch('/api/admin/business/fees', {
           <div class="rounded-lg bg-green-50 p-4">
             <div class="flex items-center gap-2 mb-2">
               <LucideTrash2 class="h-5 w-5 text-green-600" />
-              <h4 class="font-medium text-green-900">加購垃圾袋</h4>
+              <h4 class="font-medium text-green-900">垃圾袋收費</h4>
             </div>
             <div class="grid gap-4 sm:grid-cols-3">
               <div>
-                <span class="text-xs text-green-600">加購數量</span>
+                <span class="text-xs text-green-600">淨數量</span>
                 <p class="text-lg font-bold text-green-900">
                   {{ item.garbageBags?.quantity ?? 0 }} 個
                   <span class="text-xs font-normal text-green-500">(系統自動填入)</span>

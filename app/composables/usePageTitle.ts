@@ -38,12 +38,12 @@ const ACTIVITY_SECTION_TITLES: Record<string, string> = {
   anomalies: '活動異常紀錄',
   equipment: '借用單',
   'form-access': '表單開放管理',
-  garbage: '加購垃圾袋',
+  charges: '收費項目',
   handover: '場地設備點交／點回',
   meeting: '協調會議紀錄',
   power: '接拆電',
   safety: '安檢',
-  violation: '勸導單',
+  violation: '違規紀錄',
 }
 
 function normalizePath(path: string) {

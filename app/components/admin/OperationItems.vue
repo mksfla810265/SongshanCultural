@@ -16,7 +16,7 @@ const sections = computed(() => [
   { key: 'power', label: '接拆電', icon: 'Zap', description: '接電、拆電與用電確認' },
   { key: 'safety', label: '公安檢查', icon: 'ShieldCheck', description: '公安與安全檢查紀錄' },
   { key: 'equipment', label: '借用單', icon: 'Package', description: '設備借用、歸還與簽名紀錄' },
-  { key: 'garbage', label: '垃圾袋', icon: 'Trash2', description: '垃圾袋加購與數量紀錄' },
+  { key: 'charges', label: '收費項目', icon: 'Receipt', description: '垃圾袋購買、退回與收費紀錄' },
   { key: 'violation', label: '違規紀錄', icon: 'AlertTriangle', description: '違規事項與處理紀錄' },
   ...(can('read', 'anomaly')
     ? [{ key: 'anomalies', label: '活動異常紀錄', icon: 'MessageSquareWarning', description: '記錄活動異常、照片與協作留言' }]
@@ -30,7 +30,7 @@ const sections = computed(() => [
 ])
 
 function sectionRoute(sectionKey: string) {
-  if (sectionKey === 'form-access' || sectionKey === 'anomalies') {
+  if (sectionKey === 'form-access' || sectionKey === 'anomalies' || sectionKey === 'charges') {
     return {
       path: `${props.basePath}/${props.activityId}/${sectionKey}`,
       query: props.date ? { date: props.date } : undefined,

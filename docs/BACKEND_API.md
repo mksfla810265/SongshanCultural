@@ -767,8 +767,8 @@ POST /admin/venue-ops/{activityId}/{section}
 | `power` | 接拆電 |
 | `safety` | 安檢 |
 | `equipment` | 設備租借 |
-| `garbage` | 加購垃圾袋 |
-| `violation` | 勸導單 |
+| `charges` | 收費項目（目前僅垃圾袋） |
+| `violation` | 違規紀錄（勸導單／履約單） |
 | `meeting` | 協調會議紀錄 |
 
 ##### handover (點交點回)
@@ -836,30 +836,46 @@ POST /admin/venue-ops/{activityId}/{section}
 }
 ```
 
-##### garbage (加購垃圾袋)
+##### charges (收費項目)
+
+目前收費項目僅有垃圾袋，每份固定 500 元。前端只需傳操作類型與數量，單價、總額及時間皆由後端產生；退回數量不受既有購買數量限制。
+
 ```json
 {
-  "entries": [
-    {
-      "quantity": 5,
-      "unitPrice": 500,
-      "total": 2500,
-      "timestamp": "2026-05-01T15:00:00+08:00",
-      "applicantSignature": "data:image/png;base64,..."
-    }
-  ]
+  "action": "purchase" | "return",
+  "quantity": 5
 }
 ```
 
-##### violation (勸導單)
+GET 回傳該活動的所有購買與退回紀錄；每筆資料包含 `action`、`quantity`、`unitPrice`、`total` 及 `timestamp`。
+
+##### violation (違規紀錄)
+
+勸導單不包含罰則：
+
 ```json
 {
+  "documentType": "advisory",
   "violationTime": "2026-05-01T16:30:00+08:00",
-  "reason": "工作人員吸菸或喝酒",
+  "reason": "請保持逃生通道暢通",
   "issuedBy": "王場務",
-  "applicantSignature": "data:image/png;base64,..."
+  "penaltyAmount": null
 }
 ```
+
+履約單必須填寫大於 0 的整數罰則金額：
+
+```json
+{
+  "documentType": "contract",
+  "violationTime": "2026-05-01T17:00:00+08:00",
+  "reason": "未依規定完成場地復原",
+  "issuedBy": "王場務",
+  "penaltyAmount": 15000
+}
+```
+
+`GET` 回傳所有紀錄，依建立時間由新到舊排列；前端依 `documentType` 分為勸導單與履約單區塊，並加總所有履約單的 `penaltyAmount`。
 
 ##### meeting (協調會議紀錄)
 ```json
