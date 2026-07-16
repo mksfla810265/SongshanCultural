@@ -1,0 +1,98 @@
+import { FORM_STEPS } from '~~/shared/constants/form-steps'
+
+const STATIC_PAGE_TITLES: Record<string, string> = {
+  '/': '首頁',
+  '/login': '登入',
+  '/apply': '場地使用申請',
+  '/admin': '總覽',
+  '/admin/accounts': '帳號管理',
+  '/admin/operations': '被指派活動',
+  '/admin/operations/accounts': '帳號管理',
+  '/admin/operations/assignments': '活動單位指派',
+  '/admin/operations/case-closure': '結案作業',
+  '/admin/venue-ops': '場務活動查詢',
+  '/admin/venue-ops/accounts': '帳號管理',
+  '/admin/venue-ops/calendar': '檔期行事曆',
+  '/admin/venue-ops/schedule': '場務排班',
+  '/admin/security': '場地使用負責人員',
+  '/admin/security/accounts': '帳號管理',
+  '/admin/security/handover-schedule': '點交點回時程表',
+  '/admin/security/personnel': '場地使用負責人員',
+  '/admin/electrical': '機電時程表',
+  '/admin/electrical/accounts': '帳號管理',
+  '/admin/electrical/air-conditioning': '空調',
+  '/admin/electrical/pond': '生態池水位',
+  '/admin/electrical/schedule': '機電時程表',
+  '/admin/electrical/staff-schedule': '機電排班',
+  '/admin/business': '場地實際使用時間表',
+  '/admin/business/accounts': '帳號管理',
+  '/admin/business/fees': '租燈和垃圾清運費用',
+  '/admin/business/usage-times': '場地實際使用時間表',
+  '/admin/business/verify': '活動單位申請核准',
+  '/admin/daily': '每日活動',
+  '/admin/search': '活動單位資料查詢',
+  '/admin/visitor-count': '人流統計',
+}
+
+const ACTIVITY_SECTION_TITLES: Record<string, string> = {
+  anomalies: '活動異常紀錄',
+  equipment: '借用單',
+  'form-access': '表單開放管理',
+  garbage: '加購垃圾袋',
+  handover: '場地設備點交／點回',
+  meeting: '協調會議紀錄',
+  power: '接拆電',
+  safety: '安檢',
+  violation: '勸導單',
+}
+
+function normalizePath(path: string) {
+  const cleanPath = path.split('?')[0].split('#')[0]
+  return cleanPath.length > 1 ? cleanPath.replace(/\/+$/, '') : cleanPath
+}
+
+export function resolvePageTitle(path: string): string | null {
+  const normalizedPath = normalizePath(path)
+  const staticTitle = STATIC_PAGE_TITLES[normalizedPath]
+
+  if (staticTitle) return staticTitle
+
+  const applicationMatch = normalizedPath.match(/^\/apply\/[^/]+\/([^/]+)$/)
+  if (applicationMatch) {
+    const sectionKey = applicationMatch[1]
+
+    if (sectionKey === 'preview') return '送出前確認'
+    if (sectionKey === 'promotion') return '場地檢查'
+
+    return FORM_STEPS.find(step => step.key === sectionKey)?.label ?? null
+  }
+
+  if (/^\/admin\/operations\/case-closure\/[^/]+$/.test(normalizedPath)) {
+    return '結案資訊'
+  }
+
+  const activityMatch = normalizedPath.match(/^\/admin\/(?:operations|venue-ops)\/[^/]+(?:\/([^/]+))?$/)
+  if (activityMatch) {
+    const sectionKey = activityMatch[1]
+    return sectionKey ? ACTIVITY_SECTION_TITLES[sectionKey] ?? null : '活動詳情'
+  }
+
+  return null
+}
+
+export function usePageTitle() {
+  const route = useRoute()
+  const config = useRuntimeConfig()
+  const appName = String(config.public.appName)
+
+  const pageName = computed(() => {
+    const metaTitle = route.meta.title
+    return typeof metaTitle === 'string' && metaTitle.trim()
+      ? metaTitle
+      : resolvePageTitle(route.path)
+  })
+
+  useHead(() => ({
+    title: pageName.value ? `${pageName.value} | ${appName}` : appName,
+  }))
+}

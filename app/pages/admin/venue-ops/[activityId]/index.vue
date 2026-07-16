@@ -87,6 +87,10 @@ interface PersonnelSectionPayload {
 
 const route = useRoute()
 const activityId = computed(() => route.params.activityId as string)
+const selectedDate = computed(() => {
+  const date = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date
+  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : ''
+})
 const venueOpsListRoute = computed(() => {
   const date = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date
 
@@ -422,6 +426,7 @@ async function downloadLicensePlates() {
       <OperationItems
         :activity-id="activityId"
         base-path="/admin/venue-ops"
+        :date="selectedDate"
       />
     </template>
   </div>

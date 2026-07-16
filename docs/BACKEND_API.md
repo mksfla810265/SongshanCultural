@@ -139,6 +139,7 @@ X-Per-Page: 20
 | `electrical` | electrical, admin | electrical, admin |
 | `business` | business, admin | business, admin |
 | `case-closure` | case_closure, business, admin | case_closure, admin |
+| `anomaly` | 全部內部角色 | 全部內部角色 |
 | `search` | business, admin | - |
 | `daily` | 全部內部角色 | - |
 | `visitor-count` | venue_ops, business, admin | venue_ops, admin |
@@ -1084,7 +1085,60 @@ POST /admin/case-closure/{activityId}/approve
 
 ---
 
-### 6.6 活動單位查詢（search）
+### 6.6 活動異常紀錄（activity anomalies）
+
+```
+GET  /admin/activities/{activityId}/anomalies
+POST /admin/activities/{activityId}/anomalies
+PUT  /admin/activities/{activityId}/anomalies/{anomalyId}
+POST /admin/activities/{activityId}/anomalies/{anomalyId}/comments
+PUT  /admin/activities/{activityId}/anomalies/{anomalyId}/comments/{commentId}
+```
+
+新增異常紀錄：
+
+```json
+{
+  "occurredOn": "2026-07-16",
+  "occurredTime": "14:30",
+  "subject": "一號倉庫空調設備異常",
+  "location": "一號倉庫",
+  "description": "現場發現設備異常。",
+  "photoFileIds": ["file_photo_1"]
+}
+```
+
+`location` 必須是該活動 `venues[].name` 中的場地名稱，或固定選項 `其他`。`GET` 回應的活動資料包含已申請場地：
+
+```json
+{
+  "activity": {
+    "id": "1",
+    "name": "春季展覽",
+    "organizationName": "ABC 文創",
+    "venues": [
+      { "id": "warehouse-1", "name": "一號倉庫" },
+      { "id": "baroque-garden", "name": "巴洛克花園" }
+    ]
+  },
+  "records": []
+}
+```
+
+新增留言：
+
+```json
+{
+  "message": "已通知現場人員持續追蹤。",
+  "photoFileIds": ["file_comment_photo_1"]
+}
+```
+
+新增與編輯紀錄時 `subject` 必填，最多 255 字。查詢回應包含活動資料、異常紀錄建立者、照片、留言建立者、留言照片，以及各項內容的 `canEdit`。建立者可編輯自己的紀錄或留言，`admin` 可編輯全部內容。異常紀錄最多 6 張照片，留言最多 4 張照片；照片須先透過 `POST /upload` 上傳。
+
+---
+
+### 6.7 活動單位查詢（search）
 
 ```
 GET /admin/search?q={keyword}
@@ -1109,7 +1163,7 @@ GET /admin/search?q={keyword}
 
 ---
 
-### 6.7 每日活動
+### 6.8 每日活動
 
 ```
 GET /admin/daily?date=2026-05-01
@@ -1133,7 +1187,7 @@ key 為場地 ID（見第 8 節場地常數）。
 
 ---
 
-### 6.8 人流統計
+### 6.9 人流統計
 
 ```
 GET  /admin/visitor-count?date=2026-05-01
@@ -1164,7 +1218,7 @@ Content-Type: multipart/form-data
 ```
 
 **限制**
-- 單檔最大 20MB
+- 單檔最大 25MB
 - 允許類型：
   - 圖片：jpeg, png, gif, webp
   - 文件：pdf, doc, docx, xls, xlsx, ppt, pptx
@@ -1392,6 +1446,10 @@ POST /audit/log
 - `GET /admin/case-closure/{activityId}`
 - `POST /admin/case-closure/{activityId}`
 - `POST /admin/case-closure/{activityId}/approve`
+
+### Admin - Activity Anomalies
+- `GET|POST /admin/activities/{activityId}/anomalies`
+- `POST /admin/activities/{activityId}/anomalies/{anomalyId}/comments`
 
 ### Admin - Others
 - `GET /admin/search`

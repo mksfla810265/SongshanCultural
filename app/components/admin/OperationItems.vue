@@ -9,6 +9,8 @@ const props = withDefaults(defineProps<{
   date: '',
 })
 
+const { can } = usePermission()
+
 const sections = computed(() => [
   { key: 'handover', label: '點交點回紀錄', icon: 'ClipboardCheck', description: '活動交接與現場確認紀錄' },
   { key: 'power', label: '接拆電', icon: 'Zap', description: '接電、拆電與用電確認' },
@@ -16,6 +18,9 @@ const sections = computed(() => [
   { key: 'equipment', label: '借用單', icon: 'Package', description: '設備借用、歸還與簽名紀錄' },
   { key: 'garbage', label: '垃圾袋', icon: 'Trash2', description: '垃圾袋加購與數量紀錄' },
   { key: 'violation', label: '違規紀錄', icon: 'AlertTriangle', description: '違規事項與處理紀錄' },
+  ...(can('read', 'anomaly')
+    ? [{ key: 'anomalies', label: '活動異常紀錄', icon: 'MessageSquareWarning', description: '記錄活動異常、照片與協作留言' }]
+    : []),
   ...(props.basePath === '/admin/operations'
     ? [
         { key: 'meeting', label: '協調會議', icon: 'MessageSquare', description: '協調會議紀錄與簽署檔案' },
@@ -25,7 +30,7 @@ const sections = computed(() => [
 ])
 
 function sectionRoute(sectionKey: string) {
-  if (sectionKey === 'form-access') {
+  if (sectionKey === 'form-access' || sectionKey === 'anomalies') {
     return {
       path: `${props.basePath}/${props.activityId}/${sectionKey}`,
       query: props.date ? { date: props.date } : undefined,

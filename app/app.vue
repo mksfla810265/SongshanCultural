@@ -1,3 +1,7 @@
+<script setup lang="ts">
+usePageTitle()
+</script>
+
 <template>
   <div>
     <NuxtRouteAnnouncer />
