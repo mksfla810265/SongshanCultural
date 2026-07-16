@@ -80,7 +80,6 @@ export type Resource =
   | 'security'
   | 'electrical'
   | 'business'
-  | 'anomaly'
   | 'search'
   | 'daily'
   | 'visitor-count'
@@ -114,24 +113,6 @@ export const PERMISSION_MAP: Record<PermissionKey, Role[]> = {
   'business:read': [...departmentRoleList('business'), 'admin'],
   'business:write': [...departmentRoleList('business'), 'admin'],
   'business:approve': ['business_manager', 'admin'],
-
-  'anomaly:read': [
-    ...departmentRoleList('operations'),
-    ...departmentRoleList('venue_ops'),
-    ...departmentRoleList('security'),
-    ...departmentRoleList('electrical'),
-    ...departmentRoleList('business'),
-    'admin',
-  ],
-  'anomaly:write': [
-    ...departmentRoleList('operations'),
-    ...departmentRoleList('venue_ops'),
-    ...departmentRoleList('security'),
-    ...departmentRoleList('electrical'),
-    ...departmentRoleList('business'),
-    'admin',
-  ],
-  'anomaly:approve': ['operations_manager', 'venue_ops', 'admin'],
 
   'search:read': ['business_manager', 'business_staff', 'admin'],
   'search:write': ['admin'],

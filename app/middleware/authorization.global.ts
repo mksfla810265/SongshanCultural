@@ -14,7 +14,6 @@ const protectedRoutes: ProtectedRoute[] = [
   { prefix: '/admin/business', permission: 'business:read', areaLabel: '業務作業' },
   { prefix: '/admin/search', permission: 'search:read', areaLabel: '活動查詢' },
   { prefix: '/admin/visitor-count', permission: 'visitor-count:read', areaLabel: '參觀人數' },
-  { prefix: '/admin/anomaly', permission: 'anomaly:read', areaLabel: '異常通報' },
   { prefix: '/admin/daily', permission: 'daily:read', areaLabel: '每日作業' },
   { prefix: '/admin/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
 ]

@@ -126,10 +126,6 @@ const navGroups = computed<NavItem[]>(() => {
     items.push({ label: '帳號管理', icon: 'users', to: '/admin/accounts', resource: 'admin' })
   }
 
-  if (can('read', 'anomaly')) {
-    items.push({ label: '工單', icon: 'alert-triangle', to: '/admin/anomaly', resource: 'anomaly' })
-  }
-
   if (can('read', 'search')) {
     items.push({ label: '活動查詢', icon: 'search', to: '/admin/search', resource: 'search' })
   }

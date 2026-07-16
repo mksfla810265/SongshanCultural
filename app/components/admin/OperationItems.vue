@@ -16,7 +16,6 @@ const sections = computed(() => [
   { key: 'equipment', label: '借用單', icon: 'Package', description: '設備借用、歸還與簽名紀錄' },
   { key: 'garbage', label: '垃圾袋', icon: 'Trash2', description: '垃圾袋加購與數量紀錄' },
   { key: 'violation', label: '違規紀錄', icon: 'AlertTriangle', description: '違規事項與處理紀錄' },
-  { key: 'anomaly', label: '異常通報', icon: 'ClipboardList', description: '新增與追蹤活動異常工單' },
   ...(props.basePath === '/admin/operations'
     ? [
         { key: 'meeting', label: '協調會議', icon: 'MessageSquare', description: '協調會議紀錄與簽署檔案' },
@@ -26,10 +25,6 @@ const sections = computed(() => [
 ])
 
 function sectionRoute(sectionKey: string) {
-  if (sectionKey === 'anomaly') {
-    return { path: '/admin/anomaly', query: { activityId: props.activityId } }
-  }
-
   if (sectionKey === 'form-access') {
     return {
       path: `${props.basePath}/${props.activityId}/${sectionKey}`,

@@ -97,14 +97,6 @@ const { data: todayActivities } = useFetch('/api/admin/venue-ops/today')
         </NuxtLink>
 
         <NuxtLink
-          to="/admin/anomaly"
-          class="flex items-center gap-3 rounded-lg border border-gray-100 p-4 transition-colors hover:bg-gray-50"
-        >
-          <LucideAlertTriangle class="h-5 w-5 text-teal-600" />
-          <span class="text-sm font-medium text-gray-700">異常通報</span>
-        </NuxtLink>
-
-        <NuxtLink
           v-if="can('read', 'search')"
           to="/admin/search"
           class="flex items-center gap-3 rounded-lg border border-gray-100 p-4 transition-colors hover:bg-gray-50"

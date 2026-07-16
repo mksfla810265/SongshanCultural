@@ -139,7 +139,6 @@ X-Per-Page: 20
 | `electrical` | electrical, admin | electrical, admin |
 | `business` | business, admin | business, admin |
 | `case-closure` | case_closure, business, admin | case_closure, admin |
-| `anomaly` | 全部內部角色 | 全部內部角色 |
 | `search` | business, admin | - |
 | `daily` | 全部內部角色 | - |
 | `visitor-count` | venue_ops, business, admin | venue_ops, admin |
@@ -1085,28 +1084,7 @@ POST /admin/case-closure/{activityId}/approve
 
 ---
 
-### 6.6 異常回報（anomaly）
-
-```
-GET  /admin/anomaly
-POST /admin/anomaly
-GET  /admin/anomaly/{id}
-```
-
-POST body：
-```json
-{
-  "date": "2026-05-01",
-  "time": "14:30",
-  "location": "一號倉庫",
-  "description": "...",
-  "photoFileIds": ["file_123", "file_456"]
-}
-```
-
----
-
-### 6.7 活動單位查詢（search）
+### 6.6 活動單位查詢（search）
 
 ```
 GET /admin/search?q={keyword}
@@ -1131,7 +1109,7 @@ GET /admin/search?q={keyword}
 
 ---
 
-### 6.8 每日活動
+### 6.7 每日活動
 
 ```
 GET /admin/daily?date=2026-05-01
@@ -1155,7 +1133,7 @@ key 為場地 ID（見第 8 節場地常數）。
 
 ---
 
-### 6.9 人流統計
+### 6.8 人流統計
 
 ```
 GET  /admin/visitor-count?date=2026-05-01
@@ -1416,8 +1394,6 @@ POST /audit/log
 - `POST /admin/case-closure/{activityId}/approve`
 
 ### Admin - Others
-- `GET|POST /admin/anomaly`
-- `GET /admin/anomaly/{id}`
 - `GET /admin/search`
 - `GET /admin/daily`
 - `GET|POST /admin/visitor-count`
