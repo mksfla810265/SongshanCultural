@@ -84,6 +84,7 @@ const locationOptions = computed(() => [
 
 const isCreateOpen = ref(false)
 const editingRecordId = ref<string | null>(null)
+const expandedRecordId = ref<string | null>(null)
 const createSubmitting = ref(false)
 const createError = ref('')
 const createForm = reactive({
@@ -111,6 +112,10 @@ function getCommentDraft(recordId: string): CommentDraft {
   }
 
   return commentDrafts[recordId]
+}
+
+function toggleRecord(recordId: string) {
+  expandedRecordId.value = expandedRecordId.value === recordId ? null : recordId
 }
 
 function resetCreateForm() {
@@ -473,12 +478,18 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else class="space-y-3">
-      <details
+      <article
         v-for="record in data.records"
         :key="record.id"
-        class="group overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
+        class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
       >
-        <summary class="flex cursor-pointer list-none items-start justify-between gap-4 p-5 [&::-webkit-details-marker]:hidden">
+        <button
+          type="button"
+          :aria-expanded="expandedRecordId === record.id"
+          :aria-controls="`anomaly-record-${record.id}`"
+          class="flex w-full cursor-pointer items-start justify-between gap-4 p-5 text-left"
+          @click="toggleRecord(record.id)"
+        >
           <div class="flex min-w-0 items-start gap-3">
             <div class="rounded-full bg-amber-50 p-2 text-amber-600">
               <LucideTriangleAlert class="h-5 w-5" />
@@ -503,10 +514,19 @@ onBeforeUnmount(() => {
               <p class="mt-2 line-clamp-1 text-sm text-gray-600">{{ record.description }}</p>
             </div>
           </div>
-          <LucideChevronDown class="mt-1 h-5 w-5 shrink-0 text-gray-400 transition-transform group-open:rotate-180" />
-        </summary>
+          <LucideChevronDown
+            class="mt-1 h-5 w-5 shrink-0 text-gray-400 transition-transform duration-300 motion-reduce:transition-none"
+            :class="{ 'rotate-180': expandedRecordId === record.id }"
+          />
+        </button>
 
-        <div class="border-t border-gray-100">
+        <div
+          :id="`anomaly-record-${record.id}`"
+          class="grid transition-[grid-template-rows] duration-300 ease-in-out motion-reduce:transition-none"
+          :class="expandedRecordId === record.id ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
+        >
+          <div class="min-h-0 overflow-hidden">
+            <div class="border-t border-gray-100">
           <article class="p-5">
             <div class="flex items-start justify-between gap-4">
               <div class="flex items-center gap-3">
@@ -743,9 +763,11 @@ onBeforeUnmount(() => {
                 </button>
               </div>
             </form>
-          </section>
+              </section>
+            </div>
+          </div>
         </div>
-      </details>
+      </article>
     </div>
 
     <Teleport to="body">
