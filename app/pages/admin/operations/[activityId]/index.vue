@@ -2,6 +2,7 @@
 import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
+import FormDateInput from '~/components/form/FormDateInput.vue'
 
 definePageMeta({ layout: 'admin' })
 
@@ -596,11 +597,10 @@ async function saveMeetingTime() {
               <div class="grid gap-3 sm:grid-cols-[1fr_6rem_6rem]">
                 <div>
                   <span class="mb-1 block text-sm font-medium text-gray-700">日期</span>
-                  <input
+                  <FormDateInput
                     v-model="meetingDateInput"
-                    type="date"
-                    class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  >
+                    class="w-full"
+                  />
                 </div>
 
                 <div>

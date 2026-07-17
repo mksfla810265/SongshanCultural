@@ -2,6 +2,7 @@
 import { INDOOR_VENUES, OUTDOOR_VENUES, VENUES } from '~~/shared/constants/venues'
 import type { BusinessVerifyRequest, BusinessVerifyResponse, BusinessVerifyVenueDates } from '~~/shared/types'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
+import FormDateInput from '~/components/form/FormDateInput.vue'
 
 definePageMeta({ layout: 'admin' })
 
@@ -300,9 +301,9 @@ function cloneVenueDates(dates: VenueApplicationDates): VenueApplicationDates {
     clientKey: dates.clientKey ?? createVenueDateClientKey(),
     venueId: dates.venueId,
     venueName: dates.venueName,
-    moveIn: { ...dates.moveIn },
-    activity: { ...dates.activity },
-    moveOut: { ...dates.moveOut },
+    moveIn: { start: dateOnly(dates.moveIn?.start), end: dateOnly(dates.moveIn?.end) },
+    activity: { start: dateOnly(dates.activity?.start), end: dateOnly(dates.activity?.end) },
+    moveOut: { start: dateOnly(dates.moveOut?.start), end: dateOnly(dates.moveOut?.end) },
     other: dates.other ?? '',
   }
 }
@@ -502,7 +503,7 @@ function getValidationMessages() {
   if (!form.organizationName.trim()) messages.push('申請單位')
   if (!isBusinessNumberValid(form.businessNumber)) messages.push('統一編號八碼')
   if (!form.responsiblePerson.trim()) messages.push('負責人')
-  if (!form.activityFormat.trim()) messages.push('展覽/活動形式')
+  if (!form.activityFormat.trim()) messages.push('活動說明')
   if (form.venueIds.length === 0) messages.push('租用範圍')
 
   normalizeVenueDates()
@@ -954,20 +955,18 @@ async function approveApplication() {
               <div class="mt-2 grid gap-3 sm:grid-cols-2">
                 <label class="block">
                   <span class="mb-1 block text-xs text-gray-500">起日</span>
-                  <input
+                  <FormDateInput
                     v-model="filters.moveInStart"
-                    type="date"
                     :max="filters.moveInEnd || undefined"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    class="w-full"
                   />
                 </label>
                 <label class="block">
                   <span class="mb-1 block text-xs text-gray-500">訖日</span>
-                  <input
+                  <FormDateInput
                     v-model="filters.moveInEnd"
-                    type="date"
                     :min="filters.moveInStart || undefined"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    class="w-full"
                   />
                 </label>
               </div>
@@ -978,20 +977,18 @@ async function approveApplication() {
               <div class="mt-2 grid gap-3 sm:grid-cols-2">
                 <label class="block">
                   <span class="mb-1 block text-xs text-gray-500">起日</span>
-                  <input
+                  <FormDateInput
                     v-model="filters.activityStart"
-                    type="date"
                     :max="filters.activityEnd || undefined"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    class="w-full"
                   />
                 </label>
                 <label class="block">
                   <span class="mb-1 block text-xs text-gray-500">訖日</span>
-                  <input
+                  <FormDateInput
                     v-model="filters.activityEnd"
-                    type="date"
                     :min="filters.activityStart || undefined"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    class="w-full"
                   />
                 </label>
               </div>
@@ -1002,20 +999,18 @@ async function approveApplication() {
               <div class="mt-2 grid gap-3 sm:grid-cols-2">
                 <label class="block">
                   <span class="mb-1 block text-xs text-gray-500">起日</span>
-                  <input
+                  <FormDateInput
                     v-model="filters.moveOutStart"
-                    type="date"
                     :max="filters.moveOutEnd || undefined"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    class="w-full"
                   />
                 </label>
                 <label class="block">
                   <span class="mb-1 block text-xs text-gray-500">訖日</span>
-                  <input
+                  <FormDateInput
                     v-model="filters.moveOutEnd"
-                    type="date"
                     :min="filters.moveOutStart || undefined"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    class="w-full"
                   />
                 </label>
               </div>
@@ -1228,12 +1223,12 @@ async function approveApplication() {
             </label>
 
             <label class="block">
-              <span class="mb-1 block text-sm font-medium text-gray-700">展覽/活動形式 <span class="text-red-500">*</span></span>
+              <span class="mb-1 block text-sm font-medium text-gray-700">活動說明 <span class="text-red-500">*</span></span>
               <input
                 v-model="form.activityFormat"
                 type="text"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                placeholder="請輸入展覽或活動形式"
+                placeholder="請輸入活動說明"
               />
             </label>
 
@@ -1360,22 +1355,20 @@ async function approveApplication() {
                       <div class="grid gap-3 sm:grid-cols-2">
                         <label class="block">
                           <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
-                          <input
+                          <FormDateInput
                             v-model="getVenueDateEntry(venue.id, dateIndex).moveIn.start"
-                            type="date"
                             :min="minSelectableDate"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            class="w-full"
                             @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
                             @change="validateVenueDateField(venue.id, dateIndex, 'moveIn')"
                           />
                         </label>
                         <label class="block">
                           <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
-                          <input
+                          <FormDateInput
                             v-model="getVenueDateEntry(venue.id, dateIndex).moveIn.end"
-                            type="date"
                             :min="minSelectableDate"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            class="w-full"
                             @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
                             @change="validateVenueDateField(venue.id, dateIndex, 'moveIn')"
                           />
@@ -1388,22 +1381,20 @@ async function approveApplication() {
                       <div class="grid gap-3 sm:grid-cols-2">
                         <label class="block">
                           <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
-                          <input
+                          <FormDateInput
                             v-model="getVenueDateEntry(venue.id, dateIndex).activity.start"
-                            type="date"
                             :min="minSelectableDate"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            class="w-full"
                             @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
                             @change="validateVenueDateField(venue.id, dateIndex, 'activity')"
                           />
                         </label>
                         <label class="block">
                           <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
-                          <input
+                          <FormDateInput
                             v-model="getVenueDateEntry(venue.id, dateIndex).activity.end"
-                            type="date"
                             :min="minSelectableDate"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            class="w-full"
                             @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
                             @change="validateVenueDateField(venue.id, dateIndex, 'activity')"
                           />
@@ -1416,22 +1407,20 @@ async function approveApplication() {
                       <div class="grid gap-3 sm:grid-cols-2">
                         <label class="block">
                           <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
-                          <input
+                          <FormDateInput
                             v-model="getVenueDateEntry(venue.id, dateIndex).moveOut.start"
-                            type="date"
                             :min="minSelectableDate"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            class="w-full"
                             @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
                             @change="validateVenueDateField(venue.id, dateIndex, 'moveOut')"
                           />
                         </label>
                         <label class="block">
                           <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
-                          <input
+                          <FormDateInput
                             v-model="getVenueDateEntry(venue.id, dateIndex).moveOut.end"
-                            type="date"
                             :min="minSelectableDate"
-                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            class="w-full"
                             @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
                             @change="validateVenueDateField(venue.id, dateIndex, 'moveOut')"
                           />

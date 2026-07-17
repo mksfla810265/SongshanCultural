@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import FormDateInput from '~/components/form/FormDateInput.vue'
 
 interface AnomalyUser {
   id: string | null
@@ -816,11 +817,10 @@ onBeforeUnmount(() => {
               <div class="grid gap-4 sm:grid-cols-2">
                 <label class="block">
                   <span class="mb-1 block text-sm font-medium text-gray-700">發生日期</span>
-                  <input
+                  <FormDateInput
                     v-model="createForm.occurredOn"
-                    type="date"
                     required
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    class="w-full"
                   />
                 </label>
                 <label class="block">

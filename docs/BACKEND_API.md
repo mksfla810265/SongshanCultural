@@ -851,31 +851,52 @@ GET 回傳該活動的所有購買與退回紀錄；每筆資料包含 `action`�
 
 ##### violation (違規紀錄)
 
-勸導單不包含罰則：
+每筆資料代表一個場域管理檢查事件，建立時直接開立勸導單，不再傳 `documentType`。違規事項可複選，欄位與列印版面依「場域管理檢查勸導單」Word 表單：
 
 ```json
 {
-  "documentType": "advisory",
-  "violationTime": "2026-05-01T16:30:00+08:00",
-  "reason": "請保持逃生通道暢通",
+  "issuedOn": "2026-05-01",
+  "improvementDeadline": "2026-05-03",
+  "reason": "履約單位因違反【松山文創園區 場地作業管理要點】之規定，請於期限內完成改善。",
+  "violationItems": [
+    "搬運貨物未直接運送進場地(車輛)內，佔用公共區域，影響通行。"
+  ],
+  "otherViolation": null,
   "issuedBy": "王場務",
-  "penaltyAmount": null
+  "description": "已現場告知改善方式。"
 }
 ```
 
-履約單必須填寫大於 0 的整數罰則金額：
+勸導單建立後，四方在該筆事件內逐一簽名並儲存：
+
+```
+POST /admin/venue-ops/{activityId}/violation/{violationId}/signature
+```
 
 ```json
 {
-  "documentType": "contract",
-  "violationTime": "2026-05-01T17:00:00+08:00",
-  "reason": "未依規定完成場地復原",
-  "issuedBy": "王場務",
+  "key": "reinspectionPerson" | "representative" | "operationsInitialReviewer" | "operationsFinalReviewer",
+  "signature": "data:image/png;base64,..."
+}
+```
+
+每個角色只能儲存一次；回傳紀錄中的 `signatures`、`signatureSaved`、`signatureSavedAt` 分別保存簽名圖、鎖定狀態與簽名時間。
+
+若逾期未改善或二次舉發，在同一事件補開履約單：
+
+```
+POST /admin/venue-ops/{activityId}/violation/{violationId}/contract
+```
+
+```json
+{
+  "contractIssuedOn": "2026-05-04",
+  "contractIssuedBy": "王場務",
   "penaltyAmount": 15000
 }
 ```
 
-`GET` 回傳所有紀錄，依建立時間由新到舊排列；前端依 `documentType` 分為勸導單與履約單區塊，並加總所有履約單的 `penaltyAmount`。
+`penaltyAmount` 必須是大於 0 的整數；已開立履約單的事件不可重複開立。`GET` 依建立時間由新到舊回傳事件，勸導單及其履約單資料位於同一物件。
 
 ##### meeting (協調會議紀錄)
 ```json

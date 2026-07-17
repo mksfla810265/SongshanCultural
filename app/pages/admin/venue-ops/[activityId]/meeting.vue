@@ -1,4 +1,6 @@
 ﻿<script setup lang="ts">
+import FormDateInput from '~/components/form/FormDateInput.vue'
+
 definePageMeta({ layout: 'admin' })
 
 interface ActivityDetail {
@@ -288,10 +290,9 @@ async function handleSubmit() {
 
             <label class="block">
               <span class="mb-1 block text-sm font-medium text-gray-700">補交日期</span>
-              <input
+              <FormDateInput
                 v-model="supplementDate"
-                type="date"
-                class="w-full max-w-xs rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                class="w-full max-w-xs"
               />
             </label>
           </div>

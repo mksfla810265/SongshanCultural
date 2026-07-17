@@ -41,6 +41,12 @@ export const FORM_STEPS: FormStep[] = [
     required: false,
   },
   {
+    key: 'violation',
+    label: '違規事項',
+    path: '/apply/violation',
+    required: false,
+  },
+  {
     key: 'downloads',
     label: '下載專區',
     path: '/apply/downloads',
@@ -123,7 +129,7 @@ export const FORM_STEPS: FormStep[] = [
 
 /** Steps whose fields can be independently opened for applicant editing. */
 export const EDITABLE_FORM_STEP_KEYS = FORM_STEPS
-  .filter((step) => !['coordination', 'downloads'].includes(step.key))
+  .filter((step) => !['coordination', 'violation', 'downloads'].includes(step.key))
   .map((step) => step.key)
 
 /**

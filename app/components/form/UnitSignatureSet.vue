@@ -29,15 +29,19 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   'update:modelValue': [value: Record<string, string>]
-  'saveSignature': [key: string]
+  'save-signature': [key: string]
 }>()
 
 function isSaved(key: string) {
-  return props.disabled || !!props.savedSignatures[key]
+  return !!props.savedSignatures[key]
+}
+
+function isSignatureDisabled(key: string) {
+  return props.disabled || isSaved(key)
 }
 
 function updateSignature(key: string, value: string) {
-  if (isSaved(key)) return
+  if (isSignatureDisabled(key)) return
   emit('update:modelValue', {
     ...props.modelValue,
     [key]: value,
@@ -61,7 +65,10 @@ function formatDateTime(value: string | null | undefined) {
 </script>
 
 <template>
-  <div class="grid gap-4 lg:grid-cols-3">
+  <div
+    class="grid gap-4"
+    :class="units.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'"
+  >
     <div
       v-for="unit in units"
       :key="unit.key"
@@ -72,13 +79,13 @@ function formatDateTime(value: string | null | undefined) {
         :label="`${unit.label}簽名`"
         :width="360"
         :height="160"
-        :disabled="isSaved(unit.key)"
+        :disabled="isSignatureDisabled(unit.key)"
         :show-clear="false"
         @update:model-value="updateSignature(unit.key, $event)"
       />
 
       <div class="mt-3 flex flex-wrap items-center gap-2">
-        <template v-if="!isSaved(unit.key)">
+        <template v-if="!props.disabled && !isSaved(unit.key)">
           <button
             type="button"
             :disabled="!modelValue[unit.key] || !!savingKey"
@@ -93,7 +100,7 @@ function formatDateTime(value: string | null | undefined) {
             type="button"
             :disabled="!modelValue[unit.key] || !!savingKey"
             class="inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
-            @click="emit('saveSignature', unit.key)"
+            @click="emit('save-signature', unit.key)"
           >
             <LucideLoader2
               v-if="savingKey === unit.key"
@@ -112,10 +119,14 @@ function formatDateTime(value: string | null | undefined) {
         </template>
 
         <span
-          v-else
+          v-else-if="isSaved(unit.key)"
           class="text-xs font-medium text-green-700"
         >
           已於 {{ formatDateTime(savedAt[unit.key]) }} 上傳簽名
+        </span>
+
+        <span v-else class="text-xs text-gray-500">
+          尚未簽名
         </span>
       </div>
     </div>

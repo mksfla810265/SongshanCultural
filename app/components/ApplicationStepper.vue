@@ -98,7 +98,7 @@ const visibleSteps = computed(() => {
   })
 })
 
-const freelyAccessibleStepKeys = new Set(['coordination', 'downloads'])
+const freelyAccessibleStepKeys = new Set(['coordination', 'violation', 'downloads'])
 
 const currentStepKey = computed(() => {
   const path = route.path
@@ -293,6 +293,7 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
         >
           <LucideCheck v-if="getStepStatus(step.key) === 'complete'" class="h-3.5 w-3.5" />
           <LucideClock v-else-if="step.key === 'coordination'" class="h-3.5 w-3.5" />
+          <LucideFileWarning v-else-if="step.key === 'violation'" class="h-3.5 w-3.5" />
           <LucideDownload v-else-if="step.key === 'downloads'" class="h-3.5 w-3.5" />
           <span v-else>{{ getStepNumber(index) }}</span>
         </span>
