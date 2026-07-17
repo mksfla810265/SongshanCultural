@@ -128,14 +128,23 @@ async function saveAssignment(applicationId: string) {
               <p v-if="!(staff || []).length" class="text-sm text-gray-500">目前沒有可指派人員</p>
             </td>
             <td class="px-4 py-3 text-right">
-              <button
-                :disabled="savingId === item.id"
-                class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
-                @click="saveAssignment(item.id)"
-              >
-                <LucideUserCheck class="h-4 w-4" />
-                儲存
-              </button>
+              <div class="flex flex-col items-end gap-2">
+                <NuxtLink
+                  :to="`/admin/operations/${item.id}`"
+                  class="inline-flex items-center gap-2 rounded-md border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  <LucideEye class="h-4 w-4" />
+                  活動詳情
+                </NuxtLink>
+                <button
+                  :disabled="savingId === item.id"
+                  class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
+                  @click="saveAssignment(item.id)"
+                >
+                  <LucideUserCheck class="h-4 w-4" />
+                  儲存
+                </button>
+              </div>
             </td>
           </tr>
           <tr v-if="status !== 'pending' && !(assignments || []).length">
