@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FormDateInput from '~/components/form/FormDateInput.vue'
+
 export interface DateRange {
   start: string
   end: string
@@ -53,10 +55,9 @@ function validate(range: DateRange) {
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
       <div class="flex-1 space-y-1">
         <label class="text-xs text-neutral-500">開始日期</label>
-        <input
-          type="date"
-          :value="modelValue.start"
-          class="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700 transition-colors focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+        <FormDateInput
+          :model-value="modelValue.start"
+          class="w-full"
           @change="onStartChange"
         />
       </div>
@@ -65,11 +66,10 @@ function validate(range: DateRange) {
 
       <div class="flex-1 space-y-1">
         <label class="text-xs text-neutral-500">結束日期</label>
-        <input
-          type="date"
-          :value="modelValue.end"
+        <FormDateInput
+          :model-value="modelValue.end"
           :min="modelValue.start || undefined"
-          class="w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-700 transition-colors focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+          class="w-full"
           @change="onEndChange"
         />
       </div>

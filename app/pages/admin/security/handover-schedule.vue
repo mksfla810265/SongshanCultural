@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FormDateInput from '~/components/form/FormDateInput.vue'
+
 definePageMeta({ layout: 'admin' })
 
 const selectedDate = ref(new Date().toISOString().slice(0, 10))
@@ -61,10 +63,9 @@ function nextDay() {
       >
         <LucideChevronLeft class="h-5 w-5 text-gray-600" />
       </button>
-      <input
+      <FormDateInput
         v-model="selectedDate"
-        type="date"
-        class="rounded-lg border border-gray-300 px-4 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+        class="w-48"
       />
       <button
         type="button"

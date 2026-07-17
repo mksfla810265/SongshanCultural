@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { VENUES } from '~~/shared/constants/venues'
+import FormDateInput from '~/components/form/FormDateInput.vue'
 
 definePageMeta({ layout: 'admin' })
 
@@ -388,10 +389,9 @@ const selectedDayEvents = computed(() => {
           <div class="space-y-3">
             <div>
               <label class="mb-1 block text-sm font-medium text-gray-700">日期</label>
-              <input
+              <FormDateInput
                 v-model="newEntry.date"
-                type="date"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                class="w-full"
               />
             </div>
             <div>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FormDateInput from '~/components/form/FormDateInput.vue'
+
 definePageMeta({ layout: 'admin' })
 
 // All date strings are in Asia/Taipei (UTC+8)
@@ -189,10 +191,9 @@ async function handleSave() {
       >
         <LucideChevronLeft class="h-4 w-4" />
       </button>
-      <input
+      <FormDateInput
         v-model="selectedDate"
-        type="date"
-        class="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+        class="w-48"
       />
       <button
         type="button"

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FormDateInput from '~/components/form/FormDateInput.vue'
+
 definePageMeta({ layout: 'admin' })
 
 const selectedDate = ref(new Date().toISOString().slice(0, 10))
@@ -53,10 +55,9 @@ async function addReading() {
       <div class="grid gap-4 sm:grid-cols-4">
         <div>
           <label class="block text-sm font-medium text-gray-700 mb-1">日期</label>
-          <input
+          <FormDateInput
             v-model="selectedDate"
-            type="date"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+            class="w-full"
           />
         </div>
         <div>

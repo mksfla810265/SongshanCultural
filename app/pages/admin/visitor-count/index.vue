@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import FormDateInput from '~/components/form/FormDateInput.vue'
+
 definePageMeta({ layout: 'admin' })
 
 const selectedDate = ref(new Date().toISOString().split('T')[0])
@@ -49,10 +51,9 @@ async function save() {
 
     <div class="mb-6 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
       <label class="block text-sm font-medium text-gray-700 mb-2">選擇日期</label>
-      <input
+      <FormDateInput
         v-model="selectedDate"
-        type="date"
-        class="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+        class="w-full sm:w-48"
       />
     </div>
 
