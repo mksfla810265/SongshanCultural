@@ -31,7 +31,6 @@ export interface User {
   role: Role
   roles?: Role[]
   phone?: string | null
-  requiresPasswordChange?: boolean
 }
 
 /** Contact information */

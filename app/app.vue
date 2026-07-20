@@ -10,6 +10,5 @@ usePageTitle()
     </NuxtLayout>
     <NotificationToast />
     <IdleWarningDialog />
-    <ForcePasswordChangeModal />
   </div>
 </template>

@@ -378,7 +378,7 @@ function buildMailTemplate(activity: AssignedActivity, accountValue = mailTempla
     `密碼：${password}`,
     `登入網址：${loginUrl}`,
     '',
-    '請於首次登入後先完成密碼變更，完成後即可進入系統填寫相關資料。',
+    '活動單位無需自行變更密碼，後續請使用維運人員提供的最新帳號密碼登入。',
     '若登入或填寫過程中有任何問題，請再與我們聯繫。',
     '',
     '感謝您的配合。',
@@ -439,6 +439,7 @@ async function copyMailTemplate() {
     await $fetch(`/api/admin/venue-ops/activities/${activity.id}/applicant-password`, {
       method: 'POST',
       body: {
+        account,
         password,
       },
     })
@@ -452,13 +453,13 @@ async function copyMailTemplate() {
     mailTemplatePasswordInput.value = password
     copiedTemplateActivityId.value = activity.id
     await refreshActivities()
-    notificationStore.add('success', '信件模板已複製', '活動單位密碼已同步更新，可直接貼到 email 內文。', 2500)
+    notificationStore.add('success', '信件模板已複製', '活動單位帳號密碼已同步更新，可直接貼到 email 內文。', 2500)
     closeMailTemplateModal(true)
     window.setTimeout(() => {
       copiedTemplateActivityId.value = ''
     }, 2500)
   } catch (error: any) {
-    mailTemplateError.value = error?.data?.message || error?.message || '同步密碼或複製模板失敗，請稍後再試。'
+    mailTemplateError.value = error?.data?.message || error?.message || '同步帳密或複製模板失敗，請稍後再試。'
     notificationStore.add('error', '同步失敗', mailTemplateError.value)
   } finally {
     mailTemplateSaving.value = false
@@ -740,7 +741,7 @@ async function copyMailTemplate() {
                     <div class="flex items-start gap-2">
                       <LucideCheckCircle2 v-if="hasMailTemplateCredential" class="mt-0.5 h-4 w-4 shrink-0" />
                       <LucideAlertCircle v-else class="mt-0.5 h-4 w-4 shrink-0" />
-                      <p>{{ hasMailTemplateCredential ? '帳號密碼已代入，複製前會先同步更新活動單位密碼。' : '請補上帳號與密碼後再複製。' }}</p>
+                      <p>{{ hasMailTemplateCredential ? '帳號密碼已填寫，複製前會同步更新活動單位帳密。' : '請補上帳號與密碼後再複製。' }}</p>
                     </div>
                   </div>
 
@@ -784,7 +785,7 @@ async function copyMailTemplate() {
               >
                 <LucideLoader2 v-if="mailTemplateSaving" class="h-4 w-4 animate-spin" />
                 <LucideCopy v-else class="h-4 w-4" />
-                {{ mailTemplateSaving ? '同步中' : '同步密碼並複製模板' }}
+                {{ mailTemplateSaving ? '同步中' : '同步帳密並複製模板' }}
               </button>
             </div>
           </div>

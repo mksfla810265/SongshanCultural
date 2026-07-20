@@ -47,7 +47,6 @@ export default defineEventHandler(async (event) => {
       role: userData.role,
       roles: userData.roles ?? (userData.role ? [userData.role] : []),
       phone: userData.phone ?? null,
-      requiresPasswordChange: Boolean(userData.requiresPasswordChange),
       ...(!userData.id && !userData.userId ? {} : {}),
     },
   }

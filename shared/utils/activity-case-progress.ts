@@ -8,7 +8,6 @@ export interface ActivityCaseProgress {
   label?: string
   description?: string
   passwordConfigured?: boolean
-  requiresPasswordChange?: boolean
   applicantSubmitted?: boolean
   revisionCount?: number
 }
