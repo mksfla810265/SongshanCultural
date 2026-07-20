@@ -719,7 +719,8 @@ POST /applications/{id}/copy
 #### 6.1.1 取得活動列表（依場地）
 
 ```
-GET /admin/venue-ops/activities?venueId={venueId}
+GET /admin/venue-ops/activities?date=YYYY-MM-DD&venueId={venueId}
+GET /admin/venue-ops/activities?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
 ```
 
 **Response (200)**
@@ -933,7 +934,8 @@ POST /admin/venue-ops/calendar
 
 ```
 GET  /admin/security/handover-schedule?date=2026-05-01
-GET  /admin/security/personnel?venueId={venueId}
+GET  /admin/security/personnel?date=YYYY-MM-DD&venueId={venueId}
+GET  /admin/security/personnel?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
 POST /admin/security/personnel/door-confirm
 ```
 
@@ -954,21 +956,10 @@ door-confirm body：
 ### 6.3 機電（electrical）
 
 ```
-GET  /admin/electrical/schedule?date=...
-GET  /admin/electrical/air-conditioning?date=...
-POST /admin/electrical/air-conditioning
+GET  /admin/electrical/venue-usage-confirmation?date=YYYY-MM-DD
+GET  /admin/electrical/venue-usage-confirmation?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
 GET  /admin/electrical/pond
 POST /admin/electrical/pond
-```
-
-##### air-conditioning POST body
-```json
-{
-  "venueId": "warehouse_1",
-  "startTime": "2026-05-01T08:00:00+08:00",
-  "endTime": "2026-05-01T22:00:00+08:00",
-  "manuallyAdded": true
-}
 ```
 
 ##### pond POST body
@@ -1455,8 +1446,7 @@ POST /audit/log
 - `POST /admin/security/personnel/door-confirm`
 
 ### Admin - Electrical
-- `GET /admin/electrical/schedule`
-- `GET|POST /admin/electrical/air-conditioning`
+- `GET /admin/electrical/venue-usage-confirmation`
 - `GET|POST /admin/electrical/pond`
 
 ### Admin - Business

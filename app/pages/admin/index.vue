@@ -81,11 +81,11 @@ const { data: todayActivities } = useFetch('/api/admin/venue-ops/today')
 
         <NuxtLink
           v-if="can('read', 'electrical')"
-          to="/admin/electrical/schedule"
+          to="/admin/electrical/venue-usage-confirmation"
           class="flex items-center gap-3 rounded-lg border border-gray-100 p-4 transition-colors hover:bg-gray-50"
         >
           <LucideZap class="h-5 w-5 text-teal-600" />
-          <span class="text-sm font-medium text-gray-700">機電時程表</span>
+          <span class="text-sm font-medium text-gray-700">場地使用確認</span>
         </NuxtLink>
 
         <NuxtLink

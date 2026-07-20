@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import ActivityDateNavigator from '~/components/admin/ActivityDateNavigator.vue'
 import { getVenueNames } from '~~/shared/constants/venues'
 import type { Role } from '~~/shared/constants/roles'
 
@@ -54,10 +55,8 @@ const today = dayjs().format('YYYY-MM-DD')
 const route = useRoute()
 const router = useRouter()
 const initialDate = routeDate(route.query.date) || today
-const centerDate = ref(initialDate)
 const selectedDate = ref(initialDate)
 const selectedOrganizationNames = ref<string[]>([])
-const slideDirection = ref<'left' | 'right'>('right')
 
 const { data: rawActivities, status, error } = useFetch<VenueOpsActivity[]>('/api/admin/venue-ops/activities', {
   query: computed(() => ({ date: selectedDate.value })),
@@ -65,12 +64,12 @@ const { data: rawActivities, status, error } = useFetch<VenueOpsActivity[]>('/ap
   default: () => [],
 })
 
-const visibleDates = computed(() =>
-  Array.from({ length: 7 }, (_, index) => dayjs(centerDate.value).add(index - 3, 'day')),
+const { activityCounts, setVisibleDateRange } = useActivityDateCounts<VenueOpsActivity>(
+  'venue-ops-activity-counts',
+  '/api/admin/venue-ops/activities',
+  initialDate,
 )
 
-const weekStartDate = computed(() => visibleDates.value[0].format('YYYY-MM-DD'))
-const weekEndDate = computed(() => visibleDates.value[6].format('YYYY-MM-DD'))
 const selectedDateTitle = computed(() => dayjs(selectedDate.value).format('YYYY/MM/DD'))
 
 const availableOrganizationOptions = computed(() => {
@@ -121,7 +120,6 @@ watch(
     if (!nextDate || nextDate === selectedDate.value) return
 
     selectedDate.value = nextDate
-    centerDate.value = nextDate
   },
 )
 
@@ -129,57 +127,12 @@ watch(availableOrganizationNames, (organizationNames) => {
   selectedOrganizationNames.value = [...organizationNames]
 }, { immediate: true })
 
-const { data: activityCounts } = useAsyncData<Record<string, number>>(
-  'venue-ops-activity-counts',
-  async () => {
-    const entries = await Promise.all(
-      visibleDates.value.map(async (date) => {
-        const dateText = date.format('YYYY-MM-DD')
-        const items = await $fetch<VenueOpsActivity[]>('/api/admin/venue-ops/activities', {
-          query: { date: dateText },
-        })
-
-        return [dateText, items.length] as const
-      }),
-    )
-
-    return Object.fromEntries(entries)
-  },
-  {
-    watch: [centerDate],
-    default: () => ({}),
-  },
-)
-
-function weekdayLabel(date: dayjs.Dayjs) {
-  return ['日', '一', '二', '三', '四', '五', '六'][date.day()]
-}
-
 function routeDate(value: unknown) {
   const dateText = Array.isArray(value) ? value[0] : value
   if (typeof dateText !== 'string') return null
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateText)) return null
   const date = dayjs(dateText)
   return date.isValid() && date.format('YYYY-MM-DD') === dateText ? dateText : null
-}
-
-function selectDate(date: dayjs.Dayjs) {
-  selectedDate.value = date.format('YYYY-MM-DD')
-}
-
-function shiftWeek(days: number) {
-  slideDirection.value = days > 0 ? 'right' : 'left'
-  const selectedOffset = Math.max(
-    -3,
-    Math.min(3, dayjs(selectedDate.value).diff(dayjs(centerDate.value), 'day')),
-  )
-  const nextCenter = dayjs(centerDate.value).add(days, 'day')
-  centerDate.value = nextCenter.format('YYYY-MM-DD')
-  selectedDate.value = nextCenter.add(selectedOffset, 'day').format('YYYY-MM-DD')
-}
-
-function activityCount(date: dayjs.Dayjs) {
-  return activityCounts.value?.[date.format('YYYY-MM-DD')] || 0
 }
 
 function toggleOrganization(organizationName: string) {
@@ -252,55 +205,11 @@ function assignerText(activity: VenueOpsActivity) {
     </div>
 
     <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-      <div class="grid grid-cols-[auto_1fr_auto] items-center gap-3">
-        <button
-          type="button"
-          class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-gray-200 text-gray-600 hover:border-teal-300 hover:text-teal-700"
-          title="往前七天"
-          @click="shiftWeek(-7)"
-        >
-          <LucideChevronLeft class="h-5 w-5" />
-        </button>
-
-        <div class="overflow-x-auto overflow-y-hidden">
-          <Transition :name="slideDirection === 'right' ? 'week-slide-right' : 'week-slide-left'" mode="out-in">
-            <div :key="centerDate" class="grid min-w-[28rem] grid-cols-7 gap-2">
-              <button
-                v-for="date in visibleDates"
-                :key="date.format('YYYY-MM-DD')"
-                type="button"
-                class="relative min-h-16 rounded-md border px-2 py-2 text-center transition-colors"
-                :class="[
-                  selectedDate === date.format('YYYY-MM-DD')
-                    ? 'border-teal-600 bg-teal-50 text-teal-800'
-                    : 'border-gray-200 bg-white text-gray-700 hover:border-teal-300',
-                  date.format('YYYY-MM-DD') === today ? 'ring-1 ring-teal-200' : '',
-                ]"
-                @click="selectDate(date)"
-              >
-                <span
-                  class="absolute right-1.5 top-1.5 min-w-5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-4"
-                  :class="activityCount(date) > 0 ? 'bg-teal-700 text-white' : 'bg-gray-100 text-gray-400'"
-                >
-                  {{ activityCount(date) }}
-                </span>
-                <span class="block text-xs">週{{ weekdayLabel(date) }}</span>
-                <span class="mt-1 block text-sm font-semibold">{{ date.format('MM/DD') }}</span>
-                <span v-if="date.format('YYYY-MM-DD') === today" class="mt-1 block text-[11px] text-teal-700">今天</span>
-              </button>
-            </div>
-          </Transition>
-        </div>
-
-        <button
-          type="button"
-          class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-gray-200 text-gray-600 hover:border-teal-300 hover:text-teal-700"
-          title="往後七天"
-          @click="shiftWeek(7)"
-        >
-          <LucideChevronRight class="h-5 w-5" />
-        </button>
-      </div>
+      <ActivityDateNavigator
+        v-model="selectedDate"
+        :counts="activityCounts"
+        @range-change="setVisibleDateRange"
+      />
 
       <fieldset class="mt-4 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -427,32 +336,3 @@ function assignerText(activity: VenueOpsActivity) {
     </div>
   </div>
 </template>
-
-<style scoped>
-.week-slide-right-enter-active,
-.week-slide-right-leave-active,
-.week-slide-left-enter-active,
-.week-slide-left-leave-active {
-  transition: opacity 180ms ease, transform 220ms ease;
-}
-
-.week-slide-right-enter-from {
-  opacity: 0;
-  transform: translateX(24px);
-}
-
-.week-slide-right-leave-to {
-  opacity: 0;
-  transform: translateX(-24px);
-}
-
-.week-slide-left-enter-from {
-  opacity: 0;
-  transform: translateX(-24px);
-}
-
-.week-slide-left-leave-to {
-  opacity: 0;
-  transform: translateX(24px);
-}
-</style>
