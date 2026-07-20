@@ -958,19 +958,34 @@ door-confirm body：
 ```
 GET  /admin/electrical/venue-usage-confirmation?date=YYYY-MM-DD
 GET  /admin/electrical/venue-usage-confirmation?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
-GET  /admin/electrical/pond
+GET  /admin/electrical/pond?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
 POST /admin/electrical/pond
+GET  /admin/electrical/power-usage?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
+POST /admin/electrical/power-usage
 ```
 
 ##### pond POST body
 ```json
 {
   "date": "2026-05-01",
-  "time": "10:00",
-  "waterLevel": 85.5,
+  "waterLevel": 128.5,
   "notes": "..."
 }
 ```
+
+同一日期再次送出會更新該日紀錄；`waterLevel` 可接受範圍為 0～200。每次新增或更新都會在 `electrical_metric_histories` 保留填寫者與當次內容，目前不提供前端歷程畫面。
+
+##### power-usage POST body
+```json
+{
+  "date": "2026-05-01",
+  "kwh": 120.5,
+  "degree": 115.25,
+  "notes": "..."
+}
+```
+
+同一日期再次送出會更新該日紀錄。每次新增或更新都會在 `electrical_metric_histories` 保留填寫者與當次內容，目前不提供前端歷程畫面。
 
 ---
 
@@ -1448,6 +1463,7 @@ POST /audit/log
 ### Admin - Electrical
 - `GET /admin/electrical/venue-usage-confirmation`
 - `GET|POST /admin/electrical/pond`
+- `GET|POST /admin/electrical/power-usage`
 
 ### Admin - Business
 - `GET /admin/business/usage-times`

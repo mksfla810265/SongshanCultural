@@ -100,7 +100,8 @@ const navGroups = computed<NavItem[]>(() => {
       resource: 'electrical',
       children: [
         { label: '場地使用確認', icon: 'calendar-check', to: '/admin/electrical/venue-usage-confirmation', resource: 'electrical' },
-        { label: '水池', icon: 'droplets', to: '/admin/electrical/pond', resource: 'electrical' },
+        { label: '生態水位池', icon: 'droplets', to: '/admin/electrical/pond', resource: 'electrical' },
+        { label: '用電紀錄', icon: 'gauge', to: '/admin/electrical/power-usage', resource: 'electrical' },
         ...managementChildren('/admin/electrical', 'electrical'),
       ],
     })

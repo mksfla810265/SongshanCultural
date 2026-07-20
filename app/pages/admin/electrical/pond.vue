@@ -1,140 +1,236 @@
 <script setup lang="ts">
 import FormDateInput from '~/components/form/FormDateInput.vue'
+import MetricBarChart from '~/components/admin/MetricBarChart.vue'
+import MetricRangeButtonGroup from '~/components/admin/MetricRangeButtonGroup.vue'
+import { exportRowsToExcel } from '~/utils/exportExcel'
+
+interface PondReading {
+  id: string
+  date: string
+  waterLevel: number
+  notes: string | null
+}
 
 definePageMeta({ layout: 'admin' })
 
-const selectedDate = ref(new Date().toISOString().slice(0, 10))
+const {
+  metricHistoryRangeOptions,
+  rangeQuery,
+  selectedRange,
+  today,
+} = useMetricHistoryRange('month')
 
-const { data: readings, status, refresh } = useFetch('/api/admin/electrical/pond', {
-  query: computed(() => ({ date: selectedDate.value })),
-  watch: [selectedDate],
-})
-
+const selectedDate = ref(today.value)
 const newReading = ref({
-  time: new Date().toTimeString().slice(0, 5),
   waterLevel: '',
-  note: '',
+  notes: '',
+})
+const submitting = ref(false)
+const feedback = ref<{ type: 'success' | 'error', message: string } | null>(null)
+
+const { data: readings, status, refresh } = useFetch<PondReading[]>('/api/admin/electrical/pond', {
+  query: rangeQuery,
+  watch: [selectedRange],
+  default: () => [],
 })
 
-const submitting = ref(false)
+const newestReadings = computed(() => [...readings.value].reverse())
+const chartItems = computed(() => readings.value.map((reading) => {
+  const alerts = waterLevelAlerts(reading.waterLevel)
+
+  return {
+    id: reading.id,
+    date: reading.date,
+    values: { waterLevel: reading.waterLevel },
+    colors: { waterLevel: waterLevelColor(reading.waterLevel) },
+    annotations: alerts.length ? { waterLevel: alerts.join('／') } : undefined,
+    annotationClasses: alerts.length
+      ? { waterLevel: alerts.includes('需補水') && alerts.length === 1 ? 'bg-amber-100 text-amber-900' : 'bg-rose-100 text-rose-900' }
+      : undefined,
+  }
+}))
+
+function waterLevelAlerts(level: number) {
+  if (level <= 120) return ['水位過低', '需補水']
+  if (level <= 130) return ['需補水']
+  if (level >= 150) return ['水位過高']
+  return []
+}
+
+function waterLevelColor(level: number) {
+  if (level <= 120 || level >= 150) return 'bg-rose-500'
+  if (level <= 130) return 'bg-amber-400'
+  return 'bg-teal-600'
+}
+
+function displayDate(value: string) {
+  return value.replaceAll('-', '/')
+}
 
 async function addReading() {
+  feedback.value = null
+  const waterLevel = Number(newReading.value.waterLevel)
+
+  if (!Number.isFinite(waterLevel) || waterLevel < 0 || waterLevel > 200) {
+    feedback.value = { type: 'error', message: '水位須為 0 至 200 CM。' }
+    return
+  }
+
   submitting.value = true
   try {
     await $fetch('/api/admin/electrical/pond', {
       method: 'POST',
       body: {
         date: selectedDate.value,
-        time: newReading.value.time,
-        waterLevel: Number(newReading.value.waterLevel),
-        note: newReading.value.note,
+        waterLevel,
+        notes: newReading.value.notes || null,
       },
     })
-    newReading.value = {
-      time: new Date().toTimeString().slice(0, 5),
-      waterLevel: '',
-      note: '',
-    }
-    refresh()
+    newReading.value = { waterLevel: '', notes: '' }
+    feedback.value = { type: 'success', message: '水位紀錄已儲存。' }
+    await refresh()
+  } catch {
+    feedback.value = { type: 'error', message: '水位紀錄儲存失敗，請稍後再試。' }
   } finally {
     submitting.value = false
   }
+}
+
+async function exportExcel() {
+  await exportRowsToExcel(
+    `生態水位池_${rangeQuery.value.startDate}_${rangeQuery.value.endDate}.xlsx`,
+    '生態水位池',
+    readings.value.map(reading => ({
+      日期: displayDate(reading.date),
+      '水位（CM）': reading.waterLevel,
+      備註: reading.notes || '',
+    })),
+  )
 }
 </script>
 
 <template>
   <div>
     <div class="mb-6">
-      <h1 class="text-2xl font-bold text-gray-900">生態池水位</h1>
-      <p class="mt-1 text-sm text-gray-500">紀錄生態池水位資料</p>
+      <h1 class="text-2xl font-bold text-gray-900">生態水位池</h1>
+      <p class="mt-1 text-sm text-gray-500">紀錄水位並檢視各期間的歷史趨勢</p>
     </div>
 
-    <!-- Input Form -->
     <div class="mb-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-      <h3 class="mb-4 font-semibold text-gray-900">新增水位紀錄</h3>
-      <div class="grid gap-4 sm:grid-cols-4">
+      <div class="mb-4">
+        <h2 class="font-semibold text-gray-900">新增或更新水位紀錄</h2>
+        <p class="mt-1 text-xs text-gray-500">同一日期再次儲存時，會更新該日紀錄。</p>
+      </div>
+
+      <div class="grid gap-4 sm:grid-cols-3">
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">日期</label>
-          <FormDateInput
-            v-model="selectedDate"
-            class="w-full"
-          />
+          <label class="mb-1 block text-sm font-medium text-gray-700">日期</label>
+          <FormDateInput v-model="selectedDate" class="w-full" />
         </div>
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">時間</label>
-          <input
-            v-model="newReading.time"
-            type="time"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-          />
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">水位 (cm)</label>
+          <label class="mb-1 block text-sm font-medium text-gray-700">水位（CM）</label>
           <input
             v-model="newReading.waterLevel"
             type="number"
+            min="0"
+            max="200"
             step="0.1"
-            placeholder="水位數值"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+            placeholder="請輸入 0 至 200"
+            class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
           />
         </div>
         <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">備註</label>
+          <label class="mb-1 block text-sm font-medium text-gray-700">備註</label>
           <input
-            v-model="newReading.note"
+            v-model="newReading.notes"
             type="text"
             placeholder="選填"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+            class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
           />
         </div>
       </div>
-      <div class="mt-4">
+
+      <div class="mt-4 flex flex-wrap items-center gap-3">
         <button
           type="button"
-          class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 transition-colors disabled:opacity-50"
-          :disabled="!newReading.waterLevel || submitting"
+          class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-teal-800 disabled:opacity-50"
+          :disabled="newReading.waterLevel === '' || submitting"
           @click="addReading"
         >
           <LucideLoader2 v-if="submitting" class="h-4 w-4 animate-spin" />
-          <LucidePlus v-else class="h-4 w-4" />
-          新增紀錄
+          <LucideSave v-else class="h-4 w-4" />
+          儲存紀錄
         </button>
+        <p
+          v-if="feedback"
+          class="text-sm"
+          :class="feedback.type === 'success' ? 'text-teal-700' : 'text-rose-700'"
+        >
+          {{ feedback.message }}
+        </p>
       </div>
     </div>
 
-    <!-- Loading -->
-    <div v-if="status === 'pending'" class="flex justify-center py-12">
-      <LucideLoader2 class="h-8 w-8 animate-spin text-teal-700" />
+    <div class="mb-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="font-semibold text-gray-900">水位趨勢</h2>
+          <p class="mt-1 text-xs text-gray-500">
+            {{ displayDate(rangeQuery.startDate) }}－{{ displayDate(rangeQuery.endDate) }}
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <MetricRangeButtonGroup
+            v-model="selectedRange"
+            :options="metricHistoryRangeOptions"
+            aria-label="水位圖表查詢期間"
+          />
+          <button
+            type="button"
+            class="inline-flex items-center gap-2 rounded-lg border border-teal-700 px-3 py-2 text-sm font-medium text-teal-700 transition hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-40"
+            :disabled="readings.length === 0"
+            @click="exportExcel"
+          >
+            <LucideFileSpreadsheet class="h-4 w-4" />
+            匯出 Excel
+          </button>
+        </div>
+      </div>
+
+      <div v-if="status === 'pending'" class="flex h-64 items-center justify-center">
+        <LucideLoader2 class="h-8 w-8 animate-spin text-teal-700" />
+      </div>
+      <MetricBarChart
+        v-else
+        :items="chartItems"
+        :series="[{ key: 'waterLevel', label: '水位', colorClass: 'bg-teal-600' }]"
+        unit="CM"
+        :max-value="200"
+      />
     </div>
 
-    <!-- Readings Table -->
-    <div v-else-if="readings && (readings as any[]).length > 0" class="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
+    <div class="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm">
       <table class="min-w-full divide-y divide-gray-200">
         <thead class="bg-gray-50">
           <tr>
-            <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">日期</th>
-            <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">時間</th>
-            <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">水位 (cm)</th>
-            <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">備註</th>
-            <th class="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">紀錄者</th>
+            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">日期</th>
+            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">水位（CM）</th>
+            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">備註</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr v-for="reading in (readings as any[])" :key="reading.id" class="hover:bg-gray-50">
-            <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-900">{{ reading.date }}</td>
-            <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">{{ reading.time }}</td>
-            <td class="whitespace-nowrap px-4 py-3 text-sm font-medium text-gray-900">{{ reading.waterLevel }}</td>
-            <td class="px-4 py-3 text-sm text-gray-500">{{ reading.note || '-' }}</td>
-            <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-500">{{ reading.recordedBy }}</td>
+        <tbody v-if="newestReadings.length" class="divide-y divide-gray-100">
+          <tr v-for="reading in newestReadings" :key="reading.id" class="hover:bg-gray-50">
+            <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-900">{{ displayDate(reading.date) }}</td>
+            <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ reading.waterLevel }}</td>
+            <td class="px-4 py-3 text-sm text-gray-500">{{ reading.notes || '-' }}</td>
+          </tr>
+        </tbody>
+        <tbody v-else>
+          <tr>
+            <td colspan="3" class="px-4 py-12 text-center text-sm text-gray-400">所選期間尚無水位紀錄</td>
           </tr>
         </tbody>
       </table>
-    </div>
-
-    <!-- Empty State -->
-    <div v-else class="rounded-xl border-2 border-dashed border-gray-200 p-12 text-center">
-      <LucideDroplets class="mx-auto h-12 w-12 text-gray-300" />
-      <p class="mt-4 text-gray-500">該日期沒有水位紀錄</p>
     </div>
   </div>
 </template>
