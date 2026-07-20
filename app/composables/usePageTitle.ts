@@ -23,7 +23,6 @@ const STATIC_PAGE_TITLES: Record<string, string> = {
   '/admin/electrical/air-conditioning': '空調',
   '/admin/electrical/pond': '生態池水位',
   '/admin/electrical/schedule': '機電時程表',
-  '/admin/electrical/staff-schedule': '機電排班',
   '/admin/business': '場地實際使用時間表',
   '/admin/business/accounts': '帳號管理',
   '/admin/business/fees': '租燈和垃圾清運費用',

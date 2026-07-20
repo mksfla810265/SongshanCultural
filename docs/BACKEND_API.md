@@ -959,8 +959,6 @@ GET  /admin/electrical/air-conditioning?date=...
 POST /admin/electrical/air-conditioning
 GET  /admin/electrical/pond
 POST /admin/electrical/pond
-GET  /admin/electrical/staff-schedule?startDate=...&endDate=...
-POST /admin/electrical/staff-schedule
 ```
 
 ##### air-conditioning POST body
@@ -980,16 +978,6 @@ POST /admin/electrical/staff-schedule
   "time": "10:00",
   "waterLevel": 85.5,
   "notes": "..."
-}
-```
-
-##### staff-schedule POST body
-```json
-{
-  "date": "2026-05-01",
-  "morning": ["王機電"],
-  "afternoon": ["李機電", "陳機電"],
-  "evening": ["林機電"]
 }
 ```
 
@@ -1470,7 +1458,6 @@ POST /audit/log
 - `GET /admin/electrical/schedule`
 - `GET|POST /admin/electrical/air-conditioning`
 - `GET|POST /admin/electrical/pond`
-- `GET|POST /admin/electrical/staff-schedule`
 
 ### Admin - Business
 - `GET /admin/business/usage-times`
