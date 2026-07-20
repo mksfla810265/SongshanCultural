@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
 import type { Role } from '~~/shared/constants/roles'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
@@ -61,14 +60,7 @@ interface PersonnelEntry {
   responsibility?: string | null
 }
 
-const today = dayjs().format('YYYY-MM-DD')
-const route = useRoute()
-const router = useRouter()
-const initialDate = routeDate(route.query.date) || today
-const centerDate = ref(initialDate)
-const selectedDate = ref(initialDate)
 const selectedOrganizationNames = ref<string[]>([])
-const slideDirection = ref<'left' | 'right'>('right')
 const copiedTemplateActivityId = ref('')
 const mailTemplateModalActivity = ref<AssignedActivity | null>(null)
 const mailTemplateAccountInput = ref('')
@@ -93,18 +85,8 @@ const hasMailTemplateCredential = computed(() =>
 const canCopyMailTemplate = computed(() => hasMailTemplateCredential.value && !mailTemplateSaving.value)
 
 const { data: rawActivities, status, error, refresh: refreshActivities } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
-  query: computed(() => ({ date: selectedDate.value })),
-  watch: [selectedDate],
   default: () => [],
 })
-
-const visibleDates = computed(() =>
-  Array.from({ length: 7 }, (_, index) => dayjs(centerDate.value).add(index - 3, 'day')),
-)
-
-const weekStartDate = computed(() => visibleDates.value[0].format('YYYY-MM-DD'))
-const weekEndDate = computed(() => visibleDates.value[6].format('YYYY-MM-DD'))
-const selectedDateTitle = computed(() => dayjs(selectedDate.value).format('YYYY/MM/DD'))
 
 const availableOrganizationOptions = computed(() => {
   const options = new Map<string, string>()
@@ -134,45 +116,7 @@ const activities = computed(() => {
   )
 })
 
-const { data: activityCounts } = useFetch<Record<string, number>>('/api/admin/operations/assigned-activity-counts', {
-  query: computed(() => ({
-    startDate: weekStartDate.value,
-    endDate: weekEndDate.value,
-  })),
-  watch: [weekStartDate, weekEndDate],
-  default: () => ({}),
-})
-
-const { data: assignedActivityTotal } = useFetch<{ total: number }>('/api/admin/operations/assigned-activity-total', {
-  query: {
-    startDate: today,
-  },
-  default: () => ({ total: 0 }),
-})
-
-const currentAssignedActivityCount = computed(() => assignedActivityTotal.value?.total ?? 0)
-
-watch(selectedDate, (date) => {
-  if (routeDate(route.query.date) === date) return
-
-  router.replace({
-    query: {
-      ...route.query,
-      date,
-    },
-  })
-})
-
-watch(
-  () => route.query.date,
-  (date) => {
-    const nextDate = routeDate(date)
-    if (!nextDate || nextDate === selectedDate.value) return
-
-    selectedDate.value = nextDate
-    centerDate.value = nextDate
-  },
-)
+const currentAssignedActivityCount = computed(() => rawActivities.value.length)
 
 watch(availableOrganizationNames, (organizationNames) => {
   selectedOrganizationNames.value = [...organizationNames]
@@ -206,37 +150,6 @@ const activityStatusClasses: Record<string, string> = {
   assigned: 'bg-teal-50 text-teal-700 ring-teal-100',
   in_progress: 'bg-orange-50 text-orange-700 ring-orange-100',
   closed: 'bg-gray-100 text-gray-700 ring-gray-200',
-}
-
-function weekdayLabel(date: dayjs.Dayjs) {
-  return ['日', '一', '二', '三', '四', '五', '六'][date.day()]
-}
-
-function routeDate(value: unknown) {
-  const dateText = Array.isArray(value) ? value[0] : value
-  if (typeof dateText !== 'string') return null
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateText)) return null
-  const date = dayjs(dateText)
-  return date.isValid() && date.format('YYYY-MM-DD') === dateText ? dateText : null
-}
-
-function selectDate(date: dayjs.Dayjs) {
-  selectedDate.value = date.format('YYYY-MM-DD')
-}
-
-function shiftWeek(days: number) {
-  slideDirection.value = days > 0 ? 'right' : 'left'
-  const selectedOffset = Math.max(
-    -3,
-    Math.min(3, dayjs(selectedDate.value).diff(dayjs(centerDate.value), 'day')),
-  )
-  const nextCenter = dayjs(centerDate.value).add(days, 'day')
-  centerDate.value = nextCenter.format('YYYY-MM-DD')
-  selectedDate.value = nextCenter.add(selectedOffset, 'day').format('YYYY-MM-DD')
-}
-
-function activityCount(date: dayjs.Dayjs) {
-  return activityCounts.value?.[date.format('YYYY-MM-DD')] || 0
 }
 
 function toggleOrganization(organizationName: string) {
@@ -478,63 +391,13 @@ async function copyMailTemplate() {
           {{ currentAssignedActivityCount }}
         </span>
       </div>
-      <p class="mt-1 text-sm text-gray-500">依日期查看自己被指派的活動資料</p>
+      <p class="mt-1 text-sm text-gray-500">查看自己所有被指派的活動資料</p>
     </div>
 
     <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-      <div class="grid grid-cols-[auto_1fr_auto] items-center gap-3">
-        <button
-          type="button"
-          class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-gray-200 text-gray-600 hover:border-teal-300 hover:text-teal-700"
-          title="往前七天"
-          @click="shiftWeek(-7)"
-        >
-          <LucideChevronLeft class="h-5 w-5" />
-        </button>
-
-        <div class="overflow-x-auto overflow-y-hidden">
-          <Transition :name="slideDirection === 'right' ? 'week-slide-right' : 'week-slide-left'" mode="out-in">
-            <div :key="centerDate" class="grid min-w-[28rem] grid-cols-7 gap-2">
-              <button
-                v-for="date in visibleDates"
-                :key="date.format('YYYY-MM-DD')"
-                type="button"
-                class="relative min-h-16 rounded-md border px-2 py-2 text-center transition-colors"
-                :class="[
-                  selectedDate === date.format('YYYY-MM-DD')
-                    ? 'border-teal-600 bg-teal-50 text-teal-800'
-                    : 'border-gray-200 bg-white text-gray-700 hover:border-teal-300',
-                  date.format('YYYY-MM-DD') === today ? 'ring-1 ring-teal-200' : '',
-                ]"
-                @click="selectDate(date)"
-              >
-                <span
-                  class="absolute right-1.5 top-1.5 min-w-5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-4"
-                  :class="activityCount(date) > 0 ? 'bg-teal-700 text-white' : 'bg-gray-100 text-gray-400'"
-                >
-                  {{ activityCount(date) }}
-                </span>
-                <span class="block text-xs">週{{ weekdayLabel(date) }}</span>
-                <span class="mt-1 block text-sm font-semibold">{{ date.format('MM/DD') }}</span>
-                <span v-if="date.format('YYYY-MM-DD') === today" class="mt-1 block text-[11px] text-teal-700">今天</span>
-              </button>
-            </div>
-          </Transition>
-        </div>
-
-        <button
-          type="button"
-          class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-gray-200 text-gray-600 hover:border-teal-300 hover:text-teal-700"
-          title="往後七天"
-          @click="shiftWeek(7)"
-        >
-          <LucideChevronRight class="h-5 w-5" />
-        </button>
-      </div>
-
-      <fieldset class="mt-4 space-y-4">
+      <fieldset class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <legend class="text-sm font-medium text-gray-700">本日活動</legend>
+          <legend class="text-sm font-medium text-gray-700">所有活動</legend>
           <label
             v-if="availableOrganizationNames.length"
             class="flex w-fit cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors"
@@ -553,7 +416,7 @@ async function copyMailTemplate() {
         </div>
 
         <div v-if="availableOrganizationNames.length === 0" class="rounded-lg border-2 border-dashed border-gray-200 py-6 text-center text-sm text-gray-500">
-          當天沒有可篩選的活動單位
+          目前沒有可篩選的活動單位
         </div>
 
         <div v-else class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -579,7 +442,7 @@ async function copyMailTemplate() {
     </div>
 
     <div class="flex items-center justify-between">
-      <h2 class="text-lg font-semibold text-gray-900">{{ selectedDateTitle }} 被指派活動</h2>
+      <h2 class="text-lg font-semibold text-gray-900">所有被指派活動</h2>
       <span class="text-sm text-gray-500">共 {{ activities.length }} 件</span>
     </div>
 
@@ -630,7 +493,7 @@ async function copyMailTemplate() {
                   信件模板
                 </button>
                 <NuxtLink
-                  :to="{ path: `/admin/operations/${activity.id}`, query: { date: selectedDate } }"
+                  :to="`/admin/operations/${activity.id}`"
                   class="inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
                 >
                   <LucideExternalLink class="h-4 w-4" />
@@ -673,7 +536,7 @@ async function copyMailTemplate() {
 
     <div v-else class="rounded-lg border-2 border-dashed border-gray-200 p-12 text-center">
       <LucideCalendarX class="mx-auto h-12 w-12 text-gray-300" />
-      <p class="mt-4 text-gray-500">該日期沒有被指派活動</p>
+      <p class="mt-4 text-gray-500">目前沒有符合篩選條件的被指派活動</p>
     </div>
 
     <Teleport to="body">
@@ -795,32 +658,3 @@ async function copyMailTemplate() {
 
   </div>
 </template>
-
-<style scoped>
-.week-slide-right-enter-active,
-.week-slide-right-leave-active,
-.week-slide-left-enter-active,
-.week-slide-left-leave-active {
-  transition: opacity 180ms ease, transform 220ms ease;
-}
-
-.week-slide-right-enter-from {
-  opacity: 0;
-  transform: translateX(24px);
-}
-
-.week-slide-right-leave-to {
-  opacity: 0;
-  transform: translateX(-24px);
-}
-
-.week-slide-left-enter-from {
-  opacity: 0;
-  transform: translateX(-24px);
-}
-
-.week-slide-left-leave-to {
-  opacity: 0;
-  transform: translateX(24px);
-}
-</style>
