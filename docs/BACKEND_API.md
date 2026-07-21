@@ -142,7 +142,7 @@ X-Per-Page: 20
 | `anomaly` | 全部內部角色 | 全部內部角色 |
 | `search` | business, admin | - |
 | `daily` | 全部內部角色 | - |
-| `visitor-count` | venue_ops, business, admin | venue_ops, admin |
+| `visitor-count` | 全部內部角色 | security, admin |
 
 ---
 
@@ -1222,18 +1222,18 @@ key 為場地 ID（見第 8 節場地常數）。
 
 ```
 GET  /admin/visitor-count?date=2026-05-01
+GET  /admin/visitor-count?startDate=2026-01-01&endDate=2026-07-21
 POST /admin/visitor-count
 ```
+
+全部內部角色可查詢；只有保全與總管理員可新增或更新。相同日期再次儲存會覆蓋原紀錄。
 
 POST body：
 ```json
 {
   "date": "2026-05-01",
-  "hour10": 150,
-  "hour12": 320,
-  "hour14": 450,
-  "hour16": 580,
-  "hour18": 620
+  "totalCount": 620,
+  "notes": "假日活動"
 }
 ```
 

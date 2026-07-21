@@ -134,7 +134,7 @@ const navGroups = computed<NavItem[]>(() => {
   }
 
   if (can('read', 'visitor-count')) {
-    items.push({ label: '訪客計數', icon: 'bar-chart-2', to: '/admin/visitor-count', resource: 'visitor-count' })
+    items.push({ label: '人流統計', icon: 'bar-chart-2', to: '/admin/visitor-count', resource: 'visitor-count' })
   }
 
   return items

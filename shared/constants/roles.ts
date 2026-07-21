@@ -149,13 +149,15 @@ export const PERMISSION_MAP: Record<PermissionKey, Role[]> = {
   'daily:approve': ['operations_manager', 'venue_ops', 'admin'],
 
   'visitor-count:read': [
+    ...departmentRoleList('operations'),
     ...departmentRoleList('venue_ops'),
     ...departmentRoleList('security'),
+    ...departmentRoleList('electrical'),
     ...departmentRoleList('business'),
     'admin',
   ],
-  'visitor-count:write': ['venue_ops', 'security', 'admin'],
-  'visitor-count:approve': ['venue_ops', 'admin'],
+  'visitor-count:write': ['security', 'admin'],
+  'visitor-count:approve': ['admin'],
 
   'admin:read': ['admin'],
   'admin:write': ['admin'],
