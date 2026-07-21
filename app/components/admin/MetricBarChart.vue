@@ -34,11 +34,9 @@ const chartMax = computed(() => {
 })
 
 const yAxisTicks = computed(() => [1, 0.75, 0.5, 0.25, 0].map(ratio => chartMax.value * ratio))
-const hasAnnotations = computed(() => props.items.some(item => Object.values(item.annotations || {}).some(Boolean)))
-const chartWidth = computed(() => {
-  const barsWidth = hasAnnotations.value ? 104 : Math.max(44, props.series.length * 18 + 28)
-  return Math.max(640, props.items.length * barsWidth)
-})
+const isDense = computed(() => props.items.length > 31)
+const hasDenseLabels = computed(() => props.items.length > 12)
+const dateLabelStep = computed(() => Math.max(1, Math.ceil(props.items.length / 12)))
 
 function barHeight(value: number) {
   if (value <= 0) return '0%'
@@ -47,6 +45,15 @@ function barHeight(value: number) {
 
 function annotationBottom(value: number) {
   return `${Math.min(91, Math.max(3, value / chartMax.value * 100 + 2))}%`
+}
+
+function annotationText(value: string) {
+  return hasDenseLabels.value ? '!' : value
+}
+
+function showDateLabel(index: number) {
+  if (props.items.length <= 12) return true
+  return index === 0 || index === props.items.length - 1 || index % dateLabelStep.value === 0
 }
 
 function formatNumber(value: number) {
@@ -73,23 +80,24 @@ function formatDate(value: string) {
         <span v-for="tick in yAxisTicks" :key="tick">{{ formatNumber(tick) }}</span>
       </div>
 
-      <div class="min-w-0 flex-1 overflow-x-auto pb-2">
-        <div class="w-full" :style="{ minWidth: `${chartWidth}px` }">
+      <div class="min-w-0 flex-1 overflow-hidden pb-2">
+        <div class="w-full">
           <div class="relative h-64 border-b border-l border-gray-300">
             <div class="pointer-events-none absolute inset-0 flex flex-col justify-between">
               <div v-for="tick in yAxisTicks" :key="tick" class="border-t border-dashed border-gray-200 first:border-gray-300" />
             </div>
 
-            <div class="absolute inset-0 flex items-end px-3">
+            <div class="absolute inset-0 flex items-end px-1 sm:px-3">
               <div
                 v-for="item in items"
                 :key="item.id"
-                class="flex h-full flex-1 items-end justify-center gap-1 px-1 pt-3"
+                class="flex h-full min-w-0 flex-1 items-end justify-center pt-3"
+                :class="isDense ? 'gap-0 px-px' : 'gap-1 px-1'"
               >
                 <div
                   v-for="chartSeries in series"
                   :key="chartSeries.key"
-                  class="relative flex h-full min-w-8 flex-1 items-end justify-center"
+                  class="relative flex h-full min-w-0 flex-1 items-end justify-center"
                 >
                   <span
                     v-if="item.annotations?.[chartSeries.key]"
@@ -97,11 +105,14 @@ function formatDate(value: string) {
                     :class="item.annotationClasses?.[chartSeries.key] || 'bg-gray-900 text-white'"
                     :style="{ bottom: annotationBottom(item.values[chartSeries.key] || 0) }"
                   >
-                    {{ item.annotations[chartSeries.key] }}
+                    {{ annotationText(item.annotations[chartSeries.key]) }}
                   </span>
                   <div
-                    class="min-w-2 max-w-6 flex-1 rounded-t transition-all"
-                    :class="item.colors?.[chartSeries.key] || chartSeries.colorClass"
+                    class="h-0 w-full rounded-t transition-all"
+                    :class="[
+                      item.colors?.[chartSeries.key] || chartSeries.colorClass,
+                      isDense ? 'max-w-none' : 'max-w-6',
+                    ]"
                     :style="{ height: barHeight(item.values[chartSeries.key] || 0) }"
                     :title="`${item.date} ${chartSeries.label}：${formatNumber(item.values[chartSeries.key] || 0)} ${unit}${item.annotations?.[chartSeries.key] ? `（${item.annotations[chartSeries.key]}）` : ''}`"
                     role="img"
@@ -114,11 +125,11 @@ function formatDate(value: string) {
 
           <div class="flex px-3 pt-2">
             <div
-              v-for="item in items"
+              v-for="(item, index) in items"
               :key="item.id"
-              class="flex-1 px-0.5 text-center text-[10px] text-gray-500"
+              class="min-w-0 flex-1 px-0.5 text-center text-[10px] text-gray-500"
             >
-              {{ formatDate(item.date) }}
+              <span v-if="showDateLabel(index)" class="whitespace-nowrap">{{ formatDate(item.date) }}</span>
             </div>
           </div>
         </div>

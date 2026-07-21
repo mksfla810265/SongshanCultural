@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import type { MetricHistoryRange } from '~/composables/useMetricHistoryRange'
+import type { MetricHistoryPreset, MetricHistoryRange } from '~/composables/useMetricHistoryRange'
 
 defineProps<{
   modelValue: MetricHistoryRange
-  options: Array<{ label: string, value: MetricHistoryRange }>
+  options: Array<{ label: string, value: MetricHistoryPreset }>
   ariaLabel?: string
 }>()
 
 const emit = defineEmits<{
   'update:modelValue': [value: MetricHistoryRange]
+  'custom': []
 }>()
 </script>
 
@@ -31,6 +32,17 @@ const emit = defineEmits<{
         @click="emit('update:modelValue', option.value)"
       >
         {{ option.label }}
+      </button>
+      <button
+        type="button"
+        class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-1"
+        :class="modelValue === 'custom'
+          ? 'bg-teal-700 text-white shadow-sm'
+          : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'"
+        :aria-pressed="modelValue === 'custom'"
+        @click="emit('custom')"
+      >
+        自訂
       </button>
     </div>
   </div>

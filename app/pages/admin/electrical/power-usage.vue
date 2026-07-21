@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FormDateInput from '~/components/form/FormDateInput.vue'
 import MetricBarChart from '~/components/admin/MetricBarChart.vue'
+import MetricCustomRangeModal from '~/components/admin/MetricCustomRangeModal.vue'
 import MetricRangeButtonGroup from '~/components/admin/MetricRangeButtonGroup.vue'
 import { exportRowsToExcel } from '~/utils/exportExcel'
 
@@ -18,10 +19,12 @@ const {
   metricHistoryRangeOptions,
   rangeQuery,
   selectedRange,
+  setCustomRange,
   today,
 } = useMetricHistoryRange('month')
 
 const selectedDate = ref(today.value)
+const customRangeOpen = ref(false)
 const newReading = ref({
   kwh: '',
   degree: '',
@@ -32,7 +35,7 @@ const feedback = ref<{ type: 'success' | 'error', message: string } | null>(null
 
 const { data: readings, status, refresh } = useFetch<PowerUsageReading[]>('/api/admin/electrical/power-usage', {
   query: rangeQuery,
-  watch: [selectedRange],
+  watch: [rangeQuery],
   default: () => [],
 })
 
@@ -48,6 +51,11 @@ const chartItems = computed(() => readings.value.map(reading => ({
 
 function displayDate(value: string) {
   return value.replaceAll('-', '/')
+}
+
+function applyCustomRange(range: { startDate: string, endDate: string }) {
+  setCustomRange(range)
+  customRangeOpen.value = false
 }
 
 async function addReading() {
@@ -180,6 +188,7 @@ async function exportExcel() {
             v-model="selectedRange"
             :options="metricHistoryRangeOptions"
             aria-label="用電圖表查詢期間"
+            @custom="customRangeOpen = true"
           />
           <button
             type="button"
@@ -232,5 +241,13 @@ async function exportExcel() {
         </tbody>
       </table>
     </div>
+
+    <MetricCustomRangeModal
+      :open="customRangeOpen"
+      :initial-start="rangeQuery.startDate"
+      :initial-end="rangeQuery.endDate"
+      @close="customRangeOpen = false"
+      @apply="applyCustomRange"
+    />
   </div>
 </template>
