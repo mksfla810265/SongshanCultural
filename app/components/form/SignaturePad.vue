@@ -1,180 +1,118 @@
 <script setup lang="ts">
-const props = withDefaults(
-  defineProps<{
-    modelValue?: string
-    width?: number
-    height?: number
-    label?: string
-    disabled?: boolean
-    showClear?: boolean
-  }>(),
-  {
-    modelValue: '',
-    width: 400,
-    height: 200,
-    label: '簽名',
-    disabled: false,
-    showClear: true,
-  },
-)
+const props = withDefaults(defineProps<{
+  modelValue?: string
+  width?: number
+  height?: number
+  label?: string
+  disabled?: boolean
+  confirmed?: boolean
+  requireConfirmation?: boolean
+  saving?: boolean
+  fluid?: boolean
+}>(), {
+  modelValue: '',
+  width: 400,
+  height: 200,
+  label: '簽名',
+  disabled: false,
+  confirmed: false,
+  requireConfirmation: false,
+  saving: false,
+  fluid: false,
+})
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
+  'save': [value: string]
 }>()
 
-const canvasRef = ref<HTMLCanvasElement | null>(null)
-const isDrawing = ref(false)
-const hasContent = ref(!!props.modelValue)
-const history = ref<ImageData[]>([])
-
-let ctx: CanvasRenderingContext2D | null = null
-
-onMounted(() => {
-  const canvas = canvasRef.value
-  if (!canvas) return
-  ctx = canvas.getContext('2d')
-  if (!ctx) return
-
-  ctx.strokeStyle = '#1e293b'
-  ctx.lineWidth = 2
-  ctx.lineCap = 'round'
-  ctx.lineJoin = 'round'
-
-  if (props.modelValue) {
-    drawImage(props.modelValue)
-  }
+const modalOpen = ref(false)
+const showSignatureFile = computed(() => {
+  if (!props.modelValue) return false
+  return !props.requireConfirmation || props.confirmed
 })
+const fieldStyle = computed(() => ({
+  width: '100%',
+  maxWidth: props.fluid ? undefined : `${props.width}px`,
+}))
 
-watch(
-  () => props.modelValue,
-  (value) => {
-    if (!ctx || !canvasRef.value) return
-    if (!value) {
-      ctx.clearRect(0, 0, canvasRef.value.width, canvasRef.value.height)
-      hasContent.value = false
-      return
-    }
-
-    drawImage(value)
-  },
-)
-
-function drawImage(value: string) {
-  const img = new Image()
-  img.onload = () => {
-    if (!ctx || !canvasRef.value) return
-    ctx.clearRect(0, 0, canvasRef.value.width, canvasRef.value.height)
-    ctx.drawImage(img, 0, 0)
-    hasContent.value = true
-  }
-  img.src = value
+function openModal() {
+  if (props.disabled || props.saving) return
+  modalOpen.value = true
 }
 
-function getPos(e: MouseEvent | TouchEvent): { x: number; y: number } {
-  const canvas = canvasRef.value!
-  const rect = canvas.getBoundingClientRect()
-  const scaleX = canvas.width / rect.width
-  const scaleY = canvas.height / rect.height
-
-  if ('touches' in e) {
-    const touch = e.touches[0]
-    return {
-      x: (touch.clientX - rect.left) * scaleX,
-      y: (touch.clientY - rect.top) * scaleY,
-    }
-  }
-
-  return {
-    x: (e.clientX - rect.left) * scaleX,
-    y: (e.clientY - rect.top) * scaleY,
-  }
-}
-
-function startDraw(e: MouseEvent | TouchEvent) {
-  if (props.disabled) return
-  if (!ctx || !canvasRef.value) return
-  e.preventDefault()
-
-  history.value.push(ctx.getImageData(0, 0, canvasRef.value.width, canvasRef.value.height))
-  isDrawing.value = true
-
-  const pos = getPos(e)
-  ctx.beginPath()
-  ctx.moveTo(pos.x, pos.y)
-}
-
-function draw(e: MouseEvent | TouchEvent) {
-  if (!isDrawing.value || !ctx) return
-  e.preventDefault()
-
-  const pos = getPos(e)
-  ctx.lineTo(pos.x, pos.y)
-  ctx.stroke()
-  hasContent.value = true
-}
-
-function endDraw() {
-  if (!isDrawing.value) return
-  isDrawing.value = false
-  emitValue()
-}
-
-function emitValue() {
-  const canvas = canvasRef.value
-  if (!canvas) return
-  emit('update:modelValue', canvas.toDataURL('image/png'))
-}
-
-function clear() {
-  if (props.disabled) return
-  if (!ctx || !canvasRef.value) return
-  ctx.clearRect(0, 0, canvasRef.value.width, canvasRef.value.height)
-  hasContent.value = false
-  history.value = []
-  emit('update:modelValue', '')
+function saveSignature(value: string) {
+  emit('update:modelValue', value)
+  emit('save', value)
+  modalOpen.value = false
 }
 </script>
 
 <template>
-  <div class="space-y-2">
-    <label v-if="label" class="block text-sm font-medium text-neutral-700">
+  <div class="w-full space-y-2">
+    <label v-if="label" class="block text-sm font-semibold text-slate-700">
       {{ label }}
     </label>
 
-    <div class="relative inline-block rounded-lg border border-neutral-300 bg-white">
-      <canvas
-        ref="canvasRef"
-        :width="width"
-        :height="height"
-        class="block max-w-full touch-none"
-        :class="disabled ? 'cursor-not-allowed opacity-90' : 'cursor-crosshair'"
-        :style="{ width: `${width}px`, height: `${height}px`, maxWidth: '100%', aspectRatio: `${width}/${height}` }"
-        @mousedown="startDraw"
-        @mousemove="draw"
-        @mouseup="endDraw"
-        @mouseleave="endDraw"
-        @touchstart="startDraw"
-        @touchmove="draw"
-        @touchend="endDraw"
-      />
-
-      <div
-        v-if="!hasContent"
-        class="pointer-events-none absolute inset-0 flex items-center justify-center"
-      >
-        <span class="text-sm text-neutral-400">請在此簽名</span>
+    <div
+      v-if="showSignatureFile"
+      class="overflow-hidden rounded-xl border border-emerald-200 bg-white shadow-sm"
+      :style="fieldStyle"
+    >
+      <div class="flex items-center justify-between gap-3 border-b border-emerald-100 bg-emerald-50/80 px-4 py-2.5">
+        <span class="inline-flex items-center gap-2 text-xs font-semibold text-emerald-800">
+          <span class="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100">
+            <LucideFileCheck2 class="h-4 w-4" />
+          </span>
+          簽名檔
+        </span>
+        <span class="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">已完成</span>
+      </div>
+      <div class="flex items-center justify-center bg-white px-4 py-3" :style="{ minHeight: `${Math.min(height, 136)}px` }">
+        <img
+          :src="modelValue"
+          :alt="`${label}簽名檔`"
+          class="max-h-28 max-w-full object-contain"
+        />
       </div>
     </div>
 
-    <div v-if="showClear && !disabled" class="flex gap-2">
-      <button
-        type="button"
-        class="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-50"
-        @click="clear"
-      >
-        <LucideTrash2 class="size-3.5" />
-        清除
-      </button>
+    <div
+      v-else-if="disabled"
+      class="flex min-h-20 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm text-slate-400"
+      :style="fieldStyle"
+    >
+      <LucidePenOff class="h-4 w-4" />
+      尚未簽名
     </div>
+
+    <button
+      v-else
+      type="button"
+      class="group flex min-h-20 items-center gap-3 rounded-xl border border-teal-200 bg-gradient-to-r from-teal-50 to-white px-4 py-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-teal-400 hover:shadow-md disabled:cursor-wait disabled:opacity-60 disabled:hover:translate-y-0"
+      :style="fieldStyle"
+      :disabled="saving"
+      @click="openModal"
+    >
+      <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm transition-colors group-hover:bg-teal-800">
+        <LucideLoader2 v-if="saving" class="h-5 w-5 animate-spin" />
+        <LucidePenLine v-else class="h-5 w-5" />
+      </span>
+      <span class="min-w-0 flex-1">
+        <span class="block text-sm font-bold text-teal-900">{{ saving ? '簽名儲存中' : '開始簽名' }}</span>
+        <span class="mt-0.5 block text-xs font-normal text-slate-500">
+          {{ saving ? '請稍候，完成後將顯示簽名檔' : '開啟全螢幕簽名板' }}
+        </span>
+      </span>
+      <LucideChevronRight v-if="!saving" class="h-5 w-5 shrink-0 text-teal-500 transition-transform group-hover:translate-x-0.5" />
+    </button>
+
+    <SignatureCaptureModal
+      :open="modalOpen"
+      :label="label"
+      :initial-value="modelValue"
+      @close="modalOpen = false"
+      @save="saveSignature"
+    />
   </div>
 </template>

@@ -37,7 +37,7 @@ function isSaved(key: string) {
 }
 
 function isSignatureDisabled(key: string) {
-  return props.disabled || isSaved(key)
+  return props.disabled || isSaved(key) || (!!props.savingKey && props.savingKey !== key)
 }
 
 function updateSignature(key: string, value: string) {
@@ -48,8 +48,10 @@ function updateSignature(key: string, value: string) {
   })
 }
 
-function clearSignature(key: string) {
-  updateSignature(key, '')
+async function saveSignature(key: string, value: string) {
+  updateSignature(key, value)
+  await nextTick()
+  emit('save-signature', key)
 }
 
 function formatDateTime(value: string | null | undefined) {
@@ -66,66 +68,44 @@ function formatDateTime(value: string | null | undefined) {
 
 <template>
   <div
-    class="grid gap-4"
-    :class="units.length === 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'"
+    class="grid items-start gap-4"
+    :class="units.length === 4 ? 'md:grid-cols-2 xl:grid-cols-4' : 'md:grid-cols-2 xl:grid-cols-3'"
   >
     <div
       v-for="unit in units"
       :key="unit.key"
-      class="rounded-lg border border-gray-200 bg-white p-4"
+      class="h-fit self-start rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
     >
       <SignaturePad
         :model-value="modelValue[unit.key] || ''"
         :label="`${unit.label}簽名`"
         :width="360"
         :height="160"
+        fluid
         :disabled="isSignatureDisabled(unit.key)"
-        :show-clear="false"
-        @update:model-value="updateSignature(unit.key, $event)"
+        :confirmed="isSaved(unit.key)"
+        require-confirmation
+        :saving="savingKey === unit.key"
+        @save="saveSignature(unit.key, $event)"
       />
 
-      <div class="mt-3 flex flex-wrap items-center gap-2">
-        <template v-if="!props.disabled && !isSaved(unit.key)">
-          <button
-            type="button"
-            :disabled="!modelValue[unit.key] || !!savingKey"
-            class="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-600 transition-colors hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50"
-            @click="clearSignature(unit.key)"
-          >
-            <LucideTrash2 class="size-3.5" />
-            清除
-          </button>
-
-          <button
-            type="button"
-            :disabled="!modelValue[unit.key] || !!savingKey"
-            class="inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
-            @click="emit('save-signature', unit.key)"
-          >
-            <LucideLoader2
-              v-if="savingKey === unit.key"
-              class="size-3.5 animate-spin"
-            />
-            <LucideSave
-              v-else
-              class="size-3.5"
-            />
-            儲存
-          </button>
-
-          <span class="text-xs text-gray-400">
-            尚未儲存
-          </span>
-        </template>
-
+      <div
+        v-if="isSaved(unit.key) || props.savingKey === unit.key || props.disabled"
+        class="mt-3 flex items-center gap-1.5 border-t border-slate-100 pt-3"
+      >
+        <LucideCheckCircle2 v-if="isSaved(unit.key)" class="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+        <LucideLoader2 v-else-if="props.savingKey === unit.key" class="h-3.5 w-3.5 shrink-0 animate-spin text-teal-600" />
+        <LucideCircleDashed v-else class="h-3.5 w-3.5 shrink-0 text-slate-400" />
         <span
-          v-else-if="isSaved(unit.key)"
-          class="text-xs font-medium text-green-700"
+          v-if="isSaved(unit.key)"
+          class="text-xs font-medium text-emerald-700"
         >
           已於 {{ formatDateTime(savedAt[unit.key]) }} 上傳簽名
         </span>
-
-        <span v-else class="text-xs text-gray-500">
+        <span v-else-if="props.savingKey === unit.key" class="text-xs font-medium text-teal-700">
+          正在儲存簽名…
+        </span>
+        <span v-else class="text-xs text-slate-500">
           尚未簽名
         </span>
       </div>
