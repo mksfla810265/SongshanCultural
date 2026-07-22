@@ -38,6 +38,7 @@ const ACTIVITY_SECTION_TITLES: Record<string, string> = {
   equipment: '借用單',
   'form-access': '表單開放管理',
   charges: '收費項目',
+  'door-access': '開關門登錄',
   handover: '場地設備點交／點回',
   meeting: '協調會議紀錄',
   power: '接拆電',

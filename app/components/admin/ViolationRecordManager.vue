@@ -2,7 +2,9 @@
 import FormDateInput from '~/components/form/FormDateInput.vue'
 import UnitSignatureSet from '~/components/form/UnitSignatureSet.vue'
 
-type ViolationSignatureKey = 'reinspectionPerson' | 'representative' | 'operationsInitialReviewer' | 'operationsFinalReviewer'
+type DocumentType = 'advisory' | 'contract'
+type ModalStep = 'type' | 'form'
+type ViolationSignatureKey = 'reinspectionPerson' | 'representative' | 'operationsInitialReviewer'
 type ViolationSignatures = Record<ViolationSignatureKey, string>
 type ViolationSignatureSaved = Record<ViolationSignatureKey, boolean>
 type ViolationSignatureSavedAt = Record<ViolationSignatureKey, string | null>
@@ -10,18 +12,27 @@ type ViolationSignatureSavedAt = Record<ViolationSignatureKey, string | null>
 interface ActivitySummary {
   activityName?: string | null
   organizationName?: string | null
+  moveInStartDate?: string | null
+  activityStartDate?: string | null
+  activityEndDate?: string | null
+  moveOutEndDate?: string | null
   basicInfo?: {
     activityName?: string | null
     organizationName?: string | null
+    moveInStartDate?: string | null
+    activityStartDate?: string | null
+    activityEndDate?: string | null
+    moveOutEndDate?: string | null
   } | null
 }
 
 interface ViolationRecord {
   id: number | string
-  advisoryNumber: string
+  documentType: DocumentType
+  advisoryNumber: string | null
   contractNumber: string | null
   issuedOn: string
-  improvementDeadline: string
+  improvementDeadline: string | null
   reason: string
   violationItems: string[]
   otherViolation: string | null
@@ -30,12 +41,9 @@ interface ViolationRecord {
   reinspectionPerson: string | null
   representative: string | null
   operationsInitialReviewer: string | null
-  operationsFinalReviewer: string | null
   signatures?: Partial<ViolationSignatures> | null
   signatureSaved?: Partial<ViolationSignatureSaved> | null
   signatureSavedAt?: Partial<ViolationSignatureSavedAt> | null
-  contractIssuedOn: string | null
-  contractIssuedBy: string | null
   penaltyAmount: number | null
   createdAt: string | null
   updatedAt: string | null
@@ -65,6 +73,7 @@ const props = withDefaults(defineProps<{
 })
 
 const defaultReason = '履約單位因違反【松山文創園區 場地作業管理要點】之規定，請於期限內完成改善。若未進行改善或二次舉發，將開立【場域管理檢查紀錄表】依約計罰。'
+const CONTRACT_PENALTY_AMOUNT = 4000
 const violationOptions = [
   '於建築體、結構及管線進行釘、敲、槌、漆、接觸、吊掛等任何有破壞疑慮之工法。',
   '於園區內吸菸、使用任何形式之明火(噴燈、瓦斯、焊接、打火機、蠟燭...等)',
@@ -79,18 +88,16 @@ const violationOptions = [
 const printCopies = [
   { key: 'management', label: '管理單位聯' },
   { key: 'contractor', label: '履約單位聯' },
-]
+] as const
 const signatureKeys: ViolationSignatureKey[] = [
   'reinspectionPerson',
   'representative',
   'operationsInitialReviewer',
-  'operationsFinalReviewer',
 ]
 const signatureUnits = [
   { key: 'reinspectionPerson', label: '複查人員' },
   { key: 'representative', label: '履約單位代表人' },
   { key: 'operationsInitialReviewer', label: '維運管理組 初核' },
-  { key: 'operationsFinalReviewer', label: '維運管理組 複核' },
 ]
 
 const activityEndpoint = computed(() => props.activityApiPath || `/api/admin/venue-ops/activities/${props.activityId}`)
@@ -114,23 +121,50 @@ const {
 })
 
 const allRecords = computed(() => records.value ?? [])
+const advisoryRecords = computed(() => allRecords.value.filter(record => record.documentType === 'advisory'))
+const contractRecords = computed(() => allRecords.value.filter(record => record.documentType === 'contract'))
 const activityName = computed(() => activity.value?.activityName || activity.value?.basicInfo?.activityName || null)
 const organizationName = computed(() => activity.value?.organizationName || activity.value?.basicInfo?.organizationName || null)
 const loadError = computed(() => recordsError.value)
 const hasRecords = computed(() => allRecords.value.length > 0)
-const totalPenaltyAmount = computed(() => allRecords.value.reduce(
-  (total, record) => total + Number(record.penaltyAmount ?? 0),
+const totalPenaltyAmount = computed(() => contractRecords.value.reduce(
+  total => total + CONTRACT_PENALTY_AMOUNT,
   0,
 ))
+const sections = computed(() => [
+  {
+    type: 'advisory' as const,
+    title: '勸導單',
+    description: '依場地作業管理要點通知改善並完成三方簽名。',
+    emptyText: '目前沒有勸導單。',
+    records: advisoryRecords.value,
+  },
+  {
+    type: 'contract' as const,
+    title: '履約單',
+    description: '記錄履約違規事由，並依履約單張數統計罰則金額。',
+    emptyText: '目前沒有履約單。',
+    records: contractRecords.value,
+  },
+])
 
-const expandedRecordId = ref<string | null>(null)
+const expandedRecordIds = reactive<Record<DocumentType, string | null>>({
+  advisory: null,
+  contract: null,
+})
 const isCreateModalOpen = ref(false)
+const modalStep = ref<ModalStep>('type')
 const submitting = ref(false)
 const submitError = ref('')
+const editingRecordId = ref<string | null>(null)
+const pendingDeleteRecord = ref<ViolationRecord | null>(null)
+const deletingRecordId = ref<string | null>(null)
+const deleteError = ref('')
 const form = reactive({
+  documentType: null as DocumentType | null,
   issuedOn: '',
   improvementDeadline: '',
-  reason: defaultReason,
+  reason: '',
   violationItems: [] as string[],
   includeOther: false,
   otherViolation: '',
@@ -138,38 +172,30 @@ const form = reactive({
   description: '',
 })
 
+const selectedTypeLabel = computed(() => form.documentType === 'contract' ? '履約單' : '勸導單')
+const isEditing = computed(() => editingRecordId.value !== null)
+const formActionLabel = computed(() => isEditing.value ? '編輯' : '新增')
 const hasSelectedViolation = computed(() => (
   form.violationItems.length > 0
   || (form.includeOther && Boolean(form.otherViolation.trim()))
 ))
-const canSubmit = computed(() => Boolean(
-  form.issuedOn
-  && form.improvementDeadline
-  && form.improvementDeadline >= form.issuedOn
-  && form.reason.trim()
-  && form.issuedBy.trim()
-  && hasSelectedViolation.value,
-))
+const canSubmit = computed(() => {
+  if (!form.documentType || !form.issuedOn || !form.reason.trim() || !form.issuedBy.trim()) return false
+
+  if (form.documentType === 'contract') return true
+
+  return Boolean(
+    form.improvementDeadline
+    && form.improvementDeadline >= form.issuedOn
+    && hasSelectedViolation.value,
+  )
+})
 
 const pendingSignature = ref<PendingSignature | null>(null)
 const savingSignature = ref<string | null>(null)
 const signatureError = ref('')
 const signatureSuccess = ref<PendingSignature | null>(null)
 const signatureDrafts = reactive<Record<string, ViolationSignatures>>({})
-
-const contractModalRecord = ref<ViolationRecord | null>(null)
-const contractSubmitting = ref(false)
-const contractSubmitError = ref('')
-const contractForm = reactive({
-  contractIssuedOn: '',
-  contractIssuedBy: '',
-  penaltyAmount: null as number | null,
-})
-const canSubmitContract = computed(() => Boolean(
-  contractForm.contractIssuedOn
-  && contractForm.contractIssuedBy.trim()
-  && Number(contractForm.penaltyAmount) > 0,
-))
 
 const printSelection = ref<PrintSelection | null>(null)
 const printableRecords = computed(() => {
@@ -183,12 +209,10 @@ function recordId(record: ViolationRecord) {
   return String(record.id)
 }
 
-function advisoryNumber(record: ViolationRecord) {
-  return record.advisoryNumber || '-'
-}
-
-function contractNumber(record: ViolationRecord) {
-  return record.contractNumber || '-'
+function recordNumber(record: ViolationRecord) {
+  return record.documentType === 'contract'
+    ? record.contractNumber || '-'
+    : record.advisoryNumber || '-'
 }
 
 function blankSignatures(): ViolationSignatures {
@@ -196,7 +220,6 @@ function blankSignatures(): ViolationSignatures {
     reinspectionPerson: '',
     representative: '',
     operationsInitialReviewer: '',
-    operationsFinalReviewer: '',
   }
 }
 
@@ -205,7 +228,6 @@ function blankSignatureSaved(): ViolationSignatureSaved {
     reinspectionPerson: false,
     representative: false,
     operationsInitialReviewer: false,
-    operationsFinalReviewer: false,
   }
 }
 
@@ -214,28 +236,36 @@ function blankSignatureSavedAt(): ViolationSignatureSavedAt {
     reinspectionPerson: null,
     representative: null,
     operationsInitialReviewer: null,
-    operationsFinalReviewer: null,
   }
 }
 
 function normalizeSignatures(value?: Partial<ViolationSignatures> | null): ViolationSignatures {
+  const source = value ?? {}
+
   return {
-    ...blankSignatures(),
-    ...(value ?? {}),
+    reinspectionPerson: source.reinspectionPerson || '',
+    representative: source.representative || '',
+    operationsInitialReviewer: source.operationsInitialReviewer || '',
   }
 }
 
 function normalizeSignatureSaved(value?: Partial<ViolationSignatureSaved> | null): ViolationSignatureSaved {
+  const source = value ?? {}
+
   return {
-    ...blankSignatureSaved(),
-    ...(value ?? {}),
+    reinspectionPerson: Boolean(source.reinspectionPerson),
+    representative: Boolean(source.representative),
+    operationsInitialReviewer: Boolean(source.operationsInitialReviewer),
   }
 }
 
 function normalizeSignatureSavedAt(value?: Partial<ViolationSignatureSavedAt> | null): ViolationSignatureSavedAt {
+  const source = value ?? {}
+
   return {
-    ...blankSignatureSavedAt(),
-    ...(value ?? {}),
+    reinspectionPerson: source.reinspectionPerson || null,
+    representative: source.representative || null,
+    operationsInitialReviewer: source.operationsInitialReviewer || null,
   }
 }
 
@@ -259,6 +289,8 @@ function normalizeRecord(value: unknown): ViolationRecord {
   const record = value as ViolationRecord
   return {
     ...record,
+    documentType: record.documentType === 'contract' ? 'contract' : 'advisory',
+    violationItems: Array.isArray(record.violationItems) ? record.violationItems : [],
     signatures: recordSignatures(record),
     signatureSaved: recordSignatureSaved(record),
     signatureSavedAt: recordSignatureSavedAt(record),
@@ -291,9 +323,7 @@ watch(records, (source) => {
 
   for (const record of source ?? []) {
     const id = recordId(record)
-    if (!signatureDrafts[id]) {
-      signatureDrafts[id] = recordSignatures(record)
-    }
+    if (!signatureDrafts[id]) signatureDrafts[id] = recordSignatures(record)
   }
 
   for (const id of Object.keys(signatureDrafts)) {
@@ -311,14 +341,16 @@ function selectedDateValue() {
 }
 
 function resetForm() {
+  form.documentType = null
   form.issuedOn = selectedDateValue()
   form.improvementDeadline = ''
-  form.reason = defaultReason
+  form.reason = ''
   form.violationItems = []
   form.includeOther = false
   form.otherViolation = ''
   form.issuedBy = ''
   form.description = ''
+  editingRecordId.value = null
   submitError.value = ''
   signatureError.value = ''
 }
@@ -326,7 +358,42 @@ function resetForm() {
 function openCreateModal() {
   if (props.readOnly) return
   resetForm()
+  modalStep.value = 'type'
   isCreateModalOpen.value = true
+}
+
+function openEditModal(record: ViolationRecord) {
+  if (props.readOnly) return
+
+  resetForm()
+  editingRecordId.value = recordId(record)
+  form.documentType = record.documentType
+  form.issuedOn = record.issuedOn.slice(0, 10)
+  form.improvementDeadline = record.improvementDeadline?.slice(0, 10) || ''
+  form.reason = record.reason
+  form.violationItems = [...record.violationItems]
+  form.includeOther = Boolean(record.otherViolation)
+  form.otherViolation = record.otherViolation || ''
+  form.issuedBy = record.issuedBy
+  form.description = record.documentType === 'advisory' ? record.description || '' : ''
+  modalStep.value = 'form'
+  isCreateModalOpen.value = true
+}
+
+function selectDocumentType(type: DocumentType) {
+  form.documentType = type
+  form.reason = type === 'advisory' ? defaultReason : ''
+  form.improvementDeadline = ''
+  modalStep.value = 'form'
+  submitError.value = ''
+}
+
+function returnToTypeSelection() {
+  if (submitting.value || isEditing.value) return
+  const issuedOn = form.issuedOn
+  resetForm()
+  form.issuedOn = issuedOn
+  modalStep.value = 'type'
 }
 
 function closeCreateModal() {
@@ -335,8 +402,8 @@ function closeCreateModal() {
   resetForm()
 }
 
-function toggleRecord(id: string) {
-  expandedRecordId.value = expandedRecordId.value === id ? null : id
+function toggleRecord(type: DocumentType, id: string) {
+  expandedRecordIds[type] = expandedRecordIds[type] === id ? null : id
 }
 
 function responseMessage(cause: unknown, fallback: string) {
@@ -348,8 +415,10 @@ function responseMessage(cause: unknown, fallback: string) {
 }
 
 async function submitRecord() {
-  if (!canSubmit.value) {
-    submitError.value = '請完整填寫發單日、改善期限、事由、違規事項及執行人員'
+  if (!canSubmit.value || !form.documentType) {
+    submitError.value = form.documentType === 'contract'
+      ? '請完整填寫發單日、違規事由及發單人員'
+      : '請完整填寫發單日、改善期限、違規事項及執行人員'
     return
   }
 
@@ -357,34 +426,78 @@ async function submitRecord() {
   submitError.value = ''
 
   try {
-    const created = await $fetch<ViolationRecord>(recordsEndpoint.value, {
-      method: 'POST',
-      body: {
-        issuedOn: form.issuedOn,
-        improvementDeadline: form.improvementDeadline,
-        reason: form.reason.trim(),
-        violationItems: form.violationItems,
-        otherViolation: form.includeOther ? form.otherViolation.trim() : null,
-        issuedBy: form.issuedBy.trim(),
-        description: form.description.trim() || null,
+    const documentType = form.documentType
+    const targetRecordId = editingRecordId.value
+    const saved = await $fetch<ViolationRecord>(
+      targetRecordId ? `${recordsEndpoint.value}/${targetRecordId}` : recordsEndpoint.value,
+      {
+        method: targetRecordId ? 'PUT' : 'POST',
+        body: {
+          documentType,
+          issuedOn: form.issuedOn,
+          improvementDeadline: documentType === 'advisory' ? form.improvementDeadline : null,
+          reason: form.reason.trim(),
+          violationItems: documentType === 'advisory' ? form.violationItems : [],
+          otherViolation: documentType === 'advisory' && form.includeOther ? form.otherViolation.trim() : null,
+          issuedBy: form.issuedBy.trim(),
+          description: documentType === 'advisory' ? form.description.trim() || null : null,
+        },
       },
-    })
+    )
 
-    records.value = [normalizeRecord(created), ...allRecords.value]
-    expandedRecordId.value = recordId(created)
+    const normalized = normalizeRecord(saved)
+    records.value = targetRecordId
+      ? allRecords.value.map(record => recordId(record) === targetRecordId ? normalized : record)
+      : [normalized, ...allRecords.value]
+    expandedRecordIds[documentType] = recordId(normalized)
     isCreateModalOpen.value = false
     resetForm()
   }
   catch (cause) {
-    submitError.value = responseMessage(cause, '新增場域管理檢查紀錄失敗')
+    submitError.value = responseMessage(cause, `${formActionLabel.value}${selectedTypeLabel.value}失敗`)
   }
   finally {
     submitting.value = false
   }
 }
 
-function requestRecordSignatureSave(record: ViolationRecord, key: string) {
+function requestDeleteRecord(record: ViolationRecord) {
   if (props.readOnly) return
+  pendingDeleteRecord.value = record
+  deleteError.value = ''
+}
+
+function closeDeleteConfirm() {
+  if (deletingRecordId.value) return
+  pendingDeleteRecord.value = null
+  deleteError.value = ''
+}
+
+async function confirmDeleteRecord() {
+  const record = pendingDeleteRecord.value
+  if (!record) return
+
+  const id = recordId(record)
+  deletingRecordId.value = id
+  deleteError.value = ''
+
+  try {
+    await $fetch(`${recordsEndpoint.value}/${id}`, { method: 'DELETE' })
+    records.value = allRecords.value.filter(item => recordId(item) !== id)
+    if (expandedRecordIds[record.documentType] === id) expandedRecordIds[record.documentType] = null
+    delete signatureDrafts[id]
+    pendingDeleteRecord.value = null
+  }
+  catch (cause) {
+    deleteError.value = responseMessage(cause, `刪除${record.documentType === 'contract' ? '履約單' : '勸導單'}失敗`)
+  }
+  finally {
+    deletingRecordId.value = null
+  }
+}
+
+function requestRecordSignatureSave(record: ViolationRecord, key: string) {
+  if (props.readOnly || record.documentType !== 'advisory') return
   const signatureKey = key as ViolationSignatureKey
   const signatures = signatureDraft(record)
   const saved = recordSignatureSaved(record)
@@ -452,56 +565,25 @@ function signatureSavingKey(recordIdValue: string) {
     : null
 }
 
-function openContractModal(record: ViolationRecord) {
-  if (props.readOnly) return
-  contractModalRecord.value = record
-  contractForm.contractIssuedOn = selectedDateValue()
-  contractForm.contractIssuedBy = ''
-  contractForm.penaltyAmount = null
-  contractSubmitError.value = ''
+function formatDate(value?: string | null) {
+  if (!value) return '—'
+  return value.slice(0, 10).replaceAll('-', '/')
 }
 
-function closeContractModal() {
-  if (contractSubmitting.value) return
-  contractModalRecord.value = null
-  contractSubmitError.value = ''
+function contractPeriod() {
+  const detail = activity.value?.basicInfo ?? activity.value
+  const start = detail?.moveInStartDate || detail?.activityStartDate
+  const end = detail?.moveOutEndDate || detail?.activityEndDate
+
+  if (!start && !end) return '—'
+  if (!end || start === end) return formatDate(start)
+  if (!start) return formatDate(end)
+
+  return `${formatDate(start)}～${formatDate(end)}`
 }
 
-async function submitContract() {
-  const record = contractModalRecord.value
-  if (!record || !canSubmitContract.value) {
-    contractSubmitError.value = '請完整填寫履約單發單日、開立人員及罰則金額'
-    return
-  }
-
-  contractSubmitting.value = true
-  contractSubmitError.value = ''
-
-  try {
-    const updated = await $fetch<ViolationRecord>(`${recordsEndpoint.value}/${recordId(record)}/contract`, {
-      method: 'POST',
-      body: {
-        contractIssuedOn: contractForm.contractIssuedOn,
-        contractIssuedBy: contractForm.contractIssuedBy.trim(),
-        penaltyAmount: Number(contractForm.penaltyAmount),
-      },
-    })
-
-    records.value = allRecords.value.map(item => recordId(item) === recordId(updated) ? normalizeRecord(updated) : item)
-    expandedRecordId.value = recordId(updated)
-    contractModalRecord.value = null
-    contractSubmitError.value = ''
-  }
-  catch (cause) {
-    contractSubmitError.value = responseMessage(cause, '開立履約單失敗')
-  }
-  finally {
-    contractSubmitting.value = false
-  }
-}
-
-function hasContract(record: ViolationRecord) {
-  return record.penaltyAmount !== null
+function formatCurrency(value?: number | null) {
+  return `NT$ ${Number(value ?? 0).toLocaleString('zh-TW')}`
 }
 
 function violationLines(record: ViolationRecord) {
@@ -511,7 +593,9 @@ function violationLines(record: ViolationRecord) {
 }
 
 function recordSummary(record: ViolationRecord) {
-  return violationLines(record)[0] || record.reason
+  return record.documentType === 'contract'
+    ? record.reason.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
+    : violationLines(record)[0] || record.reason
 }
 
 function signatureValue(record: ViolationRecord, key: ViolationSignatureKey) {
@@ -520,26 +604,6 @@ function signatureValue(record: ViolationRecord, key: ViolationSignatureKey) {
 
 function legacySignerName(record: ViolationRecord, key: ViolationSignatureKey) {
   return record[key] || ''
-}
-
-function formatDate(value: string | null) {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-
-  return new Intl.DateTimeFormat('zh-TW', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(date)
-}
-
-function formatCurrency(value: number | null) {
-  return new Intl.NumberFormat('zh-TW', {
-    style: 'currency',
-    currency: 'TWD',
-    maximumFractionDigits: 0,
-  }).format(Number(value ?? 0))
 }
 
 async function retryLoad() {
@@ -603,7 +667,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
             @click="openCreateModal"
           >
             <LucidePlus class="h-4 w-4" />
-            新增勸導單
+            新增單據
           </button>
         </div>
       </div>
@@ -613,206 +677,220 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
         <button type="button" class="mt-3 font-medium underline" @click="retryLoad">重新載入</button>
       </div>
 
-      <section v-else class="overflow-hidden rounded-2xl border border-teal-200 bg-white shadow-sm">
-        <div class="flex flex-col gap-4 border-b border-teal-100 bg-teal-50/70 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div class="flex items-start gap-3">
-            <div class="rounded-xl bg-teal-100 p-2.5 text-teal-700">
-              <LucideClipboardCheck class="h-5 w-5" />
-            </div>
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <h2 class="text-lg font-bold text-gray-900">檢查事件</h2>
-                <span class="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-teal-700 ring-1 ring-teal-200">
-                  {{ allRecords.length }} 筆
-                </span>
-              </div>
-              <p class="mt-1 text-sm text-gray-600">
-                {{ props.readOnly ? '顯示目前已開立的勸導單與履約單，可展開檢視或列印。' : '每個事件包含勸導單，未改善或二次舉發時可在同一筆紀錄補開履約單。' }}
-              </p>
-            </div>
-          </div>
-
-          <div v-if="totalPenaltyAmount > 0" class="rounded-xl border border-red-200 bg-white px-4 py-3 text-right shadow-sm">
-            <p class="text-xs font-medium text-gray-500">履約單罰則金額合計</p>
-            <p class="mt-0.5 text-xl font-bold text-red-700">{{ formatCurrency(totalPenaltyAmount) }}</p>
-          </div>
-        </div>
-
-        <div v-if="hasRecords" class="space-y-3 p-4 sm:p-5">
-          <article
-            v-for="record in allRecords"
-            :key="record.id"
-            class="overflow-hidden rounded-xl border border-gray-200 bg-white"
+      <div v-else class="space-y-5">
+        <section
+          v-for="section in sections"
+          :key="section.type"
+          class="overflow-hidden rounded-2xl bg-white shadow-sm"
+          :class="section.type === 'contract' ? 'border border-red-200' : 'border border-amber-200'"
+        >
+          <div
+            class="flex flex-col gap-4 border-b p-5 sm:flex-row sm:items-center sm:justify-between"
+            :class="section.type === 'contract' ? 'border-red-100 bg-red-50/70' : 'border-amber-100 bg-amber-50/70'"
           >
-            <button
-              type="button"
-              class="flex w-full items-start justify-between gap-4 p-4 text-left hover:bg-gray-50"
-              :aria-expanded="expandedRecordId === recordId(record)"
-              :aria-controls="`violation-record-${record.id}`"
-              @click="toggleRecord(recordId(record))"
-            >
-              <div class="min-w-0">
+            <div class="flex items-start gap-3">
+              <div
+                class="rounded-xl p-2.5"
+                :class="section.type === 'contract' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700'"
+              >
+                <LucideFileWarning v-if="section.type === 'contract'" class="h-5 w-5" />
+                <LucideMessageSquareWarning v-else class="h-5 w-5" />
+              </div>
+              <div>
                 <div class="flex flex-wrap items-center gap-2">
-                  <span class="text-xs font-semibold text-gray-500">勸導單號 {{ advisoryNumber(record) }}</span>
-                  <span class="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">勸導單</span>
+                  <h2 class="text-lg font-bold text-gray-900">{{ section.title }}</h2>
                   <span
-                    v-if="hasContract(record)"
-                    class="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700"
+                    class="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium ring-1"
+                    :class="section.type === 'contract' ? 'text-red-700 ring-red-200' : 'text-amber-700 ring-amber-200'"
                   >
-                    履約單 · {{ formatCurrency(record.penaltyAmount) }}
-                  </span>
-                  <span v-else class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">待改善</span>
-                  <span
-                    class="rounded-full px-2 py-0.5 text-xs font-medium"
-                    :class="signatureSavedCount(record) === signatureKeys.length ? 'bg-green-50 text-green-700' : 'bg-blue-50 text-blue-700'"
-                  >
-                    簽名 {{ signatureSavedCount(record) }}/{{ signatureKeys.length }}
+                    {{ section.records.length }} 筆
                   </span>
                 </div>
-                <p class="mt-2 line-clamp-2 font-semibold text-gray-900">{{ recordSummary(record) }}</p>
-                <p class="mt-1 text-xs text-gray-500">
-                  發單日 {{ formatDate(record.issuedOn) }} · 改善期限 {{ formatDate(record.improvementDeadline) }} · {{ record.issuedBy }} 執行
-                </p>
+                <p class="mt-1 text-sm text-gray-600">{{ section.description }}</p>
               </div>
-              <LucideChevronDown
-                class="mt-0.5 h-5 w-5 shrink-0 text-gray-400 transition-transform duration-300 motion-reduce:transition-none"
-                :class="{ 'rotate-180': expandedRecordId === recordId(record) }"
-              />
-            </button>
+            </div>
 
-            <div
-              :id="`violation-record-${record.id}`"
-              class="grid transition-[grid-template-rows] duration-300 ease-in-out motion-reduce:transition-none"
-              :class="expandedRecordId === recordId(record) ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
+            <div v-if="section.type === 'contract' && totalPenaltyAmount > 0" class="rounded-xl border border-red-200 bg-white px-4 py-3 text-right shadow-sm">
+              <p class="text-xs font-medium text-gray-500">罰則金額合計</p>
+              <p class="mt-0.5 text-xl font-bold text-red-700">{{ formatCurrency(totalPenaltyAmount) }}</p>
+            </div>
+          </div>
+
+          <div v-if="section.records.length" class="space-y-3 p-4 sm:p-5">
+            <article
+              v-for="record in section.records"
+              :key="record.id"
+              class="overflow-hidden rounded-xl border border-gray-200 bg-white"
             >
-              <div class="min-h-0 overflow-hidden">
-                <div class="space-y-5 border-t border-gray-100 p-5">
-                  <section class="rounded-xl border border-amber-200 bg-amber-50/40 p-4">
-                    <div class="mb-4 flex items-center gap-2">
-                      <LucideMessageSquareWarning class="h-5 w-5 text-amber-700" />
-                      <h3 class="font-bold text-gray-900">場域管理檢查勸導單</h3>
-                    </div>
+              <button
+                type="button"
+                class="flex w-full items-start justify-between gap-4 p-4 text-left hover:bg-gray-50"
+                :aria-expanded="expandedRecordIds[section.type] === recordId(record)"
+                :aria-controls="`violation-record-${record.id}`"
+                @click="toggleRecord(section.type, recordId(record))"
+              >
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-semibold text-gray-500">單號 {{ recordNumber(record) }}</span>
+                    <span
+                      class="rounded-full px-2 py-0.5 text-xs font-semibold"
+                      :class="section.type === 'contract' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'"
+                    >
+                      {{ section.title }}
+                    </span>
+                    <span
+                      v-if="section.type === 'contract'"
+                      class="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700"
+                    >
+                      {{ formatCurrency(CONTRACT_PENALTY_AMOUNT) }}
+                    </span>
+                    <span
+                      v-else
+                      class="rounded-full px-2 py-0.5 text-xs font-medium"
+                      :class="signatureSavedCount(record) === signatureKeys.length ? 'bg-green-50 text-green-700' : 'bg-blue-50 text-blue-700'"
+                    >
+                      簽名 {{ signatureSavedCount(record) }}/{{ signatureKeys.length }}
+                    </span>
+                  </div>
+                  <p class="mt-2 line-clamp-2 font-semibold text-gray-900">{{ recordSummary(record) }}</p>
+                  <p class="mt-1 text-xs text-gray-500">
+                    發單日 {{ formatDate(record.issuedOn) }} · {{ record.issuedBy }} 開立
+                    <template v-if="section.type === 'advisory'"> · 改善期限 {{ formatDate(record.improvementDeadline) }}</template>
+                  </p>
+                </div>
+                <LucideChevronDown
+                  class="mt-0.5 h-5 w-5 shrink-0 text-gray-400 transition-transform duration-300 motion-reduce:transition-none"
+                  :class="{ 'rotate-180': expandedRecordIds[section.type] === recordId(record) }"
+                />
+              </button>
 
-                    <dl class="grid gap-4 text-sm sm:grid-cols-3">
-                      <div>
-                        <dt class="text-gray-500">履約單位</dt>
-                        <dd class="mt-1 font-medium text-gray-900">{{ organizationName || '—' }}</dd>
-                      </div>
-                      <div>
-                        <dt class="text-gray-500">發單日</dt>
-                        <dd class="mt-1 font-medium text-gray-900">{{ formatDate(record.issuedOn) }}</dd>
-                      </div>
-                      <div>
-                        <dt class="text-gray-500">改善期限</dt>
-                        <dd class="mt-1 font-medium text-gray-900">{{ formatDate(record.improvementDeadline) }}</dd>
-                      </div>
-                      <div class="sm:col-span-3">
-                        <dt class="text-gray-500">事由</dt>
-                        <dd class="mt-1 whitespace-pre-wrap leading-6 text-gray-900">{{ record.reason }}</dd>
-                      </div>
-                      <div class="sm:col-span-3">
-                        <dt class="text-gray-500">違規事項</dt>
-                        <dd class="mt-2">
-                          <ul class="space-y-2">
-                            <li v-for="item in violationLines(record)" :key="item" class="flex items-start gap-2 leading-6 text-gray-900">
-                              <LucideCheckSquare2 class="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
-                              <span>{{ item }}</span>
-                            </li>
-                          </ul>
-                        </dd>
-                      </div>
-                      <div>
-                        <dt class="text-gray-500">執行人員</dt>
-                        <dd class="mt-1 font-medium text-gray-900">{{ record.issuedBy }}</dd>
-                      </div>
-                      <div class="sm:col-span-2">
-                        <dt class="text-gray-500">說明</dt>
-                        <dd class="mt-1 whitespace-pre-wrap leading-6 text-gray-900">{{ record.description || '—' }}</dd>
-                      </div>
-                    </dl>
+              <div
+                :id="`violation-record-${record.id}`"
+                class="grid transition-[grid-template-rows] duration-300 ease-in-out motion-reduce:transition-none"
+                :class="expandedRecordIds[section.type] === recordId(record) ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
+              >
+                <div class="min-h-0 overflow-hidden">
+                  <div class="space-y-5 border-t border-gray-100 p-5">
+                    <section v-if="section.type === 'advisory'" class="rounded-xl border border-amber-200 bg-amber-50/40 p-4">
+                      <dl class="grid gap-4 text-sm sm:grid-cols-3">
+                        <div>
+                          <dt class="text-gray-500">履約單位</dt>
+                          <dd class="mt-1 font-medium text-gray-900">{{ organizationName || '—' }}</dd>
+                        </div>
+                        <div>
+                          <dt class="text-gray-500">發單日</dt>
+                          <dd class="mt-1 font-medium text-gray-900">{{ formatDate(record.issuedOn) }}</dd>
+                        </div>
+                        <div>
+                          <dt class="text-gray-500">改善期限</dt>
+                          <dd class="mt-1 font-medium text-gray-900">{{ formatDate(record.improvementDeadline) }}</dd>
+                        </div>
+                        <div class="sm:col-span-3">
+                          <dt class="text-gray-500">事由</dt>
+                          <dd class="mt-1 whitespace-pre-wrap leading-6 text-gray-900">{{ record.reason }}</dd>
+                        </div>
+                        <div class="sm:col-span-3">
+                          <dt class="text-gray-500">違規事項</dt>
+                          <dd class="mt-2">
+                            <ul class="space-y-2">
+                              <li v-for="item in violationLines(record)" :key="item" class="flex items-start gap-2 leading-6 text-gray-900">
+                                <LucideCheckSquare2 class="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
+                                <span>{{ item }}</span>
+                              </li>
+                            </ul>
+                          </dd>
+                        </div>
+                        <div>
+                          <dt class="text-gray-500">執行人員</dt>
+                          <dd class="mt-1 font-medium text-gray-900">{{ record.issuedBy }}</dd>
+                        </div>
+                        <div class="sm:col-span-2">
+                          <dt class="text-gray-500">說明</dt>
+                          <dd class="mt-1 whitespace-pre-wrap leading-6 text-gray-900">{{ record.description || '—' }}</dd>
+                        </div>
+                      </dl>
 
-                    <section class="mt-4 space-y-3">
-                      <h4 class="text-sm font-semibold text-gray-900">複查與簽核人員</h4>
-                      <p class="text-xs text-gray-500">
-                        {{ props.readOnly ? '' : '紀錄建立後由四方依序簽名；每份簽名需個別儲存，儲存後不可清除或重簽。' }}
-                      </p>
-                      <UnitSignatureSet
-                        :model-value="signatureDraft(record)"
-                        :units="signatureUnits"
-                        :disabled="props.readOnly"
-                        :saved-signatures="recordSignatureSaved(record)"
-                        :saved-at="recordSignatureSavedAt(record)"
-                        :saving-key="signatureSavingKey(recordId(record))"
-                        @update:model-value="updateRecordSignatures(record, $event)"
-                        @save-signature="requestRecordSignatureSave(record, $event)"
-                      />
+                      <section class="mt-4 space-y-3 border-t border-amber-100 pt-4">
+                        <h4 class="text-sm font-semibold text-gray-900">複查與簽核人員</h4>
+                        <p v-if="!props.readOnly" class="text-xs text-gray-500">三份簽名需個別儲存，儲存後不可清除或重簽。</p>
+                        <UnitSignatureSet
+                          :model-value="signatureDraft(record)"
+                          :units="signatureUnits"
+                          :disabled="props.readOnly"
+                          :saved-signatures="recordSignatureSaved(record)"
+                          :saved-at="recordSignatureSavedAt(record)"
+                          :saving-key="signatureSavingKey(recordId(record))"
+                          @update:model-value="updateRecordSignatures(record, $event)"
+                          @save-signature="requestRecordSignatureSave(record, $event)"
+                        />
+                      </section>
                     </section>
-                  </section>
 
-                  <section v-if="hasContract(record)" class="rounded-xl border border-red-200 bg-red-50/50 p-4">
-                    <div class="mb-3 flex items-center gap-2">
-                      <LucideFileWarning class="h-5 w-5 text-red-700" />
-                      <h3 class="font-bold text-gray-900">履約單</h3>
+                    <section v-else class="rounded-xl border border-red-200 bg-red-50/50 p-4">
+                      <dl class="grid gap-4 text-sm sm:grid-cols-4">
+                        <div>
+                          <dt class="text-gray-500">履約單號</dt>
+                          <dd class="mt-1 font-medium text-gray-900">{{ recordNumber(record) }}</dd>
+                        </div>
+                        <div>
+                          <dt class="text-gray-500">發單日</dt>
+                          <dd class="mt-1 font-medium text-gray-900">{{ formatDate(record.issuedOn) }}</dd>
+                        </div>
+                        <div>
+                          <dt class="text-gray-500">發單人員</dt>
+                          <dd class="mt-1 font-medium text-gray-900">{{ record.issuedBy }}</dd>
+                        </div>
+                        <div>
+                          <dt class="text-gray-500">罰則金額</dt>
+                          <dd class="mt-1 text-lg font-bold text-red-700">{{ formatCurrency(CONTRACT_PENALTY_AMOUNT) }}</dd>
+                        </div>
+                        <div class="sm:col-span-4">
+                          <dt class="text-gray-500">違規事由</dt>
+                          <dd class="contract-rich-content mt-1 leading-6 text-gray-900" v-html="record.reason" />
+                        </div>
+                      </dl>
+                    </section>
+
+                    <div class="flex flex-wrap justify-end gap-2">
+                      <button
+                        v-if="!props.readOnly"
+                        type="button"
+                        class="inline-flex items-center gap-2 rounded-lg border border-teal-200 px-3 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50"
+                        @click="openEditModal(record)"
+                      >
+                        <LucidePencil class="h-4 w-4" />
+                        編輯
+                      </button>
+                      <button
+                        v-if="!props.readOnly"
+                        type="button"
+                        class="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+                        @click="requestDeleteRecord(record)"
+                      >
+                        <LucideTrash2 class="h-4 w-4" />
+                        刪除
+                      </button>
+                      <button
+                        type="button"
+                        class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                        @click="printRecord(record)"
+                      >
+                        <LucidePrinter class="h-4 w-4" />
+                        列印此{{ section.title }}
+                      </button>
                     </div>
-                    <dl class="grid gap-4 text-sm sm:grid-cols-4">
-                      <div>
-                        <dt class="text-gray-500">履約單號</dt>
-                        <dd class="mt-1 font-medium text-gray-900">{{ contractNumber(record) }}</dd>
-                      </div>
-                      <div>
-                        <dt class="text-gray-500">發單日</dt>
-                        <dd class="mt-1 font-medium text-gray-900">{{ formatDate(record.contractIssuedOn) }}</dd>
-                      </div>
-                      <div>
-                        <dt class="text-gray-500">開立人員</dt>
-                        <dd class="mt-1 font-medium text-gray-900">{{ record.contractIssuedBy || '—' }}</dd>
-                      </div>
-                      <div>
-                        <dt class="text-gray-500">罰則金額</dt>
-                        <dd class="mt-1 text-lg font-bold text-red-700">{{ formatCurrency(record.penaltyAmount) }}</dd>
-                      </div>
-                    </dl>
-                  </section>
-
-                  <section v-else-if="!props.readOnly" class="flex flex-col gap-3 rounded-xl border border-dashed border-gray-300 bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <h3 class="font-semibold text-gray-900">尚未開立履約單</h3>
-                      <p class="mt-1 text-sm text-gray-500">若逾期未改善或二次舉發，可在此事件內補開履約單。</p>
-                    </div>
-                    <button
-                      type="button"
-                      class="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800"
-                      @click="openContractModal(record)"
-                    >
-                      <LucidePlus class="h-4 w-4" />
-                      補開履約單
-                    </button>
-                  </section>
-
-                  <div class="flex justify-end">
-                    <button
-                      type="button"
-                      class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                      @click="printRecord(record)"
-                    >
-                      <LucidePrinter class="h-4 w-4" />
-                      列印此事件
-                    </button>
                   </div>
                 </div>
               </div>
-            </div>
-          </article>
-        </div>
+            </article>
+          </div>
 
-        <div v-else class="p-10 text-center">
-          <LucideClipboardList class="mx-auto h-10 w-10 text-gray-300" />
-          <p class="mt-3 text-sm font-medium text-gray-700">當前沒有記錄</p>
-          <p class="mt-1 text-sm text-gray-500">
-            {{ props.readOnly ? '目前尚未開立勸導單或履約單。' : '新增後會以事件為單位顯示勸導及履約處理。' }}
-          </p>
-        </div>
-      </section>
+          <div v-else class="p-10 text-center">
+            <LucideClipboardList class="mx-auto h-10 w-10 text-gray-300" />
+            <p class="mt-3 text-sm font-medium text-gray-700">{{ section.emptyText }}</p>
+          </div>
+        </section>
+      </div>
     </div>
 
     <Teleport to="body">
@@ -823,13 +901,63 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
           role="dialog"
           aria-modal="true"
           aria-labelledby="violation-modal-title"
-          @click.self="closeCreateModal"
         >
-          <form class="max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white shadow-2xl" @submit.prevent="submitRecord">
-            <div class="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-gray-100 bg-white p-6">
+          <div v-if="modalStep === 'type'" class="w-full max-w-2xl rounded-2xl bg-white shadow-2xl">
+            <div class="flex items-start justify-between gap-4 border-b border-gray-100 p-6">
               <div>
-                <h2 id="violation-modal-title" class="text-xl font-bold text-gray-900">新增場域管理檢查勸導單</h2>
-                <p class="mt-1 text-sm text-gray-500">依 Word 表單填寫；履約單可在事件建立後視改善結果補開。</p>
+                <h2 id="violation-modal-title" class="text-xl font-bold text-gray-900">選擇單據類型</h2>
+                <p class="mt-1 text-sm text-gray-500">勸導單與履約單皆可直接建立。</p>
+              </div>
+              <button type="button" class="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600" @click="closeCreateModal">
+                <LucideX class="h-5 w-5" />
+              </button>
+            </div>
+
+            <div class="grid gap-4 p-6 sm:grid-cols-2">
+              <button
+                type="button"
+                class="group rounded-2xl border-2 border-amber-200 p-5 text-left transition hover:border-amber-400 hover:bg-amber-50"
+                @click="selectDocumentType('advisory')"
+              >
+                <div class="inline-flex rounded-xl bg-amber-100 p-3 text-amber-700">
+                  <LucideMessageSquareWarning class="h-6 w-6" />
+                </div>
+                <h3 class="mt-4 text-lg font-bold text-gray-900">直接新增勸導單</h3>
+                <p class="mt-2 text-sm leading-6 text-gray-600">填寫改善期限與違規項目，建立後由三方完成簽名。</p>
+                <span class="mt-4 inline-flex items-center gap-1 text-sm font-medium text-amber-700">
+                  建立勸導單 <LucideArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                class="group rounded-2xl border-2 border-red-200 p-5 text-left transition hover:border-red-400 hover:bg-red-50"
+                @click="selectDocumentType('contract')"
+              >
+                <div class="inline-flex rounded-xl bg-red-100 p-3 text-red-700">
+                  <LucideFileWarning class="h-6 w-6" />
+                </div>
+                <h3 class="mt-4 text-lg font-bold text-gray-900">直接新增履約單</h3>
+                <p class="mt-2 text-sm leading-6 text-gray-600">使用格式化編輯器記錄履約違規事由。</p>
+                <span class="mt-4 inline-flex items-center gap-1 text-sm font-medium text-red-700">
+                  建立履約單 <LucideArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <form v-else class="max-h-[94vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white shadow-2xl" @submit.prevent="submitRecord">
+            <div class="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-gray-100 bg-white p-6">
+              <div class="flex items-start gap-3">
+                <button v-if="!isEditing" type="button" :disabled="submitting" class="mt-0.5 rounded-lg p-2 text-gray-500 hover:bg-gray-100 disabled:opacity-50" @click="returnToTypeSelection">
+                  <LucideArrowLeft class="h-5 w-5" />
+                </button>
+                <div>
+                  <h2 id="violation-modal-title" class="text-xl font-bold text-gray-900">{{ formActionLabel }}{{ selectedTypeLabel }}</h2>
+                  <p class="mt-1 text-sm text-gray-500">
+                    {{ form.documentType === 'contract' ? '列印版型依場域管理檢查紀錄表。' : '列印版型依場域管理檢查勸導單。' }}
+                  </p>
+                </div>
               </div>
               <button type="button" class="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600" @click="closeCreateModal">
                 <LucideX class="h-5 w-5" />
@@ -842,31 +970,29 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                 <span class="font-semibold text-gray-900">{{ organizationName || '未填寫' }}</span>
               </div>
 
-              <div class="grid gap-4 sm:grid-cols-2">
+              <div class="grid gap-4" :class="form.documentType === 'advisory' ? 'sm:grid-cols-2' : ''">
                 <div>
                   <label for="violation-issued-on" class="mb-1.5 block text-sm font-medium text-gray-700">發單日</label>
-                  <FormDateInput
-                    id="violation-issued-on"
-                    v-model="form.issuedOn"
-                    required
-                    class="w-full"
-                  />
+                  <FormDateInput id="violation-issued-on" v-model="form.issuedOn" required class="w-full" />
                 </div>
-                <div>
+                <div v-if="form.documentType === 'advisory'">
                   <label for="violation-deadline" class="mb-1.5 block text-sm font-medium text-gray-700">改善期限</label>
-                  <FormDateInput
-                    id="violation-deadline"
-                    v-model="form.improvementDeadline"
-                    :min="form.issuedOn"
-                    required
-                    class="w-full"
-                  />
+                  <FormDateInput id="violation-deadline" v-model="form.improvementDeadline" :min="form.issuedOn" required class="w-full" />
                 </div>
               </div>
 
               <div>
-                <label for="violation-reason" class="mb-1.5 block text-sm font-medium text-gray-700">事由</label>
+                <label for="violation-reason" class="mb-1.5 block text-sm font-medium text-gray-700">
+                  {{ form.documentType === 'contract' ? '違規事由' : '事由' }}
+                </label>
+                <LimitedQuillEditor
+                  v-if="form.documentType === 'contract'"
+                  v-model="form.reason"
+                  :disabled="submitting"
+                  placeholder="請完整說明履約單位的違規事由"
+                />
                 <textarea
+                  v-else
                   id="violation-reason"
                   v-model="form.reason"
                   rows="4"
@@ -876,9 +1002,9 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                 />
               </div>
 
-              <fieldset>
+              <fieldset v-if="form.documentType === 'advisory'">
                 <legend class="text-sm font-medium text-gray-700">違規事項</legend>
-                <p class="mt-1 text-xs text-gray-500">可複選，項目內容已依 Word 更新。</p>
+                <p class="mt-1 text-xs text-gray-500">可複選，項目內容已依勸導單附件更新。</p>
                 <div class="mt-3 space-y-2 rounded-xl border border-gray-200 p-4">
                   <label
                     v-for="item in violationOptions"
@@ -896,11 +1022,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
 
                   <div class="border-t border-gray-100 pt-3">
                     <label class="flex cursor-pointer items-center gap-3 text-sm font-medium text-gray-800">
-                      <input
-                        v-model="form.includeOther"
-                        type="checkbox"
-                        class="h-4 w-4 rounded border-gray-300 text-teal-700 focus:ring-teal-500"
-                      />
+                      <input v-model="form.includeOther" type="checkbox" class="h-4 w-4 rounded border-gray-300 text-teal-700 focus:ring-teal-500" />
                       其他
                     </label>
                     <textarea
@@ -918,7 +1040,9 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
 
               <div class="grid gap-4 sm:grid-cols-3">
                 <div>
-                  <label for="violation-issued-by" class="mb-1.5 block text-sm font-medium text-gray-700">執行人員</label>
+                  <label for="violation-issued-by" class="mb-1.5 block text-sm font-medium text-gray-700">
+                    {{ form.documentType === 'contract' ? '發單人員' : '執行人員' }}
+                  </label>
                   <input
                     id="violation-issued-by"
                     v-model="form.issuedBy"
@@ -929,7 +1053,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                     class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                   />
                 </div>
-                <div class="sm:col-span-2">
+                <div v-if="form.documentType === 'advisory'" class="sm:col-span-2">
                   <label for="violation-description" class="mb-1.5 block text-sm font-medium text-gray-700">說明</label>
                   <textarea
                     id="violation-description"
@@ -937,7 +1061,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                     rows="3"
                     maxlength="5000"
                     placeholder="可填寫現況、改善方式或補充說明"
-                    class="w-full resize-y rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    class="w-full resize-y rounded-lg border border-gray-300 px-3 py-2.5 text-sm leading-6 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                   />
                 </div>
               </div>
@@ -947,9 +1071,14 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
 
             <div class="sticky bottom-0 flex flex-col-reverse gap-3 border-t border-gray-100 bg-white p-6 sm:flex-row sm:justify-end">
               <button type="button" :disabled="submitting" class="rounded-lg px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-100 disabled:opacity-50" @click="closeCreateModal">取消</button>
-              <button type="submit" :disabled="!canSubmit || submitting" class="inline-flex items-center justify-center gap-2 rounded-lg bg-teal-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">
+              <button
+                type="submit"
+                :disabled="!canSubmit || submitting"
+                class="inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                :class="form.documentType === 'contract' ? 'bg-red-700 hover:bg-red-800' : 'bg-teal-700 hover:bg-teal-800'"
+              >
                 <LucideLoader2 v-if="submitting" class="h-4 w-4 animate-spin" />
-                建立勸導單
+                {{ isEditing ? '儲存修改' : `建立${selectedTypeLabel}` }}
               </button>
             </div>
           </form>
@@ -958,51 +1087,38 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
 
       <Transition name="violation-modal">
         <div
-          v-if="!props.readOnly && contractModalRecord"
-          class="violation-modal fixed inset-0 z-50 flex items-center justify-center bg-gray-950/55 p-4"
+          v-if="!props.readOnly && pendingDeleteRecord"
+          class="violation-modal fixed inset-0 z-[60] flex items-center justify-center bg-gray-950/60 p-4"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="contract-modal-title"
-          @click.self="closeContractModal"
+          aria-labelledby="violation-delete-confirm-title"
+          @click.self="closeDeleteConfirm"
         >
-          <form class="w-full max-w-xl rounded-2xl bg-white shadow-2xl" @submit.prevent="submitContract">
-            <div class="flex items-start justify-between gap-4 border-b border-gray-100 p-6">
-              <div>
-                <h2 id="contract-modal-title" class="text-xl font-bold text-gray-900">補開履約單</h2>
-                <p class="mt-1 text-sm text-gray-500">勸導單號 {{ advisoryNumber(contractModalRecord) }}</p>
+          <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+            <div class="flex items-start gap-3">
+              <div class="rounded-full bg-red-100 p-2 text-red-700">
+                <LucideTrash2 class="h-5 w-5" />
               </div>
-              <button type="button" class="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600" @click="closeContractModal">
-                <LucideX class="h-5 w-5" />
+              <div>
+                <h2 id="violation-delete-confirm-title" class="text-lg font-bold text-gray-900">
+                  確認刪除{{ pendingDeleteRecord.documentType === 'contract' ? '履約單' : '勸導單' }}
+                </h2>
+                <p class="mt-2 text-sm leading-6 text-gray-600">
+                  即將刪除單號 <strong>{{ recordNumber(pendingDeleteRecord) }}</strong>，刪除後無法復原。
+                </p>
+              </div>
+            </div>
+            <p v-if="deleteError" class="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ deleteError }}</p>
+            <div class="mt-6 flex justify-end gap-3">
+              <button type="button" :disabled="!!deletingRecordId" class="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 disabled:opacity-50" @click="closeDeleteConfirm">
+                取消
+              </button>
+              <button type="button" :disabled="!!deletingRecordId" class="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 disabled:opacity-50" @click="confirmDeleteRecord">
+                <LucideLoader2 v-if="deletingRecordId" class="h-4 w-4 animate-spin" />
+                確認刪除
               </button>
             </div>
-
-            <div class="space-y-5 p-6">
-              <div>
-                <label for="contract-issued-on" class="mb-1.5 block text-sm font-medium text-gray-700">發單日</label>
-                <FormDateInput id="contract-issued-on" v-model="contractForm.contractIssuedOn" required class="w-full" />
-              </div>
-              <div>
-                <label for="contract-issued-by" class="mb-1.5 block text-sm font-medium text-gray-700">開立人員</label>
-                <input id="contract-issued-by" v-model="contractForm.contractIssuedBy" type="text" maxlength="255" required placeholder="請輸入開立人員姓名" class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500" />
-              </div>
-              <div>
-                <label for="contract-penalty" class="mb-1.5 block text-sm font-medium text-gray-700">罰則金額（新臺幣）</label>
-                <div class="relative">
-                  <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-gray-500">NT$</span>
-                  <input id="contract-penalty" v-model.number="contractForm.penaltyAmount" type="number" min="1" max="999999999999" step="1" required placeholder="0" class="w-full rounded-lg border border-gray-300 py-2.5 pl-12 pr-3 text-sm focus:border-red-500 focus:outline-none focus:ring-1 focus:ring-red-500" />
-                </div>
-              </div>
-              <p v-if="contractSubmitError" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ contractSubmitError }}</p>
-            </div>
-
-            <div class="flex flex-col-reverse gap-3 border-t border-gray-100 p-6 sm:flex-row sm:justify-end">
-              <button type="button" :disabled="contractSubmitting" class="rounded-lg px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-100 disabled:opacity-50" @click="closeContractModal">取消</button>
-              <button type="submit" :disabled="!canSubmitContract || contractSubmitting" class="inline-flex items-center justify-center gap-2 rounded-lg bg-red-700 px-5 py-2.5 text-sm font-medium text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50">
-                <LucideLoader2 v-if="contractSubmitting" class="h-4 w-4 animate-spin" />
-                開立履約單
-              </button>
-            </div>
-          </form>
+          </div>
         </div>
       </Transition>
 
@@ -1059,122 +1175,56 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
       </Transition>
     </Teleport>
 
-    <section id="violation-print-area" class="violation-print-area">
-      <article
-        v-for="record in printableRecords"
-        :key="record.id"
-        class="violation-print-event"
-      >
-        <section
-          v-for="(copy, copyIndex) in printCopies"
-          :key="copy.key"
-          class="inspection-copy"
+    <Teleport to="body">
+      <section id="violation-print-area" class="violation-print-area">
+        <article
+          v-for="record in printableRecords"
+          :key="record.id"
+          class="violation-print-record"
         >
-          <p v-if="copyIndex === 0" class="inspection-event-number">◎單號：{{ advisoryNumber(record) }}</p>
-          <table class="inspection-table">
-            <tbody>
-              <tr>
-                <th colspan="6" class="inspection-title">松山文創園區【場域管理檢查勸導單】<small>（{{ copy.label }}）</small></th>
-              </tr>
-              <tr>
-                <th>履約單位</th>
-                <td colspan="2">{{ organizationName || '' }}</td>
-                <th>發單日</th>
-                <td>{{ formatDate(record.issuedOn) }}</td>
-                <th>改善期限<br /><span>{{ formatDate(record.improvementDeadline) }}</span></th>
-              </tr>
-              <tr>
-                <th>事由</th>
-                <td colspan="5" class="inspection-reason">{{ record.reason }}</td>
-              </tr>
-              <tr>
-                <th>違規事項</th>
-                <td colspan="5" class="inspection-items">
-                  <div v-for="item in violationOptions" :key="item" class="inspection-item">
-                    <span>{{ record.violationItems?.includes(item) ? '☑' : '□' }}</span>{{ item }}
-                  </div>
-                  <div class="inspection-item"><span>{{ record.otherViolation ? '☑' : '□' }}</span>其他：{{ record.otherViolation || '' }}</div>
-                </td>
-              </tr>
-              <tr>
-                <th>執行人員</th>
-                <td>{{ record.issuedBy }}</td>
-                <th>說明：</th>
-                <td colspan="3" class="inspection-description">{{ record.description || '' }}</td>
-              </tr>
-              <tr>
-                <th>複查人員</th>
-                <th colspan="2">履約單位代表人</th>
-                <th>維運管理組 初核</th>
-                <th colspan="2">維運管理組 複核</th>
-              </tr>
-              <tr class="inspection-signature-row">
-                <td>
-                  <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" alt="複查人員簽名" />
-                  <span v-else>{{ legacySignerName(record, 'reinspectionPerson') }}</span>
-                </td>
-                <td colspan="2">
-                  <img v-if="signatureValue(record, 'representative')" :src="signatureValue(record, 'representative')" alt="履約單位代表人簽名" />
-                  <span v-else>{{ legacySignerName(record, 'representative') }}</span>
-                </td>
-                <td>
-                  <img v-if="signatureValue(record, 'operationsInitialReviewer')" :src="signatureValue(record, 'operationsInitialReviewer')" alt="維運管理組初核簽名" />
-                  <span v-else>{{ legacySignerName(record, 'operationsInitialReviewer') }}</span>
-                </td>
-                <td colspan="2">
-                  <img v-if="signatureValue(record, 'operationsFinalReviewer')" :src="signatureValue(record, 'operationsFinalReviewer')" alt="維運管理組複核簽名" />
-                  <span v-else>{{ legacySignerName(record, 'operationsFinalReviewer') }}</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </section>
-
-        <section v-if="hasContract(record)" class="contract-print-page">
+        <section v-if="record.documentType === 'advisory'" class="advisory-print-document">
           <section
             v-for="(copy, copyIndex) in printCopies"
-            :key="`contract-${copy.key}`"
-            class="inspection-copy"
+            :key="copy.key"
+            class="advisory-copy"
           >
-            <p v-if="copyIndex === 0" class="inspection-event-number">◎單號：{{ contractNumber(record) }}</p>
-            <table class="inspection-table">
+            <p v-if="copyIndex === 0" class="advisory-event-number">◎事件編號：{{ recordNumber(record) }}</p>
+            <table class="advisory-table">
               <tbody>
                 <tr>
-                  <th colspan="6" class="inspection-title">松山文創園區【場域管理檢查履約單】<small>（{{ copy.label }}）</small></th>
+                  <th colspan="6" class="advisory-title">松山文創園區【場域管理檢查勸導單】<small>（{{ copy.label }}）</small></th>
                 </tr>
                 <tr>
                   <th>履約單位</th>
                   <td colspan="2">{{ organizationName || '' }}</td>
                   <th>發單日</th>
-                  <td>{{ formatDate(record.contractIssuedOn) }}</td>
-                  <th>罰則金額<br /><span>{{ formatCurrency(record.penaltyAmount) }}</span></th>
+                  <td>{{ formatDate(record.issuedOn) }}</td>
+                  <th>改善期限<br /><span>{{ formatDate(record.improvementDeadline) }}</span></th>
                 </tr>
                 <tr>
                   <th>事由</th>
-                  <td colspan="5" class="inspection-reason">{{ record.reason }}</td>
+                  <td colspan="5" class="advisory-reason">{{ record.reason }}</td>
                 </tr>
                 <tr>
                   <th>違規事項</th>
-                  <td colspan="5" class="inspection-items">
-                    <div v-for="item in violationOptions" :key="item" class="inspection-item">
+                  <td colspan="5" class="advisory-items">
+                    <div v-for="item in violationOptions" :key="item" class="advisory-item">
                       <span>{{ record.violationItems?.includes(item) ? '☑' : '□' }}</span>{{ item }}
                     </div>
-                    <div class="inspection-item"><span>{{ record.otherViolation ? '☑' : '□' }}</span>其他：{{ record.otherViolation || '' }}</div>
+                    <div class="advisory-item"><span>{{ record.otherViolation ? '☑' : '□' }}</span>其他：{{ record.otherViolation || '' }}</div>
                   </td>
                 </tr>
-                <tr>
+                <tr class="advisory-description-row">
                   <th>執行人員</th>
-                  <td>{{ record.contractIssuedBy || '' }}</td>
-                  <th>說明：</th>
-                  <td colspan="3" class="inspection-description">{{ record.description || '' }}</td>
+                  <td>{{ record.issuedBy }}</td>
+                  <td colspan="4" class="advisory-description"><strong>說明：</strong>{{ record.description || '' }}</td>
                 </tr>
                 <tr>
                   <th>複查人員</th>
                   <th colspan="2">履約單位代表人</th>
-                  <th>維運管理組 初核</th>
-                  <th colspan="2">維運管理組 複核</th>
+                  <th colspan="3">維運管理組 初核</th>
                 </tr>
-                <tr class="inspection-signature-row">
+                <tr class="advisory-signature-row">
                   <td>
                     <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" alt="複查人員簽名" />
                     <span v-else>{{ legacySignerName(record, 'reinspectionPerson') }}</span>
@@ -1183,21 +1233,109 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                     <img v-if="signatureValue(record, 'representative')" :src="signatureValue(record, 'representative')" alt="履約單位代表人簽名" />
                     <span v-else>{{ legacySignerName(record, 'representative') }}</span>
                   </td>
-                  <td>
+                  <td colspan="3">
                     <img v-if="signatureValue(record, 'operationsInitialReviewer')" :src="signatureValue(record, 'operationsInitialReviewer')" alt="維運管理組初核簽名" />
                     <span v-else>{{ legacySignerName(record, 'operationsInitialReviewer') }}</span>
-                  </td>
-                  <td colspan="2">
-                    <img v-if="signatureValue(record, 'operationsFinalReviewer')" :src="signatureValue(record, 'operationsFinalReviewer')" alt="維運管理組複核簽名" />
-                    <span v-else>{{ legacySignerName(record, 'operationsFinalReviewer') }}</span>
                   </td>
                 </tr>
               </tbody>
             </table>
           </section>
+          <p class="advisory-form-code">1091231 維運管理組製</p>
         </section>
-      </article>
-    </section>
+
+        <template v-else>
+          <section
+            v-for="(copy, copyIndex) in printCopies"
+            :key="copy.key"
+            class="contract-print-document"
+          >
+            <div class="contract-brand">
+              <img src="/images/songshan-cultural-park-logo.jpg" alt="松山文創園區" />
+            </div>
+
+            <table class="contract-table">
+              <colgroup>
+                <col class="contract-label-column" />
+                <col span="4" class="contract-content-column" />
+              </colgroup>
+              <tbody>
+                <tr>
+                  <th colspan="5" class="contract-title">
+                    <span class="contract-title-heading">松山文創園區<u>【場域管理檢查紀錄表】</u></span>
+                    <span class="contract-number">單號： {{ recordNumber(record) }}</span>
+                  </th>
+                </tr>
+                <tr class="contract-company-row">
+                  <th class="contract-label">履約<br />單位</th>
+                  <td colspan="4" class="contract-company">{{ organizationName || '' }}</td>
+                </tr>
+                <tr class="contract-period-row">
+                  <th class="contract-label">履約期限</th>
+                  <td colspan="4">{{ contractPeriod() }}（合約日期）</td>
+                </tr>
+                <tr class="contract-main-row">
+                  <th class="contract-side">
+                    <span class="contract-side-heading">執行事由</span>
+                    <span class="contract-side-details">
+                      <span class="contract-side-caption">發單人／時間</span>
+                      <strong>{{ copy.label }}</strong>
+                      <span class="contract-side-issuer">{{ record.issuedBy }}<br />{{ formatDate(record.issuedOn) }}</span>
+                    </span>
+                  </th>
+                  <td colspan="4" class="contract-reason">
+                    <div class="contract-rich-content" v-html="record.reason" />
+                  </td>
+                </tr>
+                <tr class="contract-note-heading-row">
+                  <th rowspan="2" class="contract-label contract-note-label">備註<br /><small>（履約單位填寫）</small></th>
+                  <td colspan="3" class="contract-note-title">
+                    <strong>履約單位陳述意見：</strong><small>（ □無　□有：以下填寫 ）</small>
+                  </td>
+                  <th class="contract-note-title">履約單位負責人</th>
+                </tr>
+                <tr class="contract-note-space">
+                  <td colspan="3" />
+                  <td class="contract-signature-cell">
+                    <img v-if="signatureValue(record, 'representative')" :src="signatureValue(record, 'representative')" alt="履約單位負責人簽名" />
+                  </td>
+                </tr>
+                <template v-if="copy.key === 'management'">
+                  <tr class="contract-audit-note-row">
+                    <th rowspan="3" class="contract-label contract-audit-label">管理單位<br />稽核<br /><small>（營運中心填寫）</small></th>
+                    <td colspan="4" class="contract-audit-note"><strong>執行人員備註：</strong></td>
+                  </tr>
+                  <tr class="contract-audit-headings">
+                    <th>管理單位承辦人</th>
+                    <th>維運處主管核定</th>
+                    <th>業務單位承辦人</th>
+                    <th>部門主管決行</th>
+                  </tr>
+                  <tr class="contract-audit-signatures">
+                    <td>
+                      <img v-if="signatureValue(record, 'operationsInitialReviewer')" :src="signatureValue(record, 'operationsInitialReviewer')" alt="管理單位承辦人簽名" />
+                    </td>
+                    <td />
+                    <td />
+                    <td />
+                  </tr>
+                </template>
+                <tr class="contract-instruction-row">
+                  <th class="contract-label">說明<br />事項</th>
+                  <td colspan="4" class="contract-instructions">
+                    <p>1.　<strong>勤務單份數：</strong>本聯為{{ copy.key === 'management' ? '存根聯，由管理單位保管；收執聯由履約單位保管' : '收執聯，由履約單位保管' }}。</p>
+                    <p>2.　<strong>管理單位應辦事項：</strong>履約管理人於履約廠商執勤時限後，予以稽核並記錄執勤結果。</p>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-if="copy.key === 'contractor'" class="contract-stamp">管理單位核章</p>
+            <p class="contract-page-number">{{ copyIndex + 1 }}</p>
+          </section>
+        </template>
+        </article>
+      </section>
+    </Teleport>
   </div>
 </template>
 
@@ -1216,6 +1354,24 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
   display: none;
 }
 
+.contract-rich-content p {
+  margin: 0.5rem 0;
+}
+
+.contract-rich-content ul,
+.contract-rich-content ol {
+  margin: 0.5rem 0;
+  padding-left: 1.5rem;
+}
+
+.contract-rich-content ul {
+  list-style: disc;
+}
+
+.contract-rich-content ol {
+  list-style: decimal;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .violation-modal-enter-active,
   .violation-modal-leave-active {
@@ -1229,18 +1385,23 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
     margin: 7mm 9mm;
   }
 
-  body * {
-    visibility: hidden !important;
+  @page contract-sheet {
+    size: A4 portrait;
+    margin: 3mm 12.7mm 12.7mm;
   }
 
+  body > * {
+    display: none !important;
+  }
+
+  body > #violation-print-area,
   #violation-print-area,
   #violation-print-area * {
     visibility: visible !important;
   }
 
-  #violation-print-area {
-    position: absolute;
-    inset: 0 auto auto 0;
+  body > #violation-print-area {
+    position: static;
     display: block !important;
     width: 100%;
     color: #111;
@@ -1249,25 +1410,31 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
     print-color-adjust: exact;
   }
 
-  .violation-print-event {
-    break-after: page;
+  .violation-print-record + .violation-print-record {
+    break-before: page;
   }
 
-  .violation-print-event:last-child {
-    break-after: auto;
+  .advisory-print-document {
+    position: relative;
   }
 
-  .inspection-copy {
+  .advisory-copy {
     break-inside: avoid;
     margin-bottom: 5mm;
   }
 
-  .inspection-event-number {
+  .advisory-event-number {
+    height: 4mm;
     margin: 0 0 1mm;
+    text-align: right;
     font-size: 8pt;
   }
 
-  .inspection-table {
+  .advisory-copy + .advisory-copy {
+    margin-top: 5mm;
+  }
+
+  .advisory-table {
     width: 100%;
     border-collapse: collapse;
     table-layout: fixed;
@@ -1275,69 +1442,346 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
     line-height: 1.25;
   }
 
-  .inspection-table th,
-  .inspection-table td {
+  .advisory-table th,
+  .advisory-table td {
     border: 1px solid #111;
     padding: 1mm 1.4mm;
     vertical-align: middle;
   }
 
-  .inspection-table th {
+  .advisory-table th {
     width: 12%;
     text-align: center;
     font-weight: 700;
   }
 
-  .inspection-title {
+  .advisory-title {
     padding: 2mm !important;
     font-size: 13pt;
     letter-spacing: 0.04em;
   }
 
-  .inspection-title small {
+  .advisory-title small {
     font-size: 7pt;
     letter-spacing: 0;
   }
 
-  .inspection-reason,
-  .inspection-description {
+  .advisory-reason,
+  .advisory-description {
     min-height: 8mm;
     white-space: pre-wrap;
   }
 
-  .inspection-items {
+  .advisory-items {
     padding-top: 1.2mm !important;
     padding-bottom: 1.2mm !important;
   }
 
-  .inspection-item {
+  .advisory-item {
     margin: 0 0 0.45mm;
   }
 
-  .inspection-item:last-child {
+  .advisory-item:last-child {
     margin-bottom: 0;
   }
 
-  .inspection-item span {
+  .advisory-item span {
     display: inline-block;
     width: 3.6mm;
     font-size: 9pt;
   }
 
-  .inspection-signature-row td {
+  .advisory-description-row {
+    height: 14mm;
+  }
+
+  .advisory-signature-row td {
     height: 13mm;
     text-align: center;
   }
 
-  .inspection-signature-row img {
+  .advisory-signature-row img,
+  .contract-signature-cell img,
+  .contract-audit-signatures img {
     display: block;
     width: 100%;
     height: 11mm;
     object-fit: contain;
   }
 
-  .contract-print-page {
-    break-before: page;
+  .advisory-form-code {
+    margin: -2mm 0 0;
+    color: #444;
+    font-size: 7pt;
+    text-align: right;
+  }
+
+  .contract-print-document {
+    position: relative;
+    box-sizing: border-box;
+    height: 281.3mm;
+    break-after: page;
+    page: contract-sheet;
+    font-family: DFKai-SB, BiauKai, "標楷體", serif;
+  }
+
+  .violation-print-record:last-child .contract-print-document:last-child {
+    break-after: auto;
+  }
+
+  .contract-brand {
+    width: 22.5mm;
+    height: 9.25mm;
+    margin: 0 0 3mm;
+  }
+
+  .contract-brand img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .contract-table {
+    width: 100%;
+    border: 0.55mm solid #111;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 12pt;
+    line-height: 1.5;
+  }
+
+  .contract-label-column {
+    width: 13%;
+  }
+
+  .contract-content-column {
+    width: 21.75%;
+  }
+
+  .contract-table th,
+  .contract-table td {
+    border: 0.2mm solid #111;
+    padding: 0 1.9mm;
+    vertical-align: middle;
+  }
+
+  .contract-title {
+    height: 17.25mm;
+    padding: 0.8mm 1mm 0 !important;
+    text-align: center;
+  }
+
+  .contract-title-heading {
+    display: block;
+    font-size: 18pt;
+    font-weight: 400;
+    letter-spacing: 0.03em;
+    line-height: 1.25;
+  }
+
+  .contract-title-heading u {
+    text-underline-offset: 1.2mm;
+    text-decoration-thickness: 0.25mm;
+  }
+
+  .contract-number {
+    display: block;
+    margin-top: 1.5mm;
+    font-size: 11pt;
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 1.2;
+  }
+
+  .contract-label {
+    text-align: center;
+    font-weight: 700;
+  }
+
+  .contract-company-row > * {
+    height: 12.3mm;
+  }
+
+  .contract-company {
+    font-size: 12pt;
+  }
+
+  .contract-period-row > * {
+    height: 7mm;
+    border-top-width: 0.55mm;
+  }
+
+  .contract-main-row > * {
+    height: 139.5mm;
+    border-bottom-width: 0.55mm;
+  }
+
+  .contract-side {
+    height: 139.5mm;
+    padding: 0 !important;
+    text-align: center;
+  }
+
+  .contract-side-heading {
+    display: flex;
+    box-sizing: border-box;
+    height: 18mm;
+    align-items: center;
+    justify-content: center;
+    border-bottom: 0.2mm solid #111;
+    font-size: 12pt;
+    font-weight: 700;
+  }
+
+  .contract-side-details {
+    display: flex;
+    box-sizing: border-box;
+    height: 121.5mm;
+    flex-direction: column;
+    align-items: center;
+    padding: 13mm 1mm 3mm;
+  }
+
+  .contract-side-caption {
+    display: block;
+    font-size: 8pt;
+    line-height: 1.2;
+    text-decoration: underline;
+  }
+
+  .contract-side strong {
+    display: block;
+    margin: 10mm auto 5mm;
+    color: #f00;
+    font-size: 20pt;
+    letter-spacing: 3.7mm;
+    line-height: 1;
+    writing-mode: vertical-rl;
+  }
+
+  .contract-side-issuer {
+    display: block;
+    margin-top: auto;
+    font-size: 8pt;
+    font-weight: 400;
+    line-height: 1.25;
+  }
+
+  .contract-reason {
+    height: 139.5mm;
+    padding: 3.8mm 1.9mm !important;
+    vertical-align: top !important;
+    white-space: pre-wrap;
+  }
+
+  .contract-reason h3 {
+    margin: 0 0 2.3mm;
+    font-size: 12pt;
+    line-height: 1.5;
+    text-decoration: underline;
+    text-underline-offset: 0.8mm;
+  }
+
+  .contract-reason h3:not(:first-child) {
+    margin-top: 3mm;
+  }
+
+  .contract-reason p {
+    margin: 0;
+    font-size: 12pt;
+    line-height: 1.5;
+  }
+
+  .contract-reason > p:first-of-type {
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 0.8mm;
+  }
+
+  .contract-reason .contract-rich-content p,
+  .contract-reason .contract-rich-content ul,
+  .contract-reason .contract-rich-content ol {
+    margin: 0 0 2mm;
+    font-size: 12pt;
+    line-height: 1.5;
+  }
+
+  .contract-reason .contract-rich-content ul,
+  .contract-reason .contract-rich-content ol {
+    padding-left: 6mm;
+  }
+
+  .contract-note-label,
+  .contract-audit-label {
+    line-height: 1.45;
+  }
+
+  .contract-note-label small,
+  .contract-audit-label small {
+    display: block;
+    font-size: 7pt;
+    white-space: nowrap;
+  }
+
+  .contract-note-title {
+    height: 5.3mm;
+    font-size: 10pt;
+    font-weight: 700;
+  }
+
+  .contract-note-title small {
+    font-size: 8pt;
+  }
+
+  .contract-note-space td {
+    height: 25mm;
+    border-bottom-width: 0.55mm;
+  }
+
+  .contract-audit-note {
+    height: 14.6mm;
+    vertical-align: top !important;
+  }
+
+  .contract-audit-headings th {
+    height: 5.3mm;
+    font-size: 10pt;
+    text-align: center;
+  }
+
+  .contract-audit-signatures td {
+    height: 9.9mm;
+    border-bottom-width: 0.55mm;
+  }
+
+  .contract-instructions {
+    height: 11.7mm;
+    padding: 0.8mm 1.9mm !important;
+    font-size: 8pt;
+    line-height: 1.45;
+  }
+
+  .contract-instructions p {
+    margin: 0;
+  }
+
+  .contract-stamp {
+    margin: 10mm 0 0;
+    color: #f00;
+    text-align: right;
+    font-size: 16pt;
+    font-weight: 700;
+  }
+
+  .contract-page-number {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    margin: 0;
+    transform: translateX(-50%);
+    font-family: "Times New Roman", serif;
+    font-size: 8pt;
   }
 }
 </style>
