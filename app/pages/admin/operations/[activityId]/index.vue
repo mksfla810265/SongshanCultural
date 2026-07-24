@@ -555,7 +555,7 @@ async function saveMeetingTime() {
             <p class="mt-1 text-sm text-gray-500">
               {{ hasLicensePlates ? `共 ${licensePlateRows.length} 筆車牌資料` : '尚無已填寫車牌資料' }}
             </p>
-            <p class="mt-1 text-xs text-gray-400">
+            <p v-if="hasLicensePlates && licensePlateUpdatedAt" class="mt-1 text-xs text-gray-400">
               最後更新：{{ licensePlateUpdatedAtText }}
             </p>
           </button>

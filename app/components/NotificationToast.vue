@@ -18,7 +18,7 @@ const colorMap: Record<string, string> = {
 
 <template>
   <Teleport to="body">
-    <div class="pointer-events-none fixed right-4 top-20 z-50 flex flex-col gap-2">
+    <div class="pointer-events-none fixed right-4 top-20 z-[120] flex flex-col gap-2">
       <TransitionGroup
         enter-active-class="transition duration-300 ease-out"
         enter-from-class="translate-x-full opacity-0"

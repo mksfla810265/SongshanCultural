@@ -9,6 +9,7 @@ const props = withDefaults(defineProps<{
   requireConfirmation?: boolean
   saving?: boolean
   fluid?: boolean
+  compact?: boolean
 }>(), {
   modelValue: '',
   width: 400,
@@ -19,6 +20,7 @@ const props = withDefaults(defineProps<{
   requireConfirmation: false,
   saving: false,
   fluid: false,
+  compact: false,
 })
 
 const emit = defineEmits<{
@@ -50,7 +52,7 @@ function saveSignature(value: string) {
 
 <template>
   <div class="w-full space-y-2">
-    <label v-if="label" class="block text-sm font-semibold text-slate-700">
+    <label v-if="label && !compact" class="block text-sm font-semibold text-slate-700">
       {{ label }}
     </label>
 
@@ -78,7 +80,7 @@ function saveSignature(value: string) {
     </div>
 
     <div
-      v-else-if="disabled"
+      v-else-if="disabled && !compact"
       class="flex min-h-20 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm text-slate-400"
       :style="fieldStyle"
     >
@@ -89,22 +91,26 @@ function saveSignature(value: string) {
     <button
       v-else
       type="button"
-      class="group flex min-h-20 items-center gap-3 rounded-xl border border-teal-200 bg-gradient-to-r from-teal-50 to-white px-4 py-3 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-teal-400 hover:shadow-md disabled:cursor-wait disabled:opacity-60 disabled:hover:translate-y-0"
+      class="group flex items-center rounded-xl border border-teal-200 bg-gradient-to-r from-teal-50 to-white text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-teal-400 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
+      :class="compact ? 'min-h-0 justify-center gap-2 px-3 py-2' : 'min-h-20 gap-3 px-4 py-3'"
       :style="fieldStyle"
-      :disabled="saving"
+      :disabled="saving || disabled"
       @click="openModal"
     >
-      <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm transition-colors group-hover:bg-teal-800">
-        <LucideLoader2 v-if="saving" class="h-5 w-5 animate-spin" />
-        <LucidePenLine v-else class="h-5 w-5" />
+      <span
+        class="flex shrink-0 items-center justify-center bg-teal-700 text-white shadow-sm transition-colors group-hover:bg-teal-800"
+        :class="compact ? 'h-7 w-7 rounded-lg' : 'h-11 w-11 rounded-xl'"
+      >
+        <LucideLoader2 v-if="saving" class="animate-spin" :class="compact ? 'h-4 w-4' : 'h-5 w-5'" />
+        <LucidePenLine v-else :class="compact ? 'h-4 w-4' : 'h-5 w-5'" />
       </span>
-      <span class="min-w-0 flex-1">
-        <span class="block text-sm font-bold text-teal-900">{{ saving ? '簽名儲存中' : '開始簽名' }}</span>
-        <span class="mt-0.5 block text-xs font-normal text-slate-500">
+      <span :class="compact ? 'shrink-0' : 'min-w-0 flex-1'">
+        <span class="block text-sm font-bold text-teal-900">{{ saving ? '儲存中' : compact ? '簽名' : '開始簽名' }}</span>
+        <span v-if="!compact" class="mt-0.5 block text-xs font-normal text-slate-500">
           {{ saving ? '請稍候，完成後將顯示簽名檔' : '開啟全螢幕簽名板' }}
         </span>
       </span>
-      <LucideChevronRight v-if="!saving" class="h-5 w-5 shrink-0 text-teal-500 transition-transform group-hover:translate-x-0.5" />
+      <LucideChevronRight v-if="!saving && !compact" class="h-5 w-5 shrink-0 text-teal-500 transition-transform group-hover:translate-x-0.5" />
     </button>
 
     <SignatureCaptureModal

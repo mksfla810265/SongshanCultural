@@ -53,6 +53,14 @@ interface TimeDraft {
   actualExitTime: string
 }
 
+interface SignatureRecord {
+  venueName: string
+  date: string
+  label: string
+  signature: string
+  savedAt: string | null
+}
+
 const props = withDefaults(defineProps<{
   activityId: string
   date?: string
@@ -62,6 +70,7 @@ const props = withDefaults(defineProps<{
 
 const endpoint = computed(() => `/api/admin/venue-ops/activities/${props.activityId}/door-access`)
 const { data, status, error: loadError, refresh } = useFetch<DoorAccessPayload>(endpoint)
+const notificationStore = useNotificationStore()
 const expandedVenueIds = ref<string[]>([])
 const timeDrafts = reactive<Record<string, TimeDraft>>({})
 const savingRowKey = ref<string | null>(null)
@@ -74,12 +83,14 @@ const extraSubmitting = ref(false)
 const extraError = ref('')
 const extraForm = reactive({
   date: '',
-  actualEntryTime: '08:00',
-  actualExitTime: '22:00',
 })
 const pendingDelete = ref<{ venueId: string, row: DoorAccessRow } | null>(null)
 const deletingEntryId = ref<string | null>(null)
 const deleteError = ref('')
+const signatureRecord = ref<SignatureRecord | null>(null)
+const selectedEntryKey = ref<{ venueId: string, date: string } | null>(null)
+const recentlyAddedRowKey = ref<string | null>(null)
+let recentlyAddedTimer: ReturnType<typeof setTimeout> | null = null
 
 const hours = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
 const minutes = Array.from({ length: 12 }, (_, index) => String(index * 5).padStart(2, '0'))
@@ -95,6 +106,14 @@ const backRoute = computed(() => ({
 const activity = computed(() => data.value?.activity ?? null)
 const venues = computed(() => data.value?.venues ?? [])
 const extraVenue = computed(() => venues.value.find(venue => venue.venueId === extraVenueId.value) ?? null)
+const selectedVenue = computed(() => {
+  const selected = selectedEntryKey.value
+  return selected ? venues.value.find(venue => venue.venueId === selected.venueId) ?? null : null
+})
+const selectedRow = computed(() => {
+  const selected = selectedEntryKey.value
+  return selectedVenue.value?.rows.find(row => row.date === selected?.date) ?? null
+})
 
 watch(venues, (items) => {
   if (items.length > 0 && expandedVenueIds.value.length === 0) {
@@ -145,14 +164,6 @@ function setDraftTimePart(
     : `${currentHour}:${value}`
 }
 
-function setExtraTimePart(field: 'actualEntryTime' | 'actualExitTime', part: 'hour' | 'minute', value: string) {
-  const currentHour = timePart(extraForm[field], 'hour') || '00'
-  const currentMinute = timePart(extraForm[field], 'minute') || '00'
-  extraForm[field] = part === 'hour'
-    ? `${value}:${currentMinute}`
-    : `${currentHour}:${value}`
-}
-
 function isVenueExpanded(venueId: string) {
   return expandedVenueIds.value.includes(venueId)
 }
@@ -161,6 +172,77 @@ function toggleVenue(venueId: string) {
   expandedVenueIds.value = isVenueExpanded(venueId)
     ? expandedVenueIds.value.filter(id => id !== venueId)
     : [...expandedVenueIds.value, venueId]
+}
+
+function offsetDate(value: string, days: number) {
+  const [year, month, date] = value.split('-').map(Number)
+  const shifted = new Date(Date.UTC(year, month - 1, date + days))
+  return [
+    shifted.getUTCFullYear(),
+    String(shifted.getUTCMonth() + 1).padStart(2, '0'),
+    String(shifted.getUTCDate()).padStart(2, '0'),
+  ].join('-')
+}
+
+function extraAllowedDates(venue: DoorAccessVenue) {
+  const dates = venue.rows.map(row => row.date).sort()
+  if (!dates.length) return []
+  return [offsetDate(dates[0], -1), offsetDate(dates[dates.length - 1], 1)]
+}
+
+function entryRowDomId(venueId: string, date: string) {
+  return `door-access-row-${venueId}-${date}`
+}
+
+function openEntryModal(venue: DoorAccessVenue, row: DoorAccessRow) {
+  syncTimeDraft(venue.venueId, row)
+  rowErrors[rowKey(venue.venueId, row)] = ''
+  selectedEntryKey.value = { venueId: venue.venueId, date: row.date }
+}
+
+function closeEntryModal() {
+  if (savingRowKey.value || signingKey.value) return
+  selectedEntryKey.value = null
+}
+
+function hasSavedTimes(row: DoorAccessRow) {
+  return Boolean(row.actualEntryTime && row.actualExitTime)
+}
+
+function timeInMinutes(value: string | null) {
+  if (!value) return null
+  const [hour, minute] = value.split(':').map(Number)
+  return Number.isFinite(hour) && Number.isFinite(minute) ? hour * 60 + minute : null
+}
+
+function isOutsideScheduledTime(row: DoorAccessRow, draft?: TimeDraft) {
+  const actualEntry = timeInMinutes(draft?.actualEntryTime || row.actualEntryTime)
+  const actualExit = timeInMinutes(draft?.actualExitTime || row.actualExitTime)
+  const scheduledEntry = timeInMinutes(row.scheduledEntryTime)
+  const scheduledExit = timeInMinutes(row.scheduledExitTime)
+  if (actualEntry === null || actualExit === null || scheduledEntry === null || scheduledExit === null) return false
+  return actualEntry < scheduledEntry || actualExit > scheduledExit
+}
+
+function savedSignatureCount(row: DoorAccessRow) {
+  return signatureUnits.filter(unit => row.signatureSaved[unit.key]).length
+}
+
+function signatureStatusLabel(row: DoorAccessRow) {
+  const signedCount = savedSignatureCount(row)
+  if (signedCount === signatureUnits.length) return '簽名已完成'
+  if (signedCount > 0) return `簽名 ${signedCount}/${signatureUnits.length}`
+  return hasSavedTimes(row) ? '待簽名' : '尚未簽名'
+}
+
+function entryStatusLabel(row: DoorAccessRow) {
+  if (!hasSavedTimes(row)) return `待填時間，${signatureStatusLabel(row)}`
+  if (isOutsideScheduledTime(row)) return `實際時段與原申請不符，${signatureStatusLabel(row)}`
+  return `時段符合，${signatureStatusLabel(row)}`
+}
+
+function actualTimeLabel(row: DoorAccessRow) {
+  return hasSavedTimes(row) ? `${row.actualEntryTime}–${row.actualExitTime}` : '尚未登錄'
 }
 
 function isRowDirty(venueId: string, row: DoorAccessRow) {
@@ -186,16 +268,36 @@ function responseMessage(cause: unknown, fallback: string) {
 }
 
 function replaceRow(venueId: string, saved: DoorAccessRow) {
-  const venue = venues.value.find(item => item.venueId === venueId)
+  const payload = data.value
+  if (!payload) return
+  const venue = payload.venues.find(item => item.venueId === venueId)
   if (!venue) return
 
-  const index = venue.rows.findIndex(row => row.date === saved.date)
-  if (index >= 0) venue.rows[index] = saved
-  else venue.rows.push(saved)
-  venue.rows.sort((left, right) => left.date.localeCompare(right.date))
+  const existingIndex = venue.rows.findIndex(row => row.date === saved.date)
+  const rows = existingIndex >= 0
+    ? venue.rows.map((row, index) => index === existingIndex ? saved : row)
+    : [...venue.rows, saved]
+  rows.sort((left, right) => left.date.localeCompare(right.date))
+
+  data.value = {
+    ...payload,
+    venues: payload.venues.map(item => item.venueId === venueId ? { ...item, rows } : item),
+  }
   timeDrafts[rowKey(venueId, saved)] = {
     actualEntryTime: saved.actualEntryTime || '',
     actualExitTime: saved.actualExitTime || '',
+  }
+}
+
+function removeRow(venueId: string, row: DoorAccessRow) {
+  const payload = data.value
+  if (!payload) return
+
+  data.value = {
+    ...payload,
+    venues: payload.venues.map(venue => venue.venueId === venueId
+      ? { ...venue, rows: venue.rows.filter(item => item.id !== row.id) }
+      : venue),
   }
 }
 
@@ -217,6 +319,12 @@ async function saveRow(venue: DoorAccessVenue, row: DoorAccessRow) {
       },
     )
     replaceRow(venue.venueId, saved)
+    notificationStore.add(
+      'success',
+      '實際時間已儲存',
+      `${formatDate(saved.date)} 的實際進離場時間已成功更新。`,
+      4000,
+    )
   }
   catch (cause) {
     rowErrors[key] = responseMessage(cause, '實際使用時間儲存失敗')
@@ -243,6 +351,12 @@ async function saveVenueSettings(venue: DoorAccessVenue) {
     )
     venue.cleanupRequirements = saved.cleanupRequirements
     venue.advertisingPanels = saved.advertisingPanels
+    notificationStore.add(
+      'success',
+      '場地需求已儲存',
+      `${venue.venueName}的清運需求與廣告版面需求已成功更新。`,
+      4000,
+    )
   }
   catch (cause) {
     venueErrors[venue.venueId] = responseMessage(cause, '場地需求儲存失敗')
@@ -264,6 +378,16 @@ async function saveSignature(venue: DoorAccessVenue, row: DoorAccessRow, key: Si
       body: { key, signature },
     })
     replaceRow(venue.venueId, saved)
+    const savedUnit = signatureUnits.find(unit => unit.key === key)
+    const nextSignature = nextUnsignedSignature(saved)
+    notificationStore.add(
+      'success',
+      nextSignature ? '簽名已儲存' : '雙方簽名已完成',
+      nextSignature
+        ? `「${savedUnit?.label || '簽名'}」已儲存，可繼續進行「${nextSignature.label}」簽名。`
+        : `${formatDate(saved.date)} 的申請單位與場地驗收簽名皆已完成。`,
+      4000,
+    )
   }
   catch (cause) {
     rowErrors[rowKey(venue.venueId, row)] = responseMessage(cause, '簽名儲存失敗')
@@ -277,11 +401,30 @@ function signatureSaving(row: DoorAccessRow, key: SignatureKey) {
   return Boolean(row.id && signingKey.value === `${row.id}:${key}`)
 }
 
+function nextUnsignedSignature(row: DoorAccessRow) {
+  return signatureUnits.find(unit => !row.signatureSaved[unit.key]) ?? null
+}
+
+function openSignatureRecord(venue: DoorAccessVenue, row: DoorAccessRow, key: SignatureKey, label: string) {
+  const signature = row.signatures[key]
+  if (!row.signatureSaved[key] || !signature) return
+
+  signatureRecord.value = {
+    venueName: venue.venueName,
+    date: row.date,
+    label,
+    signature,
+    savedAt: row.signatureSavedAt[key],
+  }
+}
+
+function closeSignatureRecord() {
+  signatureRecord.value = null
+}
+
 function openExtraModal(venue: DoorAccessVenue) {
   extraVenueId.value = venue.venueId
   extraForm.date = ''
-  extraForm.actualEntryTime = '08:00'
-  extraForm.actualExitTime = '22:00'
   extraError.value = ''
 }
 
@@ -294,7 +437,11 @@ function closeExtraModal() {
 async function createExtraEntry() {
   const venue = extraVenue.value
   if (!venue || !extraForm.date) {
-    extraError.value = '請選擇日期並填寫實際進場、離場時間'
+    extraError.value = '請選擇額外進退場日期'
+    return
+  }
+  if (!extraAllowedDates(venue).includes(extraForm.date)) {
+    extraError.value = '額外日期只能選擇目前活動日期的前一天或後一天'
     return
   }
 
@@ -305,11 +452,24 @@ async function createExtraEntry() {
       `${endpoint.value}/venues/${encodeURIComponent(venue.venueId)}/extra-entries`,
       {
         method: 'POST',
-        body: { ...extraForm },
+        body: { date: extraForm.date },
       },
     )
     replaceRow(venue.venueId, saved)
+    recentlyAddedRowKey.value = rowKey(venue.venueId, saved)
+    extraForm.date = ''
     extraVenueId.value = null
+    await nextTick()
+
+    document.getElementById(entryRowDomId(venue.venueId, saved.date))?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    })
+    if (recentlyAddedTimer) clearTimeout(recentlyAddedTimer)
+    recentlyAddedTimer = setTimeout(() => {
+      recentlyAddedRowKey.value = null
+      recentlyAddedTimer = null
+    }, 2500)
   }
   catch (cause) {
     extraError.value = responseMessage(cause, '新增額外日期失敗')
@@ -339,9 +499,11 @@ async function confirmDelete() {
 
   try {
     await $fetch(`${endpoint.value}/entries/${pending.row.id}`, { method: 'DELETE' })
-    const venue = venues.value.find(item => item.venueId === pending.venueId)
-    if (venue) venue.rows = venue.rows.filter(row => row.id !== pending.row.id)
+    removeRow(pending.venueId, pending.row)
     delete timeDrafts[rowKey(pending.venueId, pending.row)]
+    if (selectedEntryKey.value?.venueId === pending.venueId && selectedEntryKey.value.date === pending.row.date) {
+      selectedEntryKey.value = null
+    }
     pendingDelete.value = null
   }
   catch (cause) {
@@ -393,23 +555,27 @@ function printSheets() {
   if (import.meta.server) return
   window.print()
 }
+
+onBeforeUnmount(() => {
+  if (recentlyAddedTimer) clearTimeout(recentlyAddedTimer)
+})
 </script>
 
 <template>
-  <div class="space-y-6">
-    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+  <div class="space-y-4">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div>
         <NuxtLink :to="backRoute" class="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700">
           <LucideArrowLeft class="h-4 w-4" />
           返回場務詳情
         </NuxtLink>
-        <h1 class="mt-3 text-2xl font-bold text-gray-900">開關門登錄</h1>
+        <h1 class="mt-2 text-xl font-bold text-gray-900">開關門登錄</h1>
         <p class="mt-1 text-sm text-gray-500">依場地與申請日期登錄實際進離場時間，完成申請單位及場地驗收簽章。</p>
       </div>
       <button
         v-if="venues.length"
         type="button"
-        class="inline-flex items-center justify-center gap-2 rounded-lg border border-teal-700 bg-white px-4 py-2.5 text-sm font-semibold text-teal-700 hover:bg-teal-50"
+        class="inline-flex items-center justify-center gap-2 rounded-lg border border-teal-700 bg-white px-3 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50"
         @click="printSheets"
       >
         <LucidePrinter class="h-4 w-4" />
@@ -427,8 +593,8 @@ function printSheets() {
     </div>
 
     <template v-else-if="activity">
-      <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
+        <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <span class="text-xs text-gray-400">活動名稱</span>
             <p class="mt-1 text-sm font-semibold text-gray-800">{{ activity.activityName || '—' }}</p>
@@ -448,49 +614,59 @@ function printSheets() {
         </div>
       </section>
 
-      <section v-if="venues.length" class="space-y-4">
+      <section v-if="venues.length" class="space-y-3">
         <article v-for="venue in venues" :key="venue.venueId" class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-          <button
-            type="button"
-            class="flex w-full items-center justify-between gap-4 p-5 text-left hover:bg-gray-50"
-            :aria-expanded="isVenueExpanded(venue.venueId)"
-            @click="toggleVenue(venue.venueId)"
-          >
-            <div class="min-w-0">
-              <div class="flex flex-wrap items-center gap-2">
-                <h2 class="text-lg font-bold text-gray-900">{{ venue.venueName }}</h2>
-                <span class="rounded-full bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700">{{ venue.rows.length }} 天</span>
+          <div class="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">
+            <button
+              type="button"
+              class="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg px-1 py-1 text-left hover:bg-gray-50"
+              :aria-expanded="isVenueExpanded(venue.venueId)"
+              @click="toggleVenue(venue.venueId)"
+            >
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="text-base font-bold text-gray-900">{{ venue.venueName }}</h2>
+                  <span class="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-700">{{ venue.rows.length }} 天</span>
+                </div>
+                <p class="mt-0.5 text-xs text-gray-500">申請期間：{{ venuePeriod(venue) }}</p>
               </div>
-              <p class="mt-1 text-sm text-gray-500">申請期間：{{ venuePeriod(venue) }}</p>
-            </div>
-            <LucideChevronDown class="h-5 w-5 shrink-0 text-gray-400 transition-transform" :class="isVenueExpanded(venue.venueId) ? 'rotate-180' : ''" />
-          </button>
+              <LucideChevronDown class="h-5 w-5 shrink-0 text-gray-400 transition-transform" :class="isVenueExpanded(venue.venueId) ? 'rotate-180' : ''" />
+            </button>
+            <button
+              type="button"
+              class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800"
+              @click="openExtraModal(venue)"
+            >
+              <LucideCalendarPlus class="h-4 w-4" />
+              新增額外日期
+            </button>
+          </div>
 
-          <div v-show="isVenueExpanded(venue.venueId)" class="border-t border-gray-100 p-5">
-            <div class="mb-5 grid gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 lg:grid-cols-2">
+          <div v-show="isVenueExpanded(venue.venueId)" class="border-t border-gray-100 p-4">
+            <div class="mb-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 lg:grid-cols-2">
               <div>
-                <label :for="`cleanup-${venue.venueId}`" class="mb-1.5 block text-sm font-semibold text-gray-700">清運需求</label>
+                <label :for="`cleanup-${venue.venueId}`" class="mb-1 block text-sm font-semibold text-gray-700">清運需求</label>
                 <textarea
                   :id="`cleanup-${venue.venueId}`"
                   v-model="venue.cleanupRequirements"
-                  rows="3"
+                  rows="2"
                   maxlength="5000"
                   placeholder="請填寫此場地的清運需求"
-                  class="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  class="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                 />
               </div>
               <div>
-                <label :for="`advertising-${venue.venueId}`" class="mb-1.5 block text-sm font-semibold text-gray-700">廣告版面</label>
+                <label :for="`advertising-${venue.venueId}`" class="mb-1 block text-sm font-semibold text-gray-700">廣告版面</label>
                 <textarea
                   :id="`advertising-${venue.venueId}`"
                   v-model="venue.advertisingPanels"
-                  rows="3"
+                  rows="2"
                   maxlength="5000"
                   placeholder="請填寫此場地的廣告版面需求"
-                  class="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  class="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                 />
               </div>
-              <div class="lg:col-span-2 flex flex-wrap items-center justify-end gap-3">
+              <div class="flex flex-wrap items-center justify-end gap-3 lg:col-span-2">
                 <p v-if="venueErrors[venue.venueId]" class="mr-auto text-sm text-red-700">{{ venueErrors[venue.venueId] }}</p>
                 <button
                   type="button"
@@ -501,95 +677,106 @@ function printSheets() {
                   <LucideLoader2 v-if="savingVenueId === venue.venueId" class="h-4 w-4 animate-spin" />
                   儲存場地需求
                 </button>
-                <button type="button" class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800" @click="openExtraModal(venue)">
-                  <LucideCalendarPlus class="h-4 w-4" />
-                  新增額外日期
-                </button>
               </div>
             </div>
 
-            <div class="space-y-4">
-              <article v-for="row in venue.rows" :key="row.date" class="rounded-xl border p-4" :class="row.isExtra ? 'border-amber-200 bg-amber-50/40' : 'border-gray-200'">
-                <div class="grid gap-4 xl:grid-cols-[1.05fr_0.9fr_1.8fr_auto] xl:items-start">
-                  <div>
-                    <div class="flex flex-wrap items-center gap-2">
-                      <span class="text-base font-bold text-gray-900">{{ formatDate(row.date) }}</span>
-                      <span class="rounded-md bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-600">星期{{ row.weekday }}</span>
-                      <span class="rounded-md px-2 py-1 text-xs font-semibold" :class="row.isExtra ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-blue-700'">{{ row.stageLabel }}</span>
-                    </div>
-                    <p v-if="row.timeMismatch" class="mt-2 inline-flex items-center gap-1.5 rounded-md bg-red-100 px-2.5 py-1.5 text-xs font-bold text-red-700">
-                      <LucideTriangleAlert class="h-4 w-4" />
-                      實際時段與原申請不符
-                    </p>
-                  </div>
+            <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
+              <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 bg-gray-50/80 px-3 py-2.5">
+                <div>
+                  <h3 class="text-sm font-bold text-gray-800">活動日期</h3>
+                  <p class="mt-0.5 text-xs text-gray-500">僅列出有活動或額外新增的日期，點選後開啟登錄視窗。</p>
+                </div>
 
-                  <div class="rounded-lg bg-gray-50 px-3 py-2 text-sm">
-                    <p class="text-xs font-semibold text-gray-500">申請時段</p>
-                    <p class="mt-1 font-bold text-gray-800">{{ row.scheduledEntryTime }}－{{ row.scheduledExitTime }}</p>
-                  </div>
+                <p class="text-[11px] font-medium text-gray-500">每筆日期分別顯示時段與簽名進度</p>
+              </div>
 
-                  <div class="grid gap-3 sm:grid-cols-2">
-                    <div v-for="field in (['actualEntryTime', 'actualExitTime'] as const)" :key="field">
-                      <p class="mb-1.5 text-xs font-semibold text-gray-500">實際{{ field === 'actualEntryTime' ? '進場' : '離場' }}</p>
-                      <div class="flex items-center gap-1.5">
-                        <select
-                          :value="timePart(draftFor(venue.venueId, row)[field], 'hour')"
-                          class="rounded-lg border border-gray-300 bg-white px-2 py-2 text-sm focus:border-teal-500 focus:outline-none"
-                          @change="setDraftTimePart(venue.venueId, row, field, 'hour', ($event.target as HTMLSelectElement).value)"
-                        >
-                          <option value="" disabled>時</option>
-                          <option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}</option>
-                        </select>
-                        <span class="font-bold text-gray-400">:</span>
-                        <select
-                          :value="timePart(draftFor(venue.venueId, row)[field], 'minute')"
-                          class="rounded-lg border border-gray-300 bg-white px-2 py-2 text-sm focus:border-teal-500 focus:outline-none"
-                          @change="setDraftTimePart(venue.venueId, row, field, 'minute', ($event.target as HTMLSelectElement).value)"
-                        >
-                          <option value="" disabled>分</option>
-                          <option v-for="minute in minutes" :key="minute" :value="minute">{{ minute }}</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
+              <div class="divide-y divide-gray-100">
+                <button
+                  v-for="row in venue.rows"
+                  :id="entryRowDomId(venue.venueId, row.date)"
+                  :key="row.date"
+                  type="button"
+                  class="group relative grid w-full min-w-0 gap-3 overflow-hidden px-3 py-3 text-left transition sm:grid-cols-[minmax(9rem,0.85fr)_minmax(8rem,0.8fr)] sm:items-center sm:px-4 lg:grid-cols-[minmax(9rem,0.85fr)_minmax(8rem,0.8fr)_minmax(15rem,1.35fr)_14rem]"
+                  :class="[
+                    isOutsideScheduledTime(row)
+                      ? 'bg-gradient-to-r from-rose-50/90 via-white to-amber-50/60 hover:from-rose-100/80 hover:to-amber-50'
+                      : 'bg-white hover:bg-teal-50/70',
+                    recentlyAddedRowKey === rowKey(venue.venueId, row)
+                      ? 'z-10 bg-teal-50 ring-2 ring-inset ring-teal-400'
+                      : '',
+                  ]"
+                  :aria-label="`${formatDate(row.date)}，${entryStatusLabel(row)}，開啟登錄視窗`"
+                  @click="openEntryModal(venue, row)"
+                >
+                  <span v-if="isOutsideScheduledTime(row)" class="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-rose-500 to-amber-400" />
 
-                  <div class="flex gap-2 xl:justify-end">
-                    <button
-                      type="button"
-                      :disabled="savingRowKey === rowKey(venue.venueId, row) || !isRowDirty(venue.venueId, row)"
-                      class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3.5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
-                      @click="saveRow(venue, row)"
+                  <span class="flex min-w-0 items-center gap-3">
+                    <span
+                      class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                      :class="isOutsideScheduledTime(row) ? 'bg-rose-100 text-rose-700' : 'bg-teal-50 text-teal-700'"
                     >
-                      <LucideLoader2 v-if="savingRowKey === rowKey(venue.venueId, row)" class="h-4 w-4 animate-spin" />
-                      儲存時間
-                    </button>
-                    <button v-if="row.isExtra" type="button" class="rounded-lg border border-red-200 p-2 text-red-700 hover:bg-red-50" title="刪除額外日期" @click="requestDelete(venue, row)">
-                      <LucideTrash2 class="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
+                      <LucideCalendarDays class="h-5 w-5" />
+                    </span>
+                    <span class="min-w-0">
+                      <span class="block truncate text-sm font-bold text-gray-900">{{ formatDate(row.date) }}</span>
+                      <span class="mt-0.5 block text-xs text-gray-500">星期{{ row.weekday }}</span>
+                    </span>
+                  </span>
 
-                <p v-if="rowErrors[rowKey(venue.venueId, row)]" class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ rowErrors[rowKey(venue.venueId, row)] }}</p>
-                <p v-else-if="!canSign(venue.venueId, row)" class="mt-3 text-xs text-gray-500">請先填寫並儲存實際進場與離場時間，再完成雙方簽章。</p>
+                  <span class="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span class="rounded-md px-2 py-1 text-xs font-semibold" :class="row.isExtra ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-blue-700'">
+                      {{ row.stageLabel }}
+                    </span>
+                    <span v-if="row.isExtra" class="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700">額外日期</span>
+                  </span>
 
-                <div class="mt-4 grid gap-3 border-t border-gray-100 pt-4 sm:grid-cols-2">
-                  <div v-for="unit in signatureUnits" :key="unit.key" class="rounded-xl bg-white p-3 ring-1 ring-gray-200">
-                    <SignaturePad
-                      :model-value="row.signatures[unit.key]"
-                      :label="`${unit.label}簽名`"
-                      :width="360"
-                      :height="140"
-                      fluid
-                      require-confirmation
-                      :confirmed="row.signatureSaved[unit.key]"
-                      :disabled="!canSign(venue.venueId, row) || row.signatureSaved[unit.key]"
-                      :saving="signatureSaving(row, unit.key)"
-                      @save="saveSignature(venue, row, unit.key, $event)"
-                    />
-                    <p v-if="row.signatureSavedAt[unit.key]" class="mt-2 text-xs font-medium text-emerald-700">已於 {{ formatDateTime(row.signatureSavedAt[unit.key]) }} 儲存</p>
-                  </div>
-                </div>
-              </article>
+                  <span class="grid min-w-0 grid-cols-2 gap-2">
+                    <span class="min-w-0 rounded-lg bg-slate-50 px-2.5 py-2">
+                      <span class="block text-[10px] font-semibold text-slate-400">原申請時段</span>
+                      <span class="mt-0.5 block truncate text-xs font-bold text-slate-700">{{ row.scheduledEntryTime }}－{{ row.scheduledExitTime }}</span>
+                    </span>
+                    <span
+                      class="min-w-0 rounded-lg px-2.5 py-2"
+                      :class="isOutsideScheduledTime(row) ? 'bg-rose-100/80' : hasSavedTimes(row) ? 'bg-teal-50' : 'bg-gray-50'"
+                    >
+                      <span class="block text-[10px] font-semibold" :class="isOutsideScheduledTime(row) ? 'text-rose-500' : 'text-gray-400'">實際使用時段</span>
+                      <span class="mt-0.5 block truncate text-xs font-bold" :class="isOutsideScheduledTime(row) ? 'text-rose-700' : 'text-gray-700'">{{ actualTimeLabel(row) }}</span>
+                    </span>
+                  </span>
+
+                  <span class="flex min-h-14 items-center justify-between gap-3 sm:justify-end">
+                    <span class="grid min-h-14 flex-1 grid-rows-2 content-center justify-items-start gap-1 sm:justify-items-end">
+                      <span
+                        class="row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold"
+                        :class="!hasSavedTimes(row)
+                          ? 'bg-gray-100 text-gray-600'
+                          : isOutsideScheduledTime(row) ? 'bg-rose-100 text-rose-700' : 'bg-teal-50 text-teal-700'"
+                      >
+                        <span
+                          class="h-2 w-2 rounded-full"
+                          :class="!hasSavedTimes(row) ? 'bg-gray-400' : isOutsideScheduledTime(row) ? 'bg-rose-500' : 'bg-teal-500'"
+                        />
+                        {{ !hasSavedTimes(row) ? '待填時間' : isOutsideScheduledTime(row) ? '實際時段與原申請不符' : '時段符合' }}
+                      </span>
+                      <span
+                        class="row-start-2 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold"
+                        :class="row.bothSigned
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : savedSignatureCount(row) > 0 || hasSavedTimes(row) ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'"
+                      >
+                        <LucideBadgeCheck v-if="row.bothSigned" class="h-3.5 w-3.5" />
+                        <LucidePenLine v-else class="h-3.5 w-3.5" />
+                        {{ signatureStatusLabel(row) }}
+                      </span>
+                    </span>
+                    <LucideChevronRight class="h-5 w-5 shrink-0 text-gray-300 transition-transform group-hover:translate-x-0.5 group-hover:text-teal-600" />
+                  </span>
+                </button>
+              </div>
+
+              <div class="border-t border-gray-100 bg-gray-50 px-3 py-2 text-xs text-gray-500">
+                共 {{ venue.rows.length }} 個活動日期，點選任一列即可登錄實際進離場時間及完成簽名。
+              </div>
             </div>
           </div>
         </article>
@@ -600,41 +787,196 @@ function printSheets() {
 
     <Teleport to="body">
       <Transition name="door-access-modal">
+        <div
+          v-if="selectedVenue && selectedRow"
+          class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/60 p-3 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="door-access-entry-title"
+          @click.self="closeEntryModal"
+          @keydown.esc="closeEntryModal"
+        >
+          <div class="flex max-h-[calc(100vh-1.5rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:max-h-[calc(100vh-2rem)]">
+            <div class="flex shrink-0 items-start justify-between gap-4 border-b border-gray-100 px-4 py-3.5 sm:px-5">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 id="door-access-entry-title" class="text-lg font-bold text-gray-900">{{ formatDate(selectedRow.date) }} 開關門登錄</h2>
+                  <span class="rounded-md px-2 py-1 text-xs font-semibold" :class="selectedRow.isExtra ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-blue-700'">
+                    {{ selectedRow.stageLabel }}
+                  </span>
+                </div>
+                <p class="mt-1 truncate text-sm text-gray-500">{{ selectedVenue.venueName }}｜星期{{ selectedRow.weekday }}</p>
+              </div>
+              <button type="button" class="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600" aria-label="關閉日期登錄" @click="closeEntryModal">
+                <LucideX class="h-5 w-5" />
+              </button>
+            </div>
+
+            <div class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+              <div class="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+                <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <p class="text-xs font-semibold text-slate-500">原申請時段</p>
+                  <p class="mt-1 text-lg font-bold text-slate-800">{{ selectedRow.scheduledEntryTime }}－{{ selectedRow.scheduledExitTime }}</p>
+                </div>
+                <LucideArrowRight class="mx-auto hidden h-5 w-5 text-gray-300 sm:block" />
+                <div
+                  class="rounded-xl border p-3"
+                  :class="isOutsideScheduledTime(selectedRow, draftFor(selectedVenue.venueId, selectedRow))
+                    ? 'border-rose-200 bg-gradient-to-br from-rose-50 to-amber-50'
+                    : 'border-teal-200 bg-teal-50'"
+                >
+                  <p class="text-xs font-semibold" :class="isOutsideScheduledTime(selectedRow, draftFor(selectedVenue.venueId, selectedRow)) ? 'text-rose-600' : 'text-teal-600'">實際使用時段</p>
+                  <p class="mt-1 text-lg font-bold" :class="isOutsideScheduledTime(selectedRow, draftFor(selectedVenue.venueId, selectedRow)) ? 'text-rose-800' : 'text-teal-800'">
+                    {{ draftFor(selectedVenue.venueId, selectedRow).actualEntryTime || '—' }}－{{ draftFor(selectedVenue.venueId, selectedRow).actualExitTime || '—' }}
+                  </p>
+                </div>
+              </div>
+
+              <section class="mt-4 rounded-xl border border-gray-200 p-3 sm:p-4">
+                <div class="mb-3 flex items-center gap-2">
+                  <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-700"><LucideClock3 class="h-4 w-4" /></span>
+                  <div>
+                    <h3 class="text-sm font-bold text-gray-800">登錄實際時間</h3>
+                    <p class="text-xs text-gray-500">時間以 5 分鐘為單位</p>
+                  </div>
+                </div>
+
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <div v-for="field in (['actualEntryTime', 'actualExitTime'] as const)" :key="field">
+                    <p class="mb-1.5 text-xs font-semibold text-gray-600">實際{{ field === 'actualEntryTime' ? '進場' : '離場' }}</p>
+                    <div class="flex items-center gap-2">
+                      <select
+                        :value="timePart(draftFor(selectedVenue.venueId, selectedRow)[field], 'hour')"
+                        class="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        @change="setDraftTimePart(selectedVenue.venueId, selectedRow, field, 'hour', ($event.target as HTMLSelectElement).value)"
+                      >
+                        <option value="" disabled>時</option>
+                        <option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}</option>
+                      </select>
+                      <span class="font-bold text-gray-400">:</span>
+                      <select
+                        :value="timePart(draftFor(selectedVenue.venueId, selectedRow)[field], 'minute')"
+                        class="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        @change="setDraftTimePart(selectedVenue.venueId, selectedRow, field, 'minute', ($event.target as HTMLSelectElement).value)"
+                      >
+                        <option value="" disabled>分</option>
+                        <option v-for="minute in minutes" :key="minute" :value="minute">{{ minute }}</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mt-3 flex flex-wrap items-center justify-end gap-3">
+                  <p v-if="rowErrors[rowKey(selectedVenue.venueId, selectedRow)]" class="mr-auto rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+                    {{ rowErrors[rowKey(selectedVenue.venueId, selectedRow)] }}
+                  </p>
+                  <button
+                    type="button"
+                    :disabled="savingRowKey === rowKey(selectedVenue.venueId, selectedRow) || !isRowDirty(selectedVenue.venueId, selectedRow)"
+                    class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
+                    @click="saveRow(selectedVenue, selectedRow)"
+                  >
+                    <LucideLoader2 v-if="savingRowKey === rowKey(selectedVenue.venueId, selectedRow)" class="h-4 w-4 animate-spin" />
+                    儲存時間
+                  </button>
+                </div>
+              </section>
+
+              <section class="mt-4">
+                <div class="mb-2 flex items-center justify-between gap-3">
+                  <h3 class="text-sm font-bold text-gray-800">簽名確認</h3>
+                  <p v-if="!canSign(selectedVenue.venueId, selectedRow)" class="text-xs text-gray-500">請先儲存完整時間</p>
+                </div>
+                <div class="grid gap-2 sm:grid-cols-2">
+                  <div v-for="unit in signatureUnits" :key="unit.key" class="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-2.5">
+                    <span
+                      class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                      :class="selectedRow.signatureSaved[unit.key] ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-500'"
+                    >
+                      <LucideBadgeCheck v-if="selectedRow.signatureSaved[unit.key]" class="h-4 w-4" />
+                      <LucidePenLine v-else class="h-4 w-4" />
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate text-sm font-semibold text-gray-800">{{ unit.label }}</p>
+                      <p class="text-xs" :class="selectedRow.signatureSaved[unit.key] ? 'text-emerald-700' : 'text-gray-500'">
+                        {{ selectedRow.signatureSaved[unit.key] ? '已完成簽名' : '尚未簽名' }}
+                      </p>
+                    </div>
+                    <div class="w-24 shrink-0">
+                      <SignaturePad
+                        v-if="!selectedRow.signatureSaved[unit.key]"
+                        :model-value="selectedRow.signatures[unit.key]"
+                        :label="`${unit.label}簽名`"
+                        compact
+                        fluid
+                        require-confirmation
+                        :disabled="!canSign(selectedVenue.venueId, selectedRow)"
+                        :saving="signatureSaving(selectedRow, unit.key)"
+                        @save="saveSignature(selectedVenue, selectedRow, unit.key, $event)"
+                      />
+                      <button
+                        v-else
+                        type="button"
+                        class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-700 hover:border-emerald-300 hover:bg-emerald-100"
+                        @click="openSignatureRecord(selectedVenue, selectedRow, unit.key, unit.label)"
+                      >
+                        <LucideEye class="h-4 w-4" />
+                        檢視
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <div class="flex shrink-0 items-center justify-between gap-3 border-t border-gray-100 bg-gray-50 px-4 py-3 sm:px-5">
+              <button
+                v-if="selectedRow.isExtra"
+                type="button"
+                class="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50"
+                @click="requestDelete(selectedVenue, selectedRow)"
+              >
+                <LucideTrash2 class="h-4 w-4" />
+                刪除此日期
+              </button>
+              <span v-else />
+              <button type="button" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900" @click="closeEntryModal">關閉</button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+
+      <Transition name="door-access-modal">
         <div v-if="extraVenue" class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="extra-door-access-title">
-          <form class="w-full max-w-lg rounded-2xl bg-white shadow-2xl" @submit.prevent="createExtraEntry">
+          <form class="w-full max-w-md rounded-2xl bg-white shadow-2xl" @submit.prevent="createExtraEntry">
             <div class="flex items-start justify-between border-b border-gray-100 p-5">
               <div>
                 <h2 id="extra-door-access-title" class="text-lg font-bold text-gray-900">新增額外進退場日期</h2>
-                <p class="mt-1 text-sm text-gray-500">{{ extraVenue.venueName }}｜僅能新增於原申請期間之前或之後</p>
+                <p class="mt-1 text-sm text-gray-500">{{ extraVenue.venueName }}｜新增後再登錄實際進離場時間</p>
               </div>
               <button type="button" :disabled="extraSubmitting" class="rounded-lg p-2 text-gray-400 hover:bg-gray-100" @click="closeExtraModal"><LucideX class="h-5 w-5" /></button>
             </div>
-            <div class="space-y-5 p-5">
+            <div class="space-y-4 p-5">
               <div>
                 <label for="extra-door-access-date" class="mb-1.5 block text-sm font-semibold text-gray-700">日期</label>
-                <FormDateInput id="extra-door-access-date" v-model="extraForm.date" required class="w-full" />
-              </div>
-              <div class="grid gap-4 sm:grid-cols-2">
-                <div v-for="field in (['actualEntryTime', 'actualExitTime'] as const)" :key="field">
-                  <p class="mb-1.5 text-sm font-semibold text-gray-700">實際{{ field === 'actualEntryTime' ? '進場' : '離場' }}時間</p>
-                  <div class="flex items-center gap-2">
-                    <select :value="timePart(extraForm[field], 'hour')" class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm" @change="setExtraTimePart(field, 'hour', ($event.target as HTMLSelectElement).value)">
-                      <option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}</option>
-                    </select>
-                    <span>:</span>
-                    <select :value="timePart(extraForm[field], 'minute')" class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm" @change="setExtraTimePart(field, 'minute', ($event.target as HTMLSelectElement).value)">
-                      <option v-for="minute in minutes" :key="minute" :value="minute">{{ minute }}</option>
-                    </select>
-                  </div>
-                </div>
+                <FormDateInput
+                  id="extra-door-access-date"
+                  v-model="extraForm.date"
+                  :allowed-dates="extraAllowedDates(extraVenue)"
+                  required
+                  class="w-full"
+                />
+                <p class="mt-2 text-xs leading-5 text-gray-500">
+                  目前僅可新增 {{ extraAllowedDates(extraVenue).map(formatDate).join(' 或 ') }}，其他日期均不可選擇。
+                </p>
               </div>
               <p v-if="extraError" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ extraError }}</p>
             </div>
             <div class="flex justify-end gap-3 border-t border-gray-100 p-5">
               <button type="button" :disabled="extraSubmitting" class="rounded-lg px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-100" @click="closeExtraModal">取消</button>
-              <button type="submit" :disabled="extraSubmitting" class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50">
+              <button type="submit" :disabled="extraSubmitting || !extraForm.date" class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50">
                 <LucideLoader2 v-if="extraSubmitting" class="h-4 w-4 animate-spin" />
-                儲存並新增
+                新增日期
               </button>
             </div>
           </form>
@@ -645,7 +987,7 @@ function printSheets() {
         <div v-if="pendingDelete" class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-door-access-title">
           <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
             <div class="flex gap-3">
-              <div class="rounded-full bg-red-100 p-2 text-red-700"><LucideTrash2 class="h-5 w-5" /></div>
+              <div class="flex h-10 w-10 shrink-0 self-start items-center justify-center rounded-full bg-red-100 text-red-700"><LucideTrash2 class="h-5 w-5" /></div>
               <div>
                 <h2 id="delete-door-access-title" class="text-lg font-bold text-gray-900">刪除額外日期</h2>
                 <p class="mt-2 text-sm leading-6 text-gray-600">確定刪除 {{ formatDate(pendingDelete.row.date) }} 的額外進退場紀錄？已儲存的時間與簽名將一併刪除。</p>
@@ -658,6 +1000,61 @@ function printSheets() {
                 <LucideLoader2 v-if="deletingEntryId" class="h-4 w-4 animate-spin" />
                 確認刪除
               </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+
+      <Transition name="door-access-modal">
+        <div
+          v-if="signatureRecord"
+          class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="signature-record-title"
+          @click.self="closeSignatureRecord"
+          @keydown.esc="closeSignatureRecord"
+        >
+          <div class="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div class="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4">
+              <div>
+                <h2 id="signature-record-title" class="text-lg font-bold text-gray-900">簽名紀錄</h2>
+                <p class="mt-0.5 text-sm text-gray-500">{{ signatureRecord.label }}</p>
+              </div>
+              <button type="button" class="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600" aria-label="關閉簽名紀錄" @click="closeSignatureRecord">
+                <LucideX class="h-5 w-5" />
+              </button>
+            </div>
+
+            <div class="space-y-4 p-5">
+              <dl class="grid gap-3 rounded-xl bg-gray-50 p-4 text-sm sm:grid-cols-2">
+                <div>
+                  <dt class="text-xs font-medium text-gray-400">場地</dt>
+                  <dd class="mt-1 font-semibold text-gray-700">{{ signatureRecord.venueName }}</dd>
+                </div>
+                <div>
+                  <dt class="text-xs font-medium text-gray-400">使用日期</dt>
+                  <dd class="mt-1 font-semibold text-gray-700">{{ formatDate(signatureRecord.date) }}</dd>
+                </div>
+                <div class="sm:col-span-2">
+                  <dt class="text-xs font-medium text-gray-400">簽署時間</dt>
+                  <dd class="mt-1 inline-flex items-center gap-1.5 font-semibold text-emerald-700">
+                    <LucideBadgeCheck class="h-4 w-4" />
+                    {{ formatDateTime(signatureRecord.savedAt) }}
+                  </dd>
+                </div>
+              </dl>
+
+              <div class="rounded-xl border border-gray-200 bg-white p-4">
+                <p class="mb-3 text-xs font-semibold text-gray-500">簽名圖檔</p>
+                <div class="flex min-h-36 items-center justify-center rounded-lg bg-slate-50 p-4">
+                  <img :src="signatureRecord.signature" :alt="`${signatureRecord.label}簽名紀錄`" class="max-h-48 max-w-full object-contain" />
+                </div>
+              </div>
+            </div>
+
+            <div class="flex justify-end border-t border-gray-100 bg-gray-50 px-5 py-4">
+              <button type="button" class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900" @click="closeSignatureRecord">關閉</button>
             </div>
           </div>
         </div>
