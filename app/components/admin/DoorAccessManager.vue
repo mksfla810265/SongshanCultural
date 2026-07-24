@@ -1069,7 +1069,7 @@ onBeforeUnmount(() => {
           <div class="door-access-print-meta">
             <p>◎活動／展覽／演出名稱：{{ activity.activityName || '' }}</p>
             <p>◎申請單位：{{ activity.organizationName || '' }}</p>
-            <div><p>◎申請期間：{{ venuePeriod(venue) }}</p><p>技術協調會議：{{ formatDate(activity.coordinationMeetingAt) }}</p></div>
+            <div><p>◎申請期間：{{ venuePeriod(venue) }}</p><p>技術協調會議：{{ formatDateTime(activity.coordinationMeetingAt) }}</p></div>
             <p>◎申請場地：{{ venue.venueName }}</p>
           </div>
 
@@ -1106,7 +1106,7 @@ onBeforeUnmount(() => {
               </tr>
               <tr class="door-access-confirm-row">
                 <th>確認<br />簽章</th>
-                <td colspan="3"><strong>業務承辦單位</strong></td>
+                <td colspan="3" class="door-access-hand-signature"><strong>業務承辦單位</strong></td>
                 <td colspan="5" class="door-access-fixed-notes">
                   <strong>注意事項：</strong><br />
                   1、若實際使用時段與申請時段不符，需重新計算場租費用。<br />
@@ -1280,6 +1280,20 @@ onBeforeUnmount(() => {
 
   .door-access-confirm-row {
     height: 21mm;
+  }
+
+  .door-access-confirm-row .door-access-hand-signature {
+    padding: 0;
+    vertical-align: top;
+  }
+
+  .door-access-hand-signature strong {
+    box-sizing: border-box;
+    display: block;
+    height: 7mm;
+    border-bottom: 0.25mm solid #111;
+    padding: 1.5mm 1mm 1mm;
+    font-size: 9pt;
   }
 
   .door-access-fixed-notes {

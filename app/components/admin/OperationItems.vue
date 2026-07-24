@@ -22,7 +22,7 @@ const sections = computed(() => [
     ? [{ key: 'door-access', label: '開關門登錄', icon: 'DoorOpen', description: '登錄各場地每日實際進離場時間與雙方簽章' }]
     : []),
   ...(can('read', 'anomaly')
-    ? [{ key: 'anomalies', label: '活動異常紀錄', icon: 'MessageSquareWarning', description: '記錄活動異常、照片與協作留言' }]
+    ? [{ key: 'anomalies', label: '活動異常紀錄', icon: 'MessageSquareWarning', description: '記錄活動異常、照片與處理歷程' }]
     : []),
   ...(props.basePath === '/admin/operations'
     ? [

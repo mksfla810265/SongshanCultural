@@ -68,6 +68,7 @@ const props = defineProps<{
   date?: string
 }>()
 
+const authStore = useAuthStore()
 const { can } = usePermission()
 const canContribute = computed(() => can('write', 'anomaly'))
 const endpoint = computed(() => `/api/admin/activities/${props.activityId}/anomalies`)
@@ -101,6 +102,14 @@ const createForm = reactive({
 const commentDrafts = reactive<Record<string, CommentDraft>>({})
 const commentEditDrafts = reactive<Record<string, CommentEditDraft>>({})
 const editingCommentId = ref<string | null>(null)
+const photoPreview = ref<{ src: string, alt: string } | null>(null)
+const photoPreviewDialog = ref<HTMLElement | null>(null)
+
+watch(photoPreview, async (preview) => {
+  if (!preview) return
+  await nextTick()
+  photoPreviewDialog.value?.focus()
+})
 
 function getCommentDraft(recordId: string): CommentDraft {
   if (!commentDrafts[recordId]) {
@@ -115,8 +124,20 @@ function getCommentDraft(recordId: string): CommentDraft {
   return commentDrafts[recordId]
 }
 
+function isOwnComment(comment: AnomalyComment) {
+  return Boolean(comment.creator.id && authStore.userId && comment.creator.id === authStore.userId)
+}
+
 function toggleRecord(recordId: string) {
   expandedRecordId.value = expandedRecordId.value === recordId ? null : recordId
+}
+
+function openPhotoPreview(src: string, alt: string) {
+  photoPreview.value = { src, alt }
+}
+
+function closePhotoPreview() {
+  photoPreview.value = null
 }
 
 function resetCreateForm() {
@@ -338,7 +359,7 @@ async function submitRecord() {
 async function submitCommentEdit(recordId: string, commentId: string) {
   const draft = getCommentEditDraft(commentId)
   if (!draft.message.trim() && draft.retainedPhotoFileIds.length === 0 && draft.photos.length === 0) {
-    draft.error = '請輸入留言或選擇照片'
+    draft.error = '請輸入歷程內容或選擇照片'
     return
   }
 
@@ -366,7 +387,7 @@ async function submitCommentEdit(recordId: string, commentId: string) {
     editingCommentId.value = null
   }
   catch (cause) {
-    draft.error = responseMessage(cause, '編輯留言失敗')
+    draft.error = responseMessage(cause, '編輯歷程記錄失敗')
   }
   finally {
     draft.submitting = false
@@ -376,7 +397,7 @@ async function submitCommentEdit(recordId: string, commentId: string) {
 async function submitComment(recordId: string) {
   const draft = getCommentDraft(recordId)
   if (!draft.message.trim() && draft.photos.length === 0) {
-    draft.error = '請輸入留言或選擇照片'
+    draft.error = '請輸入歷程內容或選擇照片'
     return
   }
 
@@ -402,7 +423,7 @@ async function submitComment(recordId: string) {
     draft.photos = []
   }
   catch (cause) {
-    draft.error = responseMessage(cause, '留言失敗')
+    draft.error = responseMessage(cause, '新增歷程記錄失敗')
   }
   finally {
     draft.submitting = false
@@ -502,7 +523,7 @@ onBeforeUnmount(() => {
                   {{ record.location }}
                 </span>
                 <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">
-                  {{ record.comments.length }} 則留言
+                  {{ record.comments.length }} 筆歷程
                 </span>
                 <span v-if="record.photoFileIds.length" class="inline-flex items-center gap-1 text-xs text-gray-500">
                   <LucideImage class="h-3.5 w-3.5" />
@@ -554,40 +575,64 @@ onBeforeUnmount(() => {
             <p class="mt-4 whitespace-pre-wrap text-sm leading-6 text-gray-700">{{ record.description }}</p>
 
             <div v-if="record.photoFileIds.length" class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-              <a
+              <button
                 v-for="fileId in record.photoFileIds"
                 :key="fileId"
-                :href="photoUrl(fileId)"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="group/photo overflow-hidden rounded-lg border border-gray-200 bg-gray-50"
+                type="button"
+                class="group/photo relative overflow-hidden rounded-lg border border-gray-200 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2"
+                aria-label="放大檢視活動異常照片"
+                @click="openPhotoPreview(photoUrl(fileId), '活動異常照片')"
               >
                 <img
                   :src="photoUrl(fileId)"
                   alt="活動異常照片"
                   class="aspect-square h-full w-full object-cover transition-transform group-hover/photo:scale-105"
                 />
-              </a>
+                <span class="absolute bottom-2 right-2 flex h-8 w-8 items-center justify-center rounded-full bg-gray-950/70 text-white opacity-90 shadow-sm transition group-hover/photo:bg-gray-950">
+                  <LucideMaximize2 class="h-4 w-4" />
+                </span>
+              </button>
             </div>
           </article>
 
           <section class="border-t border-gray-100 bg-gray-50/70 p-5">
-            <h3 class="text-sm font-semibold text-gray-900">留言（{{ record.comments.length }}）</h3>
+            <h3 class="text-sm font-semibold text-gray-900">歷程記錄（{{ record.comments.length }}）</h3>
 
             <div v-if="record.comments.length" class="mt-4 space-y-4">
-              <article v-for="comment in record.comments" :key="comment.id" class="flex gap-3">
-                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gray-200 text-sm font-semibold text-gray-600">
+              <article
+                v-for="comment in record.comments"
+                :key="comment.id"
+                class="flex items-start gap-3"
+                :class="{ 'flex-row-reverse': isOwnComment(comment) }"
+              >
+                <div
+                  class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold"
+                  :class="isOwnComment(comment) ? 'bg-teal-600 text-white' : 'bg-gray-200 text-gray-600'"
+                >
                   {{ comment.creator.name.slice(0, 1) }}
                 </div>
-                <div class="min-w-0 flex-1 rounded-2xl rounded-tl-md bg-white px-4 py-3 shadow-sm ring-1 ring-gray-100">
-                  <div class="flex flex-wrap items-start justify-between gap-2">
-                    <p class="text-sm font-semibold text-gray-900">{{ comment.creator.name }}</p>
+                <div
+                  class="min-w-0 max-w-[85%] rounded-2xl px-4 py-3 shadow-sm ring-1 sm:max-w-[75%]"
+                  :class="isOwnComment(comment)
+                    ? 'rounded-tr-md bg-teal-100 ring-teal-200'
+                    : 'rounded-tl-md bg-white ring-gray-100'"
+                >
+                  <div
+                    class="flex flex-wrap items-start justify-between gap-2"
+                    :class="{ 'flex-row-reverse': isOwnComment(comment) }"
+                  >
+                    <p class="text-sm font-semibold" :class="isOwnComment(comment) ? 'text-teal-900' : 'text-gray-900'">
+                      {{ comment.creator.name }}<span v-if="isOwnComment(comment)" class="ml-1 text-xs font-medium text-teal-700">（你）</span>
+                    </p>
                     <div class="flex items-center gap-2">
-                      <p class="text-xs text-gray-400">{{ formatCreatedAt(comment.createdAt) }}</p>
+                      <p class="text-xs" :class="isOwnComment(comment) ? 'text-teal-700/70' : 'text-gray-400'">{{ formatCreatedAt(comment.createdAt) }}</p>
                       <button
                         v-if="comment.canEdit && editingCommentId !== comment.id"
                         type="button"
-                        class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-700"
+                        class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium"
+                        :class="isOwnComment(comment)
+                          ? 'text-teal-700 hover:bg-teal-200 hover:text-teal-900'
+                          : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700'"
                         @click="startCommentEdit(comment)"
                       >
                         <LucidePencil class="h-3.5 w-3.5" />
@@ -617,7 +662,7 @@ onBeforeUnmount(() => {
                         :key="fileId"
                         class="relative"
                       >
-                        <img :src="photoUrl(fileId)" alt="留言照片" class="h-20 w-20 rounded-lg border border-gray-200 object-cover" />
+                        <img :src="photoUrl(fileId)" alt="歷程照片" class="h-20 w-20 rounded-lg border border-gray-200 object-cover" />
                         <button
                           type="button"
                           class="absolute -right-1 -top-1 rounded-full bg-gray-900 p-1 text-white shadow"
@@ -632,7 +677,7 @@ onBeforeUnmount(() => {
                         :key="photo.previewUrl"
                         class="relative"
                       >
-                        <img :src="photo.previewUrl" alt="待上傳留言照片" class="h-20 w-20 rounded-lg border border-gray-200 object-cover" />
+                        <img :src="photo.previewUrl" alt="待上傳歷程照片" class="h-20 w-20 rounded-lg border border-gray-200 object-cover" />
                         <button
                           type="button"
                           class="absolute -right-1 -top-1 rounded-full bg-gray-900 p-1 text-white shadow"
@@ -687,18 +732,27 @@ onBeforeUnmount(() => {
                   </form>
 
                   <template v-else>
-                    <p v-if="comment.message" class="mt-1 whitespace-pre-wrap text-sm leading-6 text-gray-700">{{ comment.message }}</p>
+                    <p
+                      v-if="comment.message"
+                      class="mt-1 whitespace-pre-wrap text-sm leading-6"
+                      :class="isOwnComment(comment) ? 'text-teal-950' : 'text-gray-700'"
+                    >
+                      {{ comment.message }}
+                    </p>
                     <div v-if="comment.photoFileIds.length" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      <a
+                      <button
                         v-for="fileId in comment.photoFileIds"
                         :key="fileId"
-                        :href="photoUrl(fileId)"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="overflow-hidden rounded-lg border border-gray-200"
+                        type="button"
+                        class="group/photo relative overflow-hidden rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2"
+                        aria-label="放大檢視歷程照片"
+                        @click="openPhotoPreview(photoUrl(fileId), '歷程記錄照片')"
                       >
-                        <img :src="photoUrl(fileId)" alt="留言照片" class="aspect-square h-full w-full object-cover" />
-                      </a>
+                        <img :src="photoUrl(fileId)" alt="歷程照片" class="aspect-square h-full w-full object-cover transition-transform group-hover/photo:scale-105" />
+                        <span class="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full bg-gray-950/70 text-white shadow-sm">
+                          <LucideMaximize2 class="h-3.5 w-3.5" />
+                        </span>
+                      </button>
                     </div>
                   </template>
                   </div>
@@ -710,7 +764,7 @@ onBeforeUnmount(() => {
                 v-model="getCommentDraft(record.id).message"
                 rows="2"
                 maxlength="2000"
-                placeholder="留言回覆這筆活動異常紀錄⋯⋯"
+                placeholder="新增這筆活動異常的處理歷程⋯⋯"
                 class="w-full resize-y rounded-xl border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
               />
 
@@ -720,7 +774,7 @@ onBeforeUnmount(() => {
                   :key="photo.previewUrl"
                   class="relative"
                 >
-                  <img :src="photo.previewUrl" alt="待上傳留言照片" class="h-20 w-20 rounded-lg border border-gray-200 object-cover" />
+                  <img :src="photo.previewUrl" alt="待上傳歷程照片" class="h-20 w-20 rounded-lg border border-gray-200 object-cover" />
                   <button
                     type="button"
                     class="absolute -right-1 -top-1 rounded-full bg-gray-900 p-1 text-white shadow"
@@ -760,7 +814,7 @@ onBeforeUnmount(() => {
                 >
                   <LucideLoader2 v-if="getCommentDraft(record.id).submitting" class="h-4 w-4 animate-spin" />
                   <LucideSend v-else class="h-4 w-4" />
-                  發布留言
+                  新增歷程
                 </button>
               </div>
             </form>
@@ -954,6 +1008,36 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </form>
+        </div>
+      </Transition>
+
+      <Transition name="modal-fade">
+        <div
+          v-if="photoPreview"
+          ref="photoPreviewDialog"
+          class="fixed inset-0 z-[80] flex items-center justify-center bg-gray-950/95 p-0 sm:p-8"
+          role="dialog"
+          aria-modal="true"
+          aria-label="照片放大檢視"
+          tabindex="-1"
+          @click.self="closePhotoPreview"
+          @keydown.esc="closePhotoPreview"
+        >
+          <div class="flex h-full w-full items-center justify-center sm:max-h-[90vh] sm:max-w-6xl" @click.self="closePhotoPreview">
+            <img
+              :src="photoPreview.src"
+              :alt="photoPreview.alt"
+              class="max-h-full max-w-full object-contain sm:rounded-xl sm:shadow-2xl"
+            />
+          </div>
+          <button
+            type="button"
+            class="fixed right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full bg-black/65 text-white shadow-lg backdrop-blur transition hover:bg-black/85 focus:outline-none focus:ring-2 focus:ring-white sm:right-6 sm:top-6"
+            aria-label="關閉照片檢視"
+            @click="closePhotoPreview"
+          >
+            <LucideX class="h-6 w-6" />
+          </button>
         </div>
       </Transition>
     </Teleport>

@@ -60,6 +60,15 @@ interface PersonnelEntry {
   responsibility?: string | null
 }
 
+interface EmailHistoryRecord {
+  id: string
+  sentAt: string
+  person: {
+    id: string | null
+    name: string
+  }
+}
+
 const selectedOrganizationNames = ref<string[]>([])
 const copiedTemplateActivityId = ref('')
 const mailTemplateModalActivity = ref<AssignedActivity | null>(null)
@@ -67,6 +76,14 @@ const mailTemplateAccountInput = ref('')
 const mailTemplatePasswordInput = ref('')
 const mailTemplateSaving = ref(false)
 const mailTemplateError = ref('')
+const emailHistoryModalActivity = ref<AssignedActivity | null>(null)
+const emailHistoryRecords = ref<EmailHistoryRecord[]>([])
+const emailHistoryLoading = ref(false)
+const emailHistorySaving = ref(false)
+const emailHistoryDeletingId = ref('')
+const emailHistoryError = ref('')
+const emailHistoryPendingDelete = ref<EmailHistoryRecord | null>(null)
+const emailHistoryDeleteError = ref('')
 const notificationStore = useNotificationStore()
 
 const mailTemplatePreview = computed(() => {
@@ -331,6 +348,123 @@ function closeMailTemplateModal(force = false) {
   mailTemplateError.value = ''
 }
 
+function formatEmailHistoryDate(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value || '-'
+
+  return new Intl.DateTimeFormat('zh-TW', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+  }).format(date)
+}
+
+function formatEmailHistoryClock(value: string) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '-'
+
+  return new Intl.DateTimeFormat('zh-TW', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).format(date)
+}
+
+async function loadEmailHistory(activityId: string) {
+  emailHistoryLoading.value = true
+  emailHistoryError.value = ''
+
+  try {
+    emailHistoryRecords.value = await $fetch<EmailHistoryRecord[]>(
+      `/api/admin/operations/activities/${activityId}/email-history`,
+    )
+  } catch (error: any) {
+    emailHistoryError.value = error?.data?.message || error?.message || '信件歷程載入失敗，請稍後再試。'
+  } finally {
+    emailHistoryLoading.value = false
+  }
+}
+
+async function openEmailHistoryModal(activity: AssignedActivity) {
+  if (import.meta.server) return
+
+  emailHistoryModalActivity.value = activity
+  emailHistoryRecords.value = []
+  emailHistoryError.value = ''
+  await loadEmailHistory(activity.id)
+}
+
+function closeEmailHistoryModal() {
+  if (emailHistorySaving.value || emailHistoryDeletingId.value) return
+
+  emailHistoryModalActivity.value = null
+  emailHistoryRecords.value = []
+  emailHistoryError.value = ''
+  emailHistoryPendingDelete.value = null
+  emailHistoryDeleteError.value = ''
+}
+
+async function recordEmailSent() {
+  const activity = emailHistoryModalActivity.value
+  if (!activity || emailHistorySaving.value) return
+
+  emailHistorySaving.value = true
+  emailHistoryError.value = ''
+
+  try {
+    const record = await $fetch<EmailHistoryRecord>(
+      `/api/admin/operations/activities/${activity.id}/email-history`,
+      { method: 'POST' },
+    )
+    emailHistoryRecords.value = [record, ...emailHistoryRecords.value]
+    notificationStore.add('success', '已新增信件歷程', '已記錄發送人員與時間。', 2500)
+  } catch (error: any) {
+    emailHistoryError.value = error?.data?.message || error?.message || '新增信件歷程失敗，請稍後再試。'
+    notificationStore.add('error', '新增失敗', emailHistoryError.value)
+  } finally {
+    emailHistorySaving.value = false
+  }
+}
+
+function requestDeleteEmailHistory(record: EmailHistoryRecord) {
+  if (emailHistoryDeletingId.value || emailHistorySaving.value) return
+
+  emailHistoryPendingDelete.value = record
+  emailHistoryDeleteError.value = ''
+}
+
+function cancelDeleteEmailHistory() {
+  if (emailHistoryDeletingId.value) return
+
+  emailHistoryPendingDelete.value = null
+  emailHistoryDeleteError.value = ''
+}
+
+async function confirmDeleteEmailHistory() {
+  const activity = emailHistoryModalActivity.value
+  const record = emailHistoryPendingDelete.value
+  if (!activity || !record || emailHistoryDeletingId.value || import.meta.server) return
+
+  emailHistoryDeletingId.value = record.id
+  emailHistoryDeleteError.value = ''
+
+  try {
+    await $fetch(`/api/admin/operations/activities/${activity.id}/email-history/${record.id}`, {
+      method: 'DELETE',
+    })
+    emailHistoryRecords.value = emailHistoryRecords.value.filter(item => item.id !== record.id)
+    emailHistoryPendingDelete.value = null
+    notificationStore.add('success', '信件歷程已刪除', '這筆發送紀錄已移除。', 2500)
+  } catch (error: any) {
+    emailHistoryDeleteError.value = error?.data?.message || error?.message || '刪除信件歷程失敗，請稍後再試。'
+    notificationStore.add('error', '刪除失敗', emailHistoryDeleteError.value)
+  } finally {
+    emailHistoryDeletingId.value = ''
+  }
+}
+
 async function copyMailTemplate() {
   if (import.meta.server || !mailTemplateModalActivity.value || mailTemplateSaving.value) return
 
@@ -483,6 +617,14 @@ async function copyMailTemplate() {
                 {{ assignerText(activity) }}
               </span>
               <div class="mt-2 flex flex-wrap justify-start gap-2 sm:justify-end">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1.5 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
+                  @click="openEmailHistoryModal(activity)"
+                >
+                  <LucideHistory class="h-4 w-4" />
+                  信件歷程
+                </button>
                 <button
                   type="button"
                   class="inline-flex items-center gap-1.5 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
@@ -650,6 +792,150 @@ async function copyMailTemplate() {
                 <LucideCopy v-else class="h-4 w-4" />
                 {{ mailTemplateSaving ? '同步中' : '同步帳密並複製模板' }}
               </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+    <Teleport to="body">
+      <Transition name="modal-fade">
+        <div
+          v-if="emailHistoryModalActivity"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-6"
+          @click.self="closeEmailHistoryModal"
+        >
+          <div class="modal-panel flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg bg-white shadow-2xl ring-1 ring-black/5">
+            <div class="border-b border-gray-100 px-5 py-3.5 sm:px-6">
+              <div class="flex items-start justify-between gap-4">
+                <div>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <div class="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 ring-1 ring-teal-100">
+                      <LucideHistory class="h-3.5 w-3.5" />
+                      信件歷程
+                    </div>
+                    <h2 class="text-base font-semibold text-gray-950">
+                      {{ emailHistoryModalActivity.activityName || '未命名活動' }}
+                    </h2>
+                  </div>
+                  <p class="mt-1 text-xs text-gray-500">
+                    {{ emailHistoryModalActivity.organizationName || '活動單位' }}
+                  </p>
+                </div>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    class="inline-flex items-center justify-center gap-1.5 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+                    :disabled="emailHistorySaving || emailHistoryLoading"
+                    @click="recordEmailSent"
+                  >
+                    <LucideLoader2 v-if="emailHistorySaving" class="h-4 w-4 animate-spin" />
+                    <LucidePlus v-else class="h-4 w-4" />
+                    <span class="hidden sm:inline">{{ emailHistorySaving ? '記錄中' : '記錄已發送' }}</span>
+                    <span class="sm:hidden">{{ emailHistorySaving ? '記錄中' : '記錄' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-md p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600 disabled:cursor-not-allowed disabled:opacity-50"
+                    :disabled="emailHistorySaving || Boolean(emailHistoryDeletingId)"
+                    aria-label="關閉信件歷程"
+                    @click="closeEmailHistoryModal"
+                  >
+                    <LucideX class="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="max-h-[48vh] overflow-y-auto px-5 py-2.5 sm:px-6">
+              <p v-if="emailHistoryError" class="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {{ emailHistoryError }}
+              </p>
+              <p v-if="emailHistoryDeleteError" class="mb-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {{ emailHistoryDeleteError }}
+              </p>
+
+              <div v-if="emailHistoryLoading" class="flex min-h-24 items-center justify-center">
+                <LucideLoader2 class="h-7 w-7 animate-spin text-teal-700" />
+              </div>
+
+              <div
+                v-else-if="emailHistoryRecords.length === 0"
+                class="flex min-h-24 flex-col items-center justify-center rounded-lg border-2 border-dashed border-gray-200 px-5 py-4 text-center"
+              >
+                <LucideMailX class="h-7 w-7 text-gray-300" />
+                <p class="mt-2 text-sm font-medium text-gray-700">目前沒有信件歷程</p>
+                <p class="mt-1 text-xs text-gray-500">信件發送後，可按上方按鈕新增一筆紀錄。</p>
+              </div>
+
+              <ul v-else>
+                <li
+                  v-for="(record, index) in emailHistoryRecords"
+                  :key="record.id"
+                  class="flex min-h-14 gap-2"
+                >
+                  <div class="relative w-4 shrink-0">
+                    <span
+                      v-if="index > 0"
+                      class="absolute bottom-1/2 left-1/2 top-0 w-px -translate-x-1/2 bg-teal-200"
+                    />
+                    <span
+                      v-if="index < emailHistoryRecords.length - 1"
+                      class="absolute bottom-0 left-1/2 top-1/2 w-px -translate-x-1/2 bg-teal-200"
+                    />
+                    <span class="absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-teal-600 shadow-[0_0_0_2px_rgb(204_251_241)]" />
+                  </div>
+                  <div
+                    class="flex min-w-0 flex-1 items-center gap-3 border-b border-gray-100 py-2"
+                    :class="{ 'border-b-0': index === emailHistoryRecords.length - 1 }"
+                  >
+                    <div class="w-28 shrink-0">
+                      <p class="text-[11px] font-medium leading-4 text-gray-500">{{ formatEmailHistoryDate(record.sentAt) }}</p>
+                      <p class="text-lg font-bold leading-6 tabular-nums tracking-tight text-gray-950">
+                        {{ formatEmailHistoryClock(record.sentAt) }}
+                      </p>
+                    </div>
+                    <div
+                      v-if="emailHistoryPendingDelete?.id === record.id"
+                      class="flex min-w-0 flex-1 items-center justify-end gap-1.5"
+                    >
+                      <span class="hidden text-xs font-medium text-red-600 md:inline">確認刪除？</span>
+                      <button
+                        type="button"
+                        class="rounded-md px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        :disabled="Boolean(emailHistoryDeletingId)"
+                        @click="cancelDeleteEmailHistory"
+                      >
+                        取消
+                      </button>
+                      <button
+                        type="button"
+                        class="inline-flex items-center justify-center gap-1 rounded-md bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        :disabled="Boolean(emailHistoryDeletingId)"
+                        @click="confirmDeleteEmailHistory"
+                      >
+                        <LucideLoader2 v-if="emailHistoryDeletingId === record.id" class="h-3.5 w-3.5 animate-spin" />
+                        {{ emailHistoryDeletingId === record.id ? '刪除中' : '刪除' }}
+                      </button>
+                    </div>
+                    <template v-else>
+                      <div class="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-gray-600">
+                        <LucideUserRound class="h-4 w-4 shrink-0 text-teal-600" />
+                        <span class="truncate">{{ record.person.name }}</span>
+                      </div>
+                      <button
+                        type="button"
+                        class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50"
+                        :disabled="Boolean(emailHistoryDeletingId) || emailHistorySaving"
+                        :aria-label="`刪除 ${record.person.name} 的信件歷程`"
+                        @click="requestDeleteEmailHistory(record)"
+                      >
+                        <LucideTrash2 class="h-4 w-4" />
+                      </button>
+                    </template>
+                  </div>
+                </li>
+              </ul>
             </div>
           </div>
         </div>

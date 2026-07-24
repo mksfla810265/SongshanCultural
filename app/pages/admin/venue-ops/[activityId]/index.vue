@@ -17,6 +17,14 @@ interface ActivityAttachment {
   missing?: boolean
 }
 
+interface ActivityAssignment {
+  id: string
+  assignee?: {
+    id: string
+    name: string
+  } | null
+}
+
 interface ActivityDetail {
   id: string
   activityName?: string
@@ -52,6 +60,7 @@ interface ActivityDetail {
   }>
   caseProgress?: ActivityCaseProgress
   attachments?: ActivityAttachment[]
+  assignments?: ActivityAssignment[]
 }
 
 type LicensePlateSource = Array<string | {
@@ -195,6 +204,14 @@ function primaryContactPhone(activityDetail?: ActivityDetail | null) {
   return activityDetail?.primaryContact?.phone || '-'
 }
 
+function assigneeNames(activityDetail?: ActivityDetail | null) {
+  const names = activityDetail?.assignments
+    ?.map(assignment => assignment.assignee?.name?.trim())
+    .filter((name): name is string => Boolean(name)) ?? []
+
+  return [...new Set(names)].join('、') || '尚未指派'
+}
+
 function getLicensePlateSource(): LicensePlateSource | undefined {
   const vehiclePayload = vehicleSection.value
   const vehicleData = vehiclePayload?.data
@@ -280,9 +297,15 @@ async function downloadLicensePlates() {
             <p class="mt-1 text-sm text-gray-500">{{ activity.organizationName || '-' }}</p>
           </div>
           <div class="flex flex-col items-start gap-2 sm:items-end">
-            <span class="inline-flex w-fit rounded-md bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
-              活動編碼 #{{ activity.id }}
-            </span>
+            <div class="flex flex-wrap items-center gap-1.5 sm:justify-end">
+              <span class="inline-flex min-w-0 items-center gap-1 rounded-md bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 ring-1 ring-inset ring-teal-100">
+                <LucideUserRound class="h-3.5 w-3.5 shrink-0" />
+                <span class="truncate">指派人員：{{ assigneeNames(activity) }}</span>
+              </span>
+              <span class="inline-flex w-fit rounded-md bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
+                活動編碼 #{{ activity.id }}
+              </span>
+            </div>
             <span
               class="inline-flex w-fit rounded-md px-2.5 py-1 text-xs font-semibold ring-1"
               :class="activityCaseProgressClass(activity.caseProgress)"

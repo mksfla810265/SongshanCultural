@@ -16,7 +16,7 @@ interface StaffUser {
 
 interface ActivityAssignment {
   id: string
-  assignee: StaffUser
+  assignee?: StaffUser | null
   assigner?: StaffUser | null
   assignedAt?: string
 }
@@ -189,6 +189,14 @@ function assignerText(activity: VenueOpsActivity) {
   return assignment?.assigner?.name ? `由 ${assignment.assigner.name} 指派` : ''
 }
 
+function assigneeNames(activity: VenueOpsActivity) {
+  const names = activity.assignments
+    ?.map(assignment => assignment.assignee?.name?.trim())
+    .filter((name): name is string => Boolean(name)) ?? []
+
+  return [...new Set(names)].join('、') || '尚未指派'
+}
+
 </script>
 
 <template>
@@ -283,9 +291,15 @@ function assignerText(activity: VenueOpsActivity) {
               <p class="mt-1 text-sm text-gray-500">{{ activity.organizationName || '-' }}</p>
             </div>
             <div class="flex flex-col items-start gap-1 sm:items-end">
-              <span class="inline-flex w-fit rounded-md bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
-                #{{ activity.id }}
-              </span>
+              <div class="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                <span class="inline-flex min-w-0 items-center gap-1 rounded-md bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 ring-1 ring-inset ring-teal-100">
+                  <LucideUserRound class="h-3.5 w-3.5 shrink-0" />
+                  <span class="truncate">指派人員：{{ assigneeNames(activity) }}</span>
+                </span>
+                <span class="inline-flex w-fit rounded-md bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
+                  #{{ activity.id }}
+                </span>
+              </div>
               <span v-if="assignerText(activity)" class="text-xs text-gray-500">
                 {{ assignerText(activity) }}
               </span>
