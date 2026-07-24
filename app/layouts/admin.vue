@@ -73,7 +73,7 @@ const navGroups = computed<NavItem[]>(() => {
       resource: 'venue-ops',
       children: [
         { label: '活動查詢', icon: 'search', to: '/admin/venue-ops', resource: 'venue-ops' },
-        { label: '場務時程', icon: 'calendar-days', to: '/admin/venue-ops/schedule', resource: 'venue-ops' },
+        { label: '交接事項', icon: 'clipboard-check', to: '/admin/venue-ops/handover-items', resource: 'venue-ops' },
         { label: '行事曆', icon: 'calendar', to: '/admin/venue-ops/calendar', resource: 'venue-ops' },
         ...managementChildren('/admin/venue-ops', 'venue-ops'),
       ],

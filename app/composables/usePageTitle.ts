@@ -13,6 +13,7 @@ const STATIC_PAGE_TITLES: Record<string, string> = {
   '/admin/venue-ops': '場務活動查詢',
   '/admin/venue-ops/accounts': '帳號管理',
   '/admin/venue-ops/calendar': '檔期行事曆',
+  '/admin/venue-ops/handover-items': '交接事項',
   '/admin/venue-ops/schedule': '場務排班',
   '/admin/security': '場地使用負責人員',
   '/admin/security/accounts': '帳號管理',

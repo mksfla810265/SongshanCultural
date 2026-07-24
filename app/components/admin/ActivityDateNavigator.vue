@@ -6,8 +6,10 @@ type ViewMode = 'week' | 'month'
 const props = withDefaults(defineProps<{
   modelValue: string
   counts?: Record<string, number>
+  weekOnly?: boolean
 }>(), {
   counts: () => ({}),
+  weekOnly: false,
 })
 
 const emit = defineEmits<{
@@ -114,7 +116,7 @@ function goToToday() {
 <template>
   <div>
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <div class="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1">
+      <div v-if="!weekOnly" class="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1">
         <button
           type="button"
           class="rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
