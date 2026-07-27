@@ -14,7 +14,11 @@ import {
   vehicleSchema,
   venueLayoutSchema,
 } from '~~/shared/schemas'
+import { calculateActivityFlowCompletionPercent } from '~~/shared/utils/activity-flow-progress'
+import { calculateBasicInfoCompletionPercent } from '~~/shared/utils/basic-info-progress'
+import { calculatePersonnelCompletionPercent } from '~~/shared/utils/personnel-progress'
 import { calculateVehicleCompletionPercent } from '~~/shared/utils/vehicle-progress'
+import { calculateVenueLayoutCompletionPercent } from '~~/shared/utils/venue-layout-progress'
 
 const props = defineProps<{
   applicationId: string
@@ -111,9 +115,14 @@ function calculateCompletionPercent(
   key: string,
   schema: ZodObject<ZodRawShape>,
   data: Record<string, unknown> | undefined,
+  venueIds: string[],
 ) {
   if (!data || Object.keys(data).length === 0) return 0
+  if (key === 'activity-flow') return calculateActivityFlowCompletionPercent(data)
+  if (key === 'basic-info') return calculateBasicInfoCompletionPercent(data)
+  if (key === 'personnel') return calculatePersonnelCompletionPercent(data)
   if (key === 'vehicle') return calculateVehicleCompletionPercent(data)
+  if (key === 'venue-layout') return calculateVenueLayoutCompletionPercent(data, venueIds)
 
   const shape = ((schema as any).shape ?? (schema as any)._def?.schema?.shape ?? {}) as Record<string, ZodTypeAny>
   const requiredEntries = Object.entries(shape).filter(([, fieldSchema]) => {
@@ -133,10 +142,15 @@ function calculateCompletionPercent(
 }
 
 const stepProgress = computed<Record<string, number>>(() => {
+  const basicInfo = sectionData.value['basic-info']
+  const venueIds = Array.isArray(basicInfo?.venueIds)
+    ? basicInfo.venueIds.filter((venueId): venueId is string => typeof venueId === 'string')
+    : []
+
   return Object.fromEntries(
     Object.entries(progressSchemas).map(([key, schema]) => [
       key,
-      calculateCompletionPercent(key, schema, sectionData.value[key]),
+      calculateCompletionPercent(key, schema, sectionData.value[key], venueIds),
     ]),
   )
 })

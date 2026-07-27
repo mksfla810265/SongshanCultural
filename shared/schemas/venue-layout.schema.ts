@@ -7,16 +7,13 @@ export const venueLayoutSchema = z.object({
   floorPlanFileId: optionalFileId,
   elevationPlanFileId: optionalFileId,
 
-  // 安全檢核項目（需活動單位全勾選）
+  // 場地自我檢核（需活動單位全勾選）
   safetyChecklist: z.object({
-    fireExtinguisherClear: z.boolean().default(false),
-    mechanicalRoomClear: z.boolean().default(false),
-    acSwitchAccessible: z.boolean().default(false),
-    corridorWidth: z.boolean().default(false),
-    emergencyExitWidth: z.boolean().default(false),
-    emergencyLighting: z.boolean().default(false),
-    smokeDetectorClearance: z.boolean().default(false),
-    stageHeightLimit: z.boolean().default(false),
+    equipmentUnobstructed: z.boolean().default(false),
+    coveredPartitionSmokeDetector: z.boolean().default(false),
+    emergencyEquipmentConfigured: z.boolean().default(false),
+    flameRetardantMaterials: z.boolean().default(false),
+    escapeRoutesClear: z.boolean().default(false),
   }),
 
   // 入口意象

@@ -86,7 +86,15 @@ const onSubmit = handleSubmit(async (formValues) => {
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">戶外裝置</h1>
+        <h1 class="flex items-center gap-3 text-2xl font-bold text-gray-900">
+          戶外裝置
+          <span
+            class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+            :class="completionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
+          >
+            {{ completionPercent }}%
+          </span>
+        </h1>
         <p class="mt-1 text-sm text-gray-500">戶外場地裝置規劃與安全確認</p>
       </div>
       <div class="flex items-center gap-3">
@@ -105,7 +113,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
     <form @submit.prevent="onSubmit" class="space-y-6">
       <!-- 是否有戶外裝置 -->
-      <FormSection title="戶外裝置" access-key="outdoor.installations" :completion-percent="completionPercent">
+      <FormSection title="戶外裝置" access-key="outdoor.installations">
         <FormField label="是否有戶外裝置" name="hasOutdoorInstallations" required help-text="如帳篷、意象裝置、裝飾透風帆布、氣偶、舞臺、售票亭等">
           <div class="flex items-center gap-6">
             <label class="flex items-center gap-2 cursor-pointer">

@@ -7,6 +7,7 @@ const props = withDefaults(
     collapsible?: boolean
     completionPercent?: number
     accessKey?: string
+    required?: boolean
   }>(),
   {
     defaultOpen: true,
@@ -19,9 +20,15 @@ const route = useRoute()
 const applicationId = computed(() => route.params.id as string | undefined)
 const editState = useApplicationEditState(applicationId)
 const accessLocked = computed(() => Boolean(props.accessKey) && editState.isBlockLocked(props.accessKey))
+const isApplicantPage = computed(() => route.path.startsWith('/apply/'))
+const isRulesPage = computed(() => /^\/apply\/[^/]+\/rules\/?$/.test(route.path))
+const isCollapsible = computed(() =>
+  props.collapsible && (!isApplicantPage.value || isRulesPage.value),
+)
+const isContentOpen = computed(() => !isCollapsible.value || isOpen.value)
 
 function toggle() {
-  if (!props.collapsible) return
+  if (!isCollapsible.value) return
   isOpen.value = !isOpen.value
 }
 
@@ -62,12 +69,17 @@ function blockReadonlyInteraction(event: Event) {
     <button
       type="button"
       data-readonly-allowed
-      class="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-neutral-50"
-      :class="{ 'cursor-default hover:bg-white': !collapsible }"
+      class="flex w-full items-center justify-between px-5 py-4 text-left transition-colors"
+      :class="[
+        isCollapsible ? 'cursor-pointer hover:bg-neutral-50' : 'cursor-default',
+        isCollapsible && !isContentOpen ? 'rounded-xl' : 'rounded-t-xl',
+      ]"
       @click="toggle"
     >
       <div class="flex items-center gap-3">
-        <h3 class="text-base font-semibold text-neutral-800">{{ title }}</h3>
+        <h3 class="text-base font-semibold text-neutral-800">
+          {{ title }}<span v-if="required" class="text-error">*</span>
+        </h3>
         <span
           v-if="accessLocked"
           class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700"
@@ -85,14 +97,14 @@ function blockReadonlyInteraction(event: Event) {
       </div>
 
       <LucideChevronDown
-        v-if="collapsible"
+        v-if="isCollapsible"
         class="size-5 text-neutral-400 transition-transform duration-200"
         :class="{ 'rotate-180': isOpen }"
       />
     </button>
 
     <p
-      v-if="description && isOpen"
+      v-if="description && isContentOpen"
       class="border-t border-neutral-100 px-5 pt-3 text-sm text-neutral-500"
     >
       {{ description }}
@@ -100,7 +112,7 @@ function blockReadonlyInteraction(event: Event) {
 
     <div
       class="grid transition-all duration-300 ease-in-out"
-      :class="isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'"
+      :class="isContentOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'"
     >
       <div class="overflow-hidden">
         <div

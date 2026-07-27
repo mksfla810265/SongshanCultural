@@ -34,10 +34,10 @@ export const FORM_ACCESS_PAGES: FormAccessPageDefinition[] = [
     label: '場地配置',
     blocks: [
       { key: 'venue-layout.floor-plan', label: '平面圖' },
-      { key: 'venue-layout.elevation-plan', label: '立面圖' },
-      { key: 'venue-layout.safety-checklist', label: '安全檢核項目' },
-      { key: 'venue-layout.entrance-display', label: '入口意象' },
-      { key: 'venue-layout.queuing-plan', label: '動線規劃' },
+      { key: 'venue-layout.elevation-plan', label: '立面圖、示意圖或其他說明' },
+      { key: 'venue-layout.safety-checklist', label: '場地自我檢核' },
+      { key: 'venue-layout.entrance-display', label: '入口意象/戶外裝置' },
+      { key: 'venue-layout.queuing-plan', label: '排隊動線規劃圖' },
       { key: 'venue-layout.outdoor-market', label: '戶外市集' },
     ],
   },
@@ -60,7 +60,7 @@ export const FORM_ACCESS_PAGES: FormAccessPageDefinition[] = [
     label: '活動流程',
     blocks: [
       { key: 'activity-flow.document', label: '活動流程文件' },
-      { key: 'activity-flow.large-items', label: '大型物品或特殊搬運' },
+      { key: 'activity-flow.large-items', label: '特殊機具進出需求' },
     ],
   },
   {

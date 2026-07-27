@@ -12,21 +12,30 @@ const licensePlateSchema = z.object({
 })
 
 const vehicleRulesSchema = z.object({
-  weightLimit5Tons: z.boolean().default(false),
-  parkingDirection: z.boolean().default(false),
-  overflowParking: z.boolean().default(false),
-  noSidewalkEntry: z.boolean().default(false),
-  speedLimit20: z.boolean().default(false),
+  unloadingRouteHours: z.boolean().default(false),
+  daytimeTemporaryZoneHours: z.boolean().default(false),
+  advanceVehicleRegistration: z.boolean().default(false),
+  temporaryVehicleChangeProcedure: z.boolean().default(false),
+  vehicleWeightAndSpeedLimits: z.boolean().default(false),
+  engineOffAndParkingLimit: z.boolean().default(false),
+  violationPenalty: z.boolean().default(false),
+  vehicleManagementGuidelines: z.boolean().default(false),
 })
 
 export const vehicleSchema = z.object({
-  needsVehicleAccess: z.boolean().default(false),
+  needsVehicleAccess: z.boolean({
+    required_error: '請選擇是否需要車輛進出園區',
+    invalid_type_error: '請選擇是否需要車輛進出園區',
+  }),
   vehicleRules: vehicleRulesSchema.default({
-    weightLimit5Tons: false,
-    parkingDirection: false,
-    overflowParking: false,
-    noSidewalkEntry: false,
-    speedLimit20: false,
+    unloadingRouteHours: false,
+    daytimeTemporaryZoneHours: false,
+    advanceVehicleRegistration: false,
+    temporaryVehicleChangeProcedure: false,
+    vehicleWeightAndSpeedLimits: false,
+    engineOffAndParkingLimit: false,
+    violationPenalty: false,
+    vehicleManagementGuidelines: false,
   }),
   licensePlates: z.array(licensePlateSchema).default([{ plateNumber: '', name: '' }]),
 }).superRefine((value, ctx) => {

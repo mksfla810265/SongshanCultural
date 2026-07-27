@@ -288,11 +288,11 @@ async function onSubmit() {
         >
           <div class="overflow-hidden">
             <div class="space-y-4 border-t border-neutral-100 px-5 pb-5 pt-4">
-              <ul class="space-y-2">
+              <ul class="list-disc space-y-2 pl-5 marker:text-teal-500">
                 <li
                   v-for="item in section.items"
                   :key="item"
-                  class="text-sm text-gray-600"
+                  class="pl-1 text-sm leading-6 text-neutral-600"
                 >
                   <span>{{ item }}</span>
                 </li>
@@ -311,40 +311,38 @@ async function onSubmit() {
         </div>
       </div>
 
-      <div class="space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
-        <div class="flex items-start gap-2">
-          <LucideFileText class="mt-0.5 h-4 w-4 shrink-0" />
-          <p>
-            <span class="font-semibold">完整場地規範請詳閱</span>
-            <a
-              href="https://www.songshanculturalpark.org/gallery/1754016585_b43295c8b2a416df451b.pdf"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="font-medium underline hover:text-blue-950"
-            >
-              〈松山文創園區場地管理作業要點〉
-            </a>
-            及
-            <a
-              href="https://www.songshanculturalpark.org/news/article/65d84620-e958-4d45-bf23-9aa71a2b7f90"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="font-medium underline hover:text-blue-950"
-            >
-              〈松山文創園區場地使用說明〉
-            </a>
-            。
+      <div class="divide-y divide-neutral-100 rounded-xl border border-neutral-200 bg-white px-5 shadow-sm">
+        <div class="py-4">
+          <p class="text-sm leading-6 text-neutral-700">
+              <span class="font-medium text-neutral-800">完整場地規範請詳閱</span>
+              <a
+                href="https://www.songshanculturalpark.org/gallery/1754016585_b43295c8b2a416df451b.pdf"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="font-medium text-teal-700 underline decoration-teal-200 underline-offset-2 hover:text-teal-900"
+              >
+                〈松山文創園區場地管理作業要點〉
+              </a>
+              及
+              <a
+                href="https://www.songshanculturalpark.org/news/article/65d84620-e958-4d45-bf23-9aa71a2b7f90"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="font-medium text-teal-700 underline decoration-teal-200 underline-offset-2 hover:text-teal-900"
+              >
+                〈松山文創園區場地使用說明〉
+              </a>
+              。
           </p>
         </div>
-        <div class="flex items-start gap-2">
-          <LucideDownload class="mt-0.5 h-4 w-4 shrink-0" />
-          <p>
-            <span class="font-semibold">各場地平配圖、技術資料請自行</span>
+        <div class="py-4">
+          <p class="text-sm leading-6 text-neutral-700">
+            <span class="font-medium text-neutral-800">各場地平配圖、技術資料請自行</span>
             <a
               href="https://www.songshanculturalpark.org/news/5aa23380-9b06-47ce-bf57-0c61564538c5"
               target="_blank"
               rel="noopener noreferrer"
-              class="font-medium underline hover:text-blue-950"
+              class="font-medium text-teal-700 underline decoration-teal-200 underline-offset-2 hover:text-teal-900"
             >
               下載
             </a>

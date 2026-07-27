@@ -1,9 +1,12 @@
 export const vehicleRuleKeys = [
-  'weightLimit5Tons',
-  'parkingDirection',
-  'overflowParking',
-  'noSidewalkEntry',
-  'speedLimit20',
+  'unloadingRouteHours',
+  'daytimeTemporaryZoneHours',
+  'advanceVehicleRegistration',
+  'temporaryVehicleChangeProcedure',
+  'vehicleWeightAndSpeedLimits',
+  'engineOffAndParkingLimit',
+  'violationPenalty',
+  'vehicleManagementGuidelines',
 ] as const
 
 export interface VehicleProgressInput {
@@ -33,7 +36,8 @@ function normalizePlateEntry(item: VehicleProgressInput['licensePlates'][number]
 export function calculateVehicleCompletionPercent(data: VehicleProgressInput | null | undefined) {
   if (!data || Object.keys(data).length === 0) return 0
 
-  if (data.needsVehicleAccess !== true) return 100
+  if (typeof data.needsVehicleAccess !== 'boolean') return 0
+  if (data.needsVehicleAccess === false) return 100
 
   const rawPlates = Array.isArray(data.licensePlates) ? data.licensePlates : []
   const plates = rawPlates.length > 0
@@ -50,4 +54,3 @@ export function calculateVehicleCompletionPercent(data: VehicleProgressInput | n
 
   return Math.round(((1 + completedRules + completedPlates) / total) * 100)
 }
-

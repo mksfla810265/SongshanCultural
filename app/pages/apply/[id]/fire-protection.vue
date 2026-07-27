@@ -480,7 +480,15 @@ const onSubmit = handleSubmit(
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">消防防護計畫</h1>
+        <h1 class="flex items-center gap-3 text-2xl font-bold text-gray-900">
+          消防防護計畫
+          <span
+            class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+            :class="completionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
+          >
+            {{ completionPercent }}%
+          </span>
+        </h1>
         <p class="mt-1 text-sm text-gray-500">依活動期間上傳消防文件與編組資料。</p>
       </div>
       <div class="flex items-center gap-3">
@@ -550,7 +558,7 @@ const onSubmit = handleSubmit(
         </div>
       </FormSection>
 
-      <FormSection title="消防文件上傳" :completion-percent="completionPercent" :collapsible="false">
+      <FormSection title="消防文件上傳" :collapsible="false">
         <FormField label="消防防護計畫檔案" name="evacuationPlanFileId" access-key="fire-protection.evacuation-plan" required>
           <FileUpload
             v-model="evacuationPlanFileId.value.value"

@@ -550,7 +550,15 @@ const onSubmit = handleSubmit(
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">用電申請</h1>
+        <h1 class="flex items-center gap-3 text-2xl font-bold text-gray-900">
+          用電申請
+          <span
+            class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+            :class="powerEstimateCompletionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
+          >
+            {{ powerEstimateCompletionPercent }}%
+          </span>
+        </h1>
         <p class="mt-1 text-sm text-gray-500">請依活動場地與時段填寫用電需求。</p>
       </div>
       <div class="flex items-center gap-3">
@@ -616,7 +624,7 @@ const onSubmit = handleSubmit(
           </FormField>
         </FormSection>
 
-        <FormSection title="場地電源設備" access-key="electricity.estimates" class="mt-6" :completion-percent="powerEstimateCompletionPercent">
+        <FormSection title="場地電源設備" access-key="electricity.estimates" class="mt-6">
           <p v-if="!hasBasicInfoVenueSlots" class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             請先於基本資料選擇申請場地。
           </p>

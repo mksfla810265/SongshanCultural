@@ -2,6 +2,7 @@
 import { useForm, useFieldArray } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { personnelSchema, type PersonnelForm, type PersonnelEntry } from '~~/shared/schemas'
+import { calculatePersonnelCompletionPercent } from '~~/shared/utils/personnel-progress'
 
 definePageMeta({ layout: 'applicant' })
 
@@ -45,6 +46,28 @@ const { handleSubmit, values } = useForm<PersonnelForm>({
 })
 
 const { fields, push, remove } = useFieldArray<PersonnelEntry>('personnel')
+
+const liveStepperProgress = useState<Record<string, Record<string, unknown>>>(
+  `application-stepper-live-progress-${applicationId}`,
+  () => ({}),
+)
+
+watch(
+  () => ({
+    personnel: (values.personnel ?? []).map(entry => ({
+      name: entry?.name ?? '',
+      phone: entry?.phone ?? '',
+      responsibility: entry?.responsibility ?? '',
+    })),
+  }),
+  (personnelData) => {
+    liveStepperProgress.value = {
+      ...liveStepperProgress.value,
+      personnel: personnelData,
+    }
+  },
+  { deep: true, immediate: true },
+)
 
 const canAddRow = computed(() => {
   const personnel = values.personnel ?? []
@@ -146,10 +169,17 @@ const { isDirty, isSaving, lastSavedAt, saveNow } = useAutoSave({
   saveFn,
 })
 
-const { completionPercent } = useFormProgress(
-  personnelSchema,
-  computed(() => values as Record<string, unknown>),
+const completionPercent = computed(() =>
+  calculatePersonnelCompletionPercent(values),
 )
+
+const personnelNoticeItems = [
+  '本表提列之負責人員方可申請使用期間門禁開關；每日開關門原則僅以一次為限，期間人員出入由申請單位自行控管。',
+  '場地門禁「開啟」流程：於申請時段由提列之負責人撥打公務手機，或向園區任何保全哨員進行通報，負責人至場地與保全人員核對身分後，門禁於負責人可視範圍內解除上鎖，開放場地供申請單位使用。',
+  '場地門禁「關閉」流程：於申請時段由提列之負責人撥打公務手機，或向園區任何保全哨員進行通報，保全人員抵達現場並與負責人核對身分，由負責人檢點場地電力、空調及門窗均已關閉，待確認門禁上鎖無誤後方可離去。',
+  '申請期間，本表提列之負責人員可至車道入口哨亭處填寫「臨時卸貨車輛申請表單」進行臨時卸貨作業。',
+  '活動期間如欲調整名單，請另行通知維運承辦人協助。',
+]
 
 // Navigation
 const onSubmit = handleSubmit(
@@ -178,7 +208,15 @@ const onSubmit = handleSubmit(
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">場地使用負責人員</h1>
+        <h1 class="flex items-center gap-3 text-2xl font-bold text-gray-900">
+          場地使用負責人員
+          <span
+            class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+            :class="completionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
+          >
+            {{ completionPercent }}%
+          </span>
+        </h1>
         <p class="mt-1 text-sm text-gray-500">請填寫場地使用期間之負責人員資料</p>
       </div>
       <div class="flex items-center gap-3">
@@ -196,28 +234,8 @@ const onSubmit = handleSubmit(
     </div>
 
     <form @submit.prevent="onSubmit" class="space-y-6">
-      <!-- Instructions -->
-      <FormSection title="注意事項">
-        <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 space-y-2">
-          <p>
-            <strong>場地使用負責人員</strong>為活動期間（含進場、活動、撤場）在場地現場之主要負責人，
-            需負責以下事項：
-          </p>
-          <ul class="ml-4 list-disc space-y-1">
-            <li>負責場地使用期間之安全管理</li>
-            <li>作為園區與活動方之聯繫窗口</li>
-            <li>確保場地使用規範之遵守</li>
-            <li>緊急狀況時之現場處置與通報</li>
-            <li>進撤場期間之人員與物品管理</li>
-          </ul>
-          <p class="text-blue-600">
-            請確保至少一位負責人員在場地使用時段全程在場。
-          </p>
-        </div>
-      </FormSection>
-
       <!-- Personnel Table -->
-      <FormSection title="負責人員名單" access-key="personnel.responsible-list" :completion-percent="completionPercent">
+      <FormSection title="負責人員名單" access-key="personnel.responsible-list" :collapsible="false">
         <div class="space-y-4">
           <!-- Table header -->
           <div class="hidden sm:grid sm:grid-cols-[1fr_1fr_1.5fr_auto] gap-3 text-sm font-medium text-gray-600 px-1">
@@ -287,6 +305,26 @@ const onSubmit = handleSubmit(
             <LucidePlus class="h-4 w-4" />
             新增人員
           </button>
+        </div>
+      </FormSection>
+
+      <!-- Instructions -->
+      <FormSection title="注意事項" :collapsible="false">
+        <div class="-mt-1">
+          <ol class="divide-y divide-neutral-100">
+            <li
+              v-for="(item, index) in personnelNoticeItems"
+              :key="index"
+              class="flex items-start gap-3 py-4 first:pt-0 last:pb-0"
+            >
+              <span class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-teal-50 text-xs font-semibold text-teal-700 ring-1 ring-inset ring-teal-100">
+                {{ index + 1 }}
+              </span>
+              <p class="min-w-0 flex-1 text-sm leading-6 text-neutral-700">
+                {{ item }}
+              </p>
+            </li>
+          </ol>
         </div>
       </FormSection>
 

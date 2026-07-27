@@ -8,6 +8,7 @@ definePageMeta({ layout: 'applicant' })
 
 const route = useRoute()
 const applicationId = route.params.id as string
+const notificationStore = useNotificationStore()
 const editState = useApplicationEditState(applicationId)
 const formLocked = computed(() => editState.isSectionLocked('vehicle'))
 
@@ -43,16 +44,29 @@ function normalizeLicensePlates(value: unknown): LicensePlateEntry[] {
   })
 }
 
+function normalizeVehicleRules(value: unknown): VehicleForm['vehicleRules'] {
+  const source = value && typeof value === 'object'
+    ? value as Partial<VehicleForm['vehicleRules']>
+    : {}
+
+  return {
+    unloadingRouteHours: source.unloadingRouteHours === true,
+    daytimeTemporaryZoneHours: source.daytimeTemporaryZoneHours === true,
+    advanceVehicleRegistration: source.advanceVehicleRegistration === true,
+    temporaryVehicleChangeProcedure: source.temporaryVehicleChangeProcedure === true,
+    vehicleWeightAndSpeedLimits: source.vehicleWeightAndSpeedLimits === true,
+    engineOffAndParkingLimit: source.engineOffAndParkingLimit === true,
+    violationPenalty: source.violationPenalty === true,
+    vehicleManagementGuidelines: source.vehicleManagementGuidelines === true,
+  }
+}
+
 const existingVehicle = existing.value as Partial<VehicleForm> | null
 const initialValues = {
-  needsVehicleAccess: existingVehicle?.needsVehicleAccess ?? false,
-  vehicleRules: existingVehicle?.vehicleRules ?? {
-    weightLimit5Tons: false,
-    parkingDirection: false,
-    overflowParking: false,
-    noSidewalkEntry: false,
-    speedLimit20: false,
-  },
+  needsVehicleAccess: typeof existingVehicle?.needsVehicleAccess === 'boolean'
+    ? existingVehicle.needsVehicleAccess
+    : undefined,
+  vehicleRules: normalizeVehicleRules(existingVehicle?.vehicleRules),
   licensePlates: normalizeLicensePlates(existingVehicle?.licensePlates),
 }
 
@@ -87,18 +101,28 @@ watch(
 // Fields
 const needsVehicleAccess = useField<boolean>('needsVehicleAccess')
 
-const ruleWeightLimit = useField<boolean>('vehicleRules.weightLimit5Tons')
-const ruleParkingDirection = useField<boolean>('vehicleRules.parkingDirection')
-const ruleOverflowParking = useField<boolean>('vehicleRules.overflowParking')
-const ruleNoSidewalk = useField<boolean>('vehicleRules.noSidewalkEntry')
-const ruleSpeedLimit = useField<boolean>('vehicleRules.speedLimit20')
+const ruleUnloadingRouteHours = useField<boolean>('vehicleRules.unloadingRouteHours')
+const ruleDaytimeTemporaryZoneHours = useField<boolean>('vehicleRules.daytimeTemporaryZoneHours')
+const ruleAdvanceVehicleRegistration = useField<boolean>('vehicleRules.advanceVehicleRegistration')
+const ruleTemporaryVehicleChangeProcedure = useField<boolean>('vehicleRules.temporaryVehicleChangeProcedure')
+const ruleVehicleWeightAndSpeedLimits = useField<boolean>('vehicleRules.vehicleWeightAndSpeedLimits')
+const ruleEngineOffAndParkingLimit = useField<boolean>('vehicleRules.engineOffAndParkingLimit')
+const ruleViolationPenalty = useField<boolean>('vehicleRules.violationPenalty')
+const ruleVehicleManagementGuidelines = useField<boolean>('vehicleRules.vehicleManagementGuidelines')
 
 const vehicleRuleItems = [
-  { field: ruleWeightLimit, label: '車輛總重不得超過5噸（含車輛自重及裝載物品）' },
-  { field: ruleParkingDirection, label: '車輛進入園區後須依指定方向停放，不得任意迴轉' },
-  { field: ruleOverflowParking, label: '園區內無法停放之車輛，須自行安排園區外停車位' },
-  { field: ruleNoSidewalk, label: '車輛不得行駛於人行道或非車行區域' },
-  { field: ruleSpeedLimit, label: '園區內車速不得超過時速20公里' },
+  { field: ruleUnloadingRouteHours, label: '【卸貨動線】停放時段：每日上午06:00~10:00、晚間20:00~24:00' },
+  { field: ruleDaytimeTemporaryZoneHours, label: '【日間臨時區】停放時段：每日10:00~20:00' },
+  { field: ruleAdvanceVehicleRegistration, label: '若有裝卸貨物需求，應於入園前三日，於本電子系統登記車號。' },
+  { field: ruleTemporaryVehicleChangeProcedure, label: '若臨時變更申請後之卸貨車輛(車牌號碼)，應由場地使用負責人於園區車道入口保全哨點，現場填寫「松山文創園區臨時車輛進出申請表」，依規定行駛與停放。' },
+  { field: ruleVehicleWeightAndSpeedLimits, label: '入園卸貨車輛限重5噸(含)以下之車輛，行車速度以20公里/小時為限，如停放位置已滿，須等候入園不得任意停放。' },
+  { field: ruleEngineOffAndParkingLimit, label: '入園車輛到達定位後，必須關閉引擎，停放時間不得超於30分鐘。' },
+  { field: ruleViolationPenalty, label: '車輛未依規定停放(斜停、超時、超速行駛、擋住通道等)，不服從管理(保全)人員指引改善者均屬違規；對違規車輛本園區得連續對申請單位計罰處理。' },
+  { field: ruleVehicleManagementGuidelines, label: '其他未盡事宜，遵循「松山文創園區車輛管理要點」規範辦理。' },
+]
+
+const vehicleNoticeItems = [
+  '車牌號碼將用於車牌辨識系統。請務必確認車牌號碼正確，否則車輛將無法進入園區。',
 ]
 
 const licensePlates = useField<LicensePlateEntry[]>('licensePlates')
@@ -112,6 +136,12 @@ function addPlate() {
   if (formLocked.value) return
 
   if (!canAddPlate.value) {
+    notificationStore.add(
+      'warning',
+      '無法新增車牌',
+      '請先填妥目前所有車牌與姓名組合，再新增下一組。',
+      5000,
+    )
     return
   }
 
@@ -140,11 +170,6 @@ function updatePlate(index: number, field: keyof LicensePlateEntry, value: strin
   licensePlates.value.value = plates
 }
 
-// All rules checked
-const allRulesChecked = computed(() =>
-  vehicleRuleItems.every(item => item.field.value.value === true)
-)
-
 // Auto-save
 async function saveFn(data: VehicleForm) {
   await $fetch(`/api/applications/${applicationId}/vehicle`, {
@@ -171,7 +196,15 @@ const onSubmit = handleSubmit(async (formValues) => {
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">車輛申請</h1>
+        <h1 class="flex items-center gap-3 text-2xl font-bold text-gray-900">
+          車輛申請
+          <span
+            class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+            :class="completionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
+          >
+            {{ completionPercent }}%
+          </span>
+        </h1>
         <p class="mt-1 text-sm text-gray-500">如需車輛進出園區，請填寫以下資料</p>
       </div>
       <div class="flex items-center gap-3">
@@ -190,46 +223,75 @@ const onSubmit = handleSubmit(async (formValues) => {
 
     <form @submit.prevent="onSubmit" class="space-y-6">
       <!-- Needs Vehicle Access -->
-      <FormSection title="車輛進出需求" access-key="vehicle.demand" :completion-percent="completionPercent">
-        <label class="flex items-center gap-3 rounded-lg border border-gray-200 p-4 cursor-pointer hover:bg-gray-50">
-          <input
-            type="checkbox"
-            v-model="needsVehicleAccess.value.value"
-            class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-          />
-          <div>
-            <p class="text-sm font-medium text-gray-700">本次活動需要車輛進出園區</p>
-            <p class="text-xs text-gray-500">勾選後將顯示車輛申請相關欄位</p>
+      <FormSection title="車輛進出需求" access-key="vehicle.demand" required>
+        <fieldset>
+          <legend class="text-sm font-medium text-gray-700">
+            本次活動是否需要車輛進出園區？
+          </legend>
+          <div class="mt-3 flex flex-wrap gap-6">
+            <label
+              class="flex items-center gap-2 text-gray-700"
+              :class="formLocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'"
+            >
+              <input
+                v-model="needsVehicleAccess.value.value"
+                type="radio"
+                name="needsVehicleAccess"
+                :value="true"
+                :disabled="formLocked"
+                required
+                class="border-gray-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span class="text-sm font-medium">是</span>
+            </label>
+
+            <label
+              class="flex items-center gap-2 text-gray-700"
+              :class="formLocked ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'"
+            >
+              <input
+                v-model="needsVehicleAccess.value.value"
+                type="radio"
+                name="needsVehicleAccess"
+                :value="false"
+                :disabled="formLocked"
+                required
+                class="border-gray-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span class="text-sm font-medium">否</span>
+            </label>
           </div>
-        </label>
+          <p v-if="needsVehicleAccess.errorMessage.value" class="mt-2 text-sm text-error">
+            {{ needsVehicleAccess.errorMessage.value }}
+          </p>
+        </fieldset>
       </FormSection>
 
       <ConditionalField :visible="needsVehicleAccess.value.value === true">
         <!-- Vehicle Rules Checklist -->
-        <FormSection title="車輛進場規範" access-key="vehicle.rules" description="以下規範須全部確認勾選" class="mt-6">
+        <FormSection
+          title="車輛進場規範"
+          access-key="vehicle.rules"
+          :collapsible="false"
+          description="以下項目需活動單位全部勾選確認"
+        >
           <div class="space-y-3">
             <label
               v-for="item in vehicleRuleItems"
               :key="item.label"
-              class="flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors"
-              :class="item.field.value.value
-                ? 'border-teal-200 bg-teal-50'
-                : 'border-gray-200 hover:bg-gray-50'"
+              class="flex items-start gap-3 rounded-lg border border-gray-200 p-3 transition-colors hover:bg-gray-50"
             >
               <input
-                type="checkbox"
                 v-model="item.field.value.value"
+                type="checkbox"
+                :disabled="formLocked"
                 class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
               />
-              <span class="text-sm text-gray-700">{{ item.label }}</span>
+              <span class="text-sm text-gray-700">
+                {{ item.label }}
+                <span class="text-error">*</span>
+              </span>
             </label>
-          </div>
-
-          <div
-            v-if="!allRulesChecked"
-            class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-700"
-          >
-            請確認並勾選全部車輛進場規範後才能送出
           </div>
         </FormSection>
 
@@ -279,20 +341,31 @@ const onSubmit = handleSubmit(async (formValues) => {
             <button
               type="button"
               class="flex items-center gap-2 rounded-lg border border-dashed border-gray-300 px-4 py-2.5 text-sm text-gray-500 hover:border-teal-400 hover:text-teal-600 transition-colors w-full justify-center disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-gray-300 disabled:hover:text-gray-500"
-              :disabled="formLocked || !canAddPlate"
+              :disabled="formLocked"
               @click="addPlate"
             >
               <LucidePlus class="h-4 w-4" />
               新增車牌與姓名
             </button>
-
-            <p v-if="!canAddPlate" class="text-xs text-amber-600">請先填妥目前所有車牌與姓名組合，再新增下一組。</p>
           </div>
+        </FormSection>
 
-          <div class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-700">
-            <p>
-              車牌號碼將用於車牌辨識系統。請務必確認車牌號碼正確，否則車輛將無法進入園區。
-            </p>
+        <FormSection title="注意事項" :collapsible="false" class="mt-6">
+          <div class="-mt-1">
+            <ol class="divide-y divide-neutral-100">
+              <li
+                v-for="(item, index) in vehicleNoticeItems"
+                :key="index"
+                class="flex items-start gap-3 py-4 first:pt-0 last:pb-0"
+              >
+                <span class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-teal-50 text-xs font-semibold text-teal-700 ring-1 ring-inset ring-teal-100">
+                  {{ index + 1 }}
+                </span>
+                <p class="min-w-0 flex-1 text-sm leading-6 text-neutral-700">
+                  {{ item }}
+                </p>
+              </li>
+            </ol>
           </div>
         </FormSection>
       </ConditionalField>

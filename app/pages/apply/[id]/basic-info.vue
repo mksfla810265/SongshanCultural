@@ -3,6 +3,7 @@ import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { basicInfoSchema, type BasicInfoForm } from '~~/shared/schemas'
 import { VENUES } from '~~/shared/constants/venues'
+import { calculateBasicInfoCompletionPercent } from '~~/shared/utils/basic-info-progress'
 
 definePageMeta({ layout: 'applicant' })
 
@@ -123,11 +124,50 @@ const { handleSubmit, values, setValues } = useForm<BasicInfoForm>({
   initialValues: normalizeBasicInfoValues(existing.value),
 })
 
+const liveStepperProgress = useState<Record<string, Record<string, unknown>>>(
+  `application-stepper-live-progress-${applicationId}`,
+  () => ({}),
+)
+
 watch(
   () => existing.value,
   (next) => {
     if (!next) return
     setValues(normalizeBasicInfoValues(next))
+  },
+  { immediate: true },
+)
+
+watch(
+  () => ({
+    organizationName: values.organizationName ?? '',
+    activityName: values.activityName ?? '',
+    venueIds: [...(values.venueIds ?? [])],
+    moveInStartDate: values.moveInStartDate ?? '',
+    moveInEndDate: values.moveInEndDate ?? '',
+    activityStartDate: values.activityStartDate ?? '',
+    activityEndDate: values.activityEndDate ?? '',
+    moveOutStartDate: values.moveOutStartDate ?? '',
+    moveOutEndDate: values.moveOutEndDate ?? '',
+    primaryContact: {
+      name: values.primaryContact?.name ?? '',
+      phone: values.primaryContact?.phone ?? '',
+    },
+    companyPhone: values.companyPhone ?? '',
+    secondaryContacts: (values.secondaryContacts ?? []).map(contact => ({
+      name: contact?.name ?? '',
+      phone: contact?.phone ?? '',
+    })),
+    activityType: values.activityType ?? '',
+    admissionType: values.admissionType ?? '',
+    activityDescription: values.activityDescription ?? '',
+    unifiedBusinessNumber: values.unifiedBusinessNumber ?? '',
+  }),
+  (basicInfoData) => {
+    liveStepperProgress.value = {
+      ...liveStepperProgress.value,
+      'basic-info': basicInfoData,
+    }
   },
   { immediate: true },
 )
@@ -482,9 +522,8 @@ const { isSaving, lastSavedAt, saveNow } = useAutoSave({
   saveFn,
 })
 
-const { completionPercent } = useFormProgress(
-  basicInfoSchema,
-  computed(() => values as Record<string, unknown>),
+const completionPercent = computed(() =>
+  calculateBasicInfoCompletionPercent(values),
 )
 
 function toggleVenue(venueId: string) {
@@ -543,7 +582,15 @@ const onSubmit = handleSubmit(
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">申請單位基本資料</h1>
+        <h1 class="flex items-center gap-3 text-2xl font-bold text-gray-900">
+          申請單位基本資料
+          <span
+            class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+            :class="completionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
+          >
+            {{ completionPercent }}%
+          </span>
+        </h1>
         <p class="mt-1 text-sm text-gray-500">請確認申請資訊並填寫活動資料</p>
       </div>
       <div class="flex items-center gap-3">
@@ -561,7 +608,7 @@ const onSubmit = handleSubmit(
     </div>
 
     <form class="space-y-6" @submit.prevent="onSubmit">
-      <FormSection title="申請資訊" :completion-percent="completionPercent" :collapsible="false">
+      <FormSection title="申請資訊" :collapsible="false">
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div class="rounded-lg bg-gray-50 p-4">
             <p class="text-xs font-medium text-gray-500">申請單位</p>
@@ -631,7 +678,7 @@ const onSubmit = handleSubmit(
         </div>
       </FormSection>
 
-      <FormSection title="活動類型" access-key="basic-info.activity-type">
+      <FormSection title="活動類型" access-key="basic-info.activity-type" :collapsible="false">
         <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <FormField label="活動類型" name="activityType" required>
             <select

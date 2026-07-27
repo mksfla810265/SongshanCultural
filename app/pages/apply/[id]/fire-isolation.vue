@@ -84,7 +84,15 @@ const onSubmit = handleSubmit(async (formValues) => {
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">消防隔離申請</h1>
+        <h1 class="flex items-center gap-3 text-2xl font-bold text-gray-900">
+          消防隔離申請
+          <span
+            class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+            :class="completionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
+          >
+            {{ completionPercent }}%
+          </span>
+        </h1>
         <p class="mt-1 text-sm text-gray-500">施工或特效需求之消防隔離申請</p>
       </div>
       <div class="flex items-center gap-3">
@@ -130,7 +138,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
       <ConditionalField :visible="!!needsFireIsolation.value.value">
         <!-- 基本消防隔離資訊 -->
-        <FormSection title="基本消防隔離資訊" :completion-percent="completionPercent">
+        <FormSection title="基本消防隔離資訊">
           <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <FormField label="活動名稱" name="activityName">
               <input

@@ -15,7 +15,7 @@ const formLocked = computed(() => Boolean((application.value as any)?.formLocked
 
 const sections = [
   { key: 'basicInfo', label: '活動基本資料' },
-  { key: 'venueLayout', label: '場地配置圖面' },
+  { key: 'venueLayout', label: '場地配置' },
   { key: 'personnel', label: '場地使用負責人員' },
   { key: 'insurance', label: '保險資料' },
   { key: 'activityFlow', label: '活動流程' },

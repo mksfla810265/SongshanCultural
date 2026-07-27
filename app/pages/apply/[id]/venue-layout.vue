@@ -2,7 +2,11 @@
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { venueLayoutSchema, type VenueLayoutForm } from '~~/shared/schemas'
-import { VENUES } from '~~/shared/constants/venues'
+import { normalizeVenueId, VENUES } from '~~/shared/constants/venues'
+import {
+  calculateVenueLayoutCompletionPercent,
+  requiresVenueLayoutSafetyChecklist,
+} from '~~/shared/utils/venue-layout-progress'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
 
 definePageMeta({ layout: 'applicant' })
@@ -14,14 +18,20 @@ const notificationStore = useNotificationStore()
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/venue-layout`)
 const { data: basicInfo } = await useFetch(`/api/applications/${applicationId}/basic-info`)
 
-const selectedVenueIds = computed(() => (basicInfo.value as any)?.venueIds ?? [])
+const selectedVenueIds = computed(() => {
+  const venueIds = (basicInfo.value as any)?.venueIds
+  if (!Array.isArray(venueIds)) return []
 
-const hasWarehouseOrLargeVenue = computed(() => {
-  return selectedVenueIds.value.some((id: string) => {
-    const venue = VENUES.find(v => v.id === id)
-    return venue && (venue.id.startsWith('warehouse') || venue.id === 'multi-function-hall' || venue.id.startsWith('north-') || venue.id.startsWith('south-'))
-  })
+  return [...new Set(
+    venueIds
+      .filter((venueId): venueId is string => typeof venueId === 'string')
+      .map(normalizeVenueId),
+  )]
 })
+
+const hasWarehouseOrLargeVenue = computed(() =>
+  requiresVenueLayoutSafetyChecklist(selectedVenueIds.value),
+)
 
 const hasOutdoorVenue = computed(() => {
   return selectedVenueIds.value.some((id: string) => {
@@ -36,14 +46,11 @@ const defaultValues: VenueLayoutForm = {
   floorPlanFileId: '',
   elevationPlanFileId: '',
   safetyChecklist: {
-    fireExtinguisherClear: false,
-    mechanicalRoomClear: false,
-    acSwitchAccessible: false,
-    corridorWidth: false,
-    emergencyExitWidth: false,
-    emergencyLighting: false,
-    smokeDetectorClearance: false,
-    stageHeightLimit: false,
+    equipmentUnobstructed: false,
+    coveredPartitionSmokeDetector: false,
+    emergencyEquipmentConfigured: false,
+    flameRetardantMaterials: false,
+    escapeRoutesClear: false,
   },
   hasEntranceDisplay: '',
   entranceDisplayFileId: '',
@@ -67,7 +74,12 @@ const defaultValues: VenueLayoutForm = {
 function sanitize(input: any): VenueLayoutForm {
   if (!input) return defaultValues
   const merged: any = { ...defaultValues, ...input }
-  merged.safetyChecklist = { ...defaultValues.safetyChecklist, ...(input.safetyChecklist ?? {}) }
+  merged.safetyChecklist = Object.fromEntries(
+    Object.keys(defaultValues.safetyChecklist).map(key => [
+      key,
+      input.safetyChecklist?.[key] === true,
+    ]),
+  )
   merged.outdoorMarket = { ...defaultValues.outdoorMarket, ...(input.outdoorMarket ?? {}) }
   for (const k of Object.keys(merged)) {
     if (merged[k] === null) merged[k] = (defaultValues as any)[k]
@@ -75,8 +87,11 @@ function sanitize(input: any): VenueLayoutForm {
   if (!['yes', 'no', ''].includes(merged.hasEntranceDisplay)) {
     merged.hasEntranceDisplay = ''
   }
-  for (const k of Object.keys(merged.safetyChecklist)) {
-    if (merged.safetyChecklist[k] == null) merged.safetyChecklist[k] = false
+  if (merged.hasEntranceDisplay === 'no') {
+    merged.securitySensorAware = false
+  }
+  if (merged.hasQueuingPlan === 'no') {
+    merged.queuingAwayFromWarehouse5 = false
   }
   for (const k of Object.keys(merged.outdoorMarket)) {
     if (merged.outdoorMarket[k] == null) merged.outdoorMarket[k] = (defaultValues.outdoorMarket as any)[k]
@@ -88,6 +103,38 @@ const { handleSubmit, values, setValues } = useForm<VenueLayoutForm>({
   validationSchema,
   initialValues: sanitize(existing.value),
 })
+
+const liveStepperProgress = useState<Record<string, Record<string, unknown>>>(
+  `application-stepper-live-progress-${applicationId}`,
+  () => ({}),
+)
+
+const venueLayoutProgressData = computed(() => ({
+  floorPlanFileId: values.floorPlanFileId,
+  safetyChecklist: { ...(values.safetyChecklist ?? {}) },
+  hasEntranceDisplay: values.hasEntranceDisplay,
+  entranceDisplayFileId: values.entranceDisplayFileId,
+  securitySensorAware: values.securitySensorAware,
+  hasQueuingPlan: values.hasQueuingPlan,
+  queuingPlanFileId: values.queuingPlanFileId,
+  queuingAwayFromWarehouse5: values.queuingAwayFromWarehouse5,
+}))
+
+watch(
+  venueLayoutProgressData,
+  (venueLayoutData) => {
+    const basicInfoData = basicInfo.value && typeof basicInfo.value === 'object'
+      ? basicInfo.value as Record<string, unknown>
+      : {}
+
+    liveStepperProgress.value = {
+      ...liveStepperProgress.value,
+      'basic-info': basicInfoData,
+      'venue-layout': venueLayoutData,
+    }
+  },
+  { deep: true, immediate: true },
+)
 
 // Fields
 const floorPlanFileId = useField<string>('floorPlanFileId')
@@ -101,16 +148,33 @@ const hasQueuingPlan = useField<string>('hasQueuingPlan')
 const queuingPlanFileId = useField<string>('queuingPlanFileId')
 const queuingAwayFromWarehouse5 = useField<boolean>('queuingAwayFromWarehouse5')
 
+watch(
+  () => hasEntranceDisplay.value.value,
+  (selection) => {
+    if (selection === 'no') {
+      securitySensorAware.value.value = false
+    }
+  },
+  { immediate: true },
+)
+
+watch(
+  () => hasQueuingPlan.value.value,
+  (selection) => {
+    if (selection === 'no') {
+      queuingAwayFromWarehouse5.value.value = false
+    }
+  },
+  { immediate: true },
+)
+
 // Safety checklist fields
 const safetyFields = {
-  fireExtinguisherClear: useField<boolean>('safetyChecklist.fireExtinguisherClear'),
-  mechanicalRoomClear: useField<boolean>('safetyChecklist.mechanicalRoomClear'),
-  acSwitchAccessible: useField<boolean>('safetyChecklist.acSwitchAccessible'),
-  corridorWidth: useField<boolean>('safetyChecklist.corridorWidth'),
-  emergencyExitWidth: useField<boolean>('safetyChecklist.emergencyExitWidth'),
-  emergencyLighting: useField<boolean>('safetyChecklist.emergencyLighting'),
-  smokeDetectorClearance: useField<boolean>('safetyChecklist.smokeDetectorClearance'),
-  stageHeightLimit: useField<boolean>('safetyChecklist.stageHeightLimit'),
+  equipmentUnobstructed: useField<boolean>('safetyChecklist.equipmentUnobstructed'),
+  coveredPartitionSmokeDetector: useField<boolean>('safetyChecklist.coveredPartitionSmokeDetector'),
+  emergencyEquipmentConfigured: useField<boolean>('safetyChecklist.emergencyEquipmentConfigured'),
+  flameRetardantMaterials: useField<boolean>('safetyChecklist.flameRetardantMaterials'),
+  escapeRoutesClear: useField<boolean>('safetyChecklist.escapeRoutesClear'),
 }
 
 // Outdoor market fields
@@ -125,14 +189,11 @@ const outdoorFireExtinguisher = useField<boolean>('outdoorMarket.fireExtinguishe
 const outdoorStageAudience = useField<boolean>('outdoorMarket.stageAudience')
 
 const safetyChecklistLabels: Record<string, string> = {
-  fireExtinguisherClear: '滅火器前方不得堆放物品或設置展品（需淨空前方1公尺）',
-  mechanicalRoomClear: '機房前方不得堆放物品或設置展品',
-  acSwitchAccessible: '空調開關面板前方不得遮擋',
-  corridorWidth: '走道淨寬不得小於1.6公尺',
-  emergencyExitWidth: '安全門前方不得擋住或遮蔽，其淨寬不得小於1.4公尺',
-  emergencyLighting: '不得遮擋或覆蓋緊急照明燈、出口指示燈',
-  smokeDetectorClearance: '煙霧偵測器下方60公分不得放置任何物件',
-  stageHeightLimit: '舞台高度不得超過60公分',
+  equipmentUnobstructed: '場地內消防栓、機電設備、機房、空調開關前無遮蔽。',
+  coveredPartitionSmokeDetector: '有頂蓋之獨立隔間應自行增設偵煙住警器，並預留隔間面積2%的直通透氣孔。',
+  emergencyEquipmentConfigured: '避難方向指示燈、緊急照明燈、滅火器等，應依消防法規於明顯處配置，不足數量應自行增設。',
+  flameRetardantMaterials: '室內空間使用窗簾、布幕、地毯、人工草皮，應依「防焰性能認證實施要點」處理，現場物件均須檢附防焰標章。',
+  escapeRoutesClear: '逃生通道寬度皆維持 150 公分以上淨空通道，並保留前後逃生門暢通。',
 }
 
 function getStepValidationMessages(data: VenueLayoutForm) {
@@ -141,38 +202,34 @@ function getStepValidationMessages(data: VenueLayoutForm) {
   if (!data.floorPlanFileId) {
     messages.push('請上傳平面圖。')
   }
-  if (!data.elevationPlanFileId) {
-    messages.push('請上傳立面圖。')
-  }
-
   if (hasWarehouseOrLargeVenue.value) {
     const uncheckedSafetyItems = Object.values(data.safetyChecklist ?? {}).filter((checked) => !checked)
     if (uncheckedSafetyItems.length > 0) {
-      messages.push('請完成所有場地配置圖面安全檢核項目。')
+      messages.push('請完成所有場地自我檢核項目。')
     }
   }
 
   if (!data.hasEntranceDisplay) {
-    messages.push('請選擇是否設置入口意象。')
+    messages.push('請選擇是否設置入口意象/戶外裝置。')
   }
   if (data.hasEntranceDisplay === 'yes') {
     if (!data.entranceDisplayFileId) {
-      messages.push('請上傳入口意象設計圖。')
+      messages.push('請上傳設計圖說。')
     }
     if (!data.securitySensorAware) {
-      messages.push('請勾選入口意象設置不得影響安全感應設備運作。')
+      messages.push('請勾選入口意象/戶外裝置可行性確認。')
     }
   }
 
   if (!data.hasQueuingPlan) {
-    messages.push('請選擇是否有排隊動線規劃。')
+    messages.push('請選擇是否有排隊動線規劃圖。')
   }
   if (data.hasQueuingPlan === 'yes') {
     if (!data.queuingPlanFileId) {
-      messages.push('請上傳動線規劃圖。')
+      messages.push('請上傳排隊動線規劃圖。')
     }
     if (!data.queuingAwayFromWarehouse5) {
-      messages.push('請勾選動線規劃確認事項。')
+      messages.push('請勾選排隊動線可行性確認。')
     }
   }
 
@@ -262,9 +319,8 @@ const { isDirty, isSaving, lastSavedAt, saveNow } = useAutoSave({
   saveFn,
 })
 
-const { completionPercent } = useFormProgress(
-  venueLayoutSchema,
-  computed(() => values as Record<string, unknown>),
+const completionPercent = computed(() =>
+  calculateVenueLayoutCompletionPercent(venueLayoutProgressData.value, selectedVenueIds.value),
 )
 
 // Navigation
@@ -295,7 +351,15 @@ const onSubmit = handleSubmit(
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">場地配置圖面</h1>
+        <h1 class="flex items-center gap-3 text-2xl font-bold text-gray-900">
+          場地配置
+          <span
+            class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+            :class="completionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
+          >
+            {{ completionPercent }}%
+          </span>
+        </h1>
         <p class="mt-1 text-sm text-gray-500">請上傳場地配置相關圖面</p>
       </div>
       <div class="flex items-center gap-3">
@@ -314,7 +378,11 @@ const onSubmit = handleSubmit(
 
     <form @submit.prevent="onSubmit" class="space-y-6">
       <!-- 場地配置圖面 -->
-      <FormSection title="場地配置圖面" description="請上傳平面圖及立面圖">
+      <FormSection
+        title="場地配置圖面"
+        description="請上傳平面圖，其他圖說可依需求提供"
+        :collapsible="false"
+      >
         <FormField label="平面圖" name="floorPlanFileId" access-key="venue-layout.floor-plan" required>
           <FileUpload
             v-model="floorPlanFileId.value.value"
@@ -326,23 +394,24 @@ const onSubmit = handleSubmit(
           />
         </FormField>
 
-        <FormField label="立面圖" name="elevationPlanFileId" access-key="venue-layout.elevation-plan" required>
+        <FormField label="立面圖、示意圖或其他說明" name="elevationPlanFileId" access-key="venue-layout.elevation-plan">
           <FileUpload
             v-model="elevationPlanFileId.value.value"
             :application-id="applicationId"
             accept=".pdf,.jpg,.png"
-            label="上傳立面圖"
+            label="上傳立面圖、示意圖或其他說明"
             @preview="openPdfPreview"
             @download="downloadUploadedFile"
           />
         </FormField>
       </FormSection>
 
-      <!-- 安全檢核項目 (conditional) -->
+      <!-- 場地自我檢核 (conditional) -->
       <ConditionalField :visible="hasWarehouseOrLargeVenue">
         <FormSection
-          title="安全檢核項目"
+          title="場地自我檢核"
           access-key="venue-layout.safety-checklist"
+          :collapsible="false"
           description="以下項目需活動單位全部勾選確認"
         >
           <div class="space-y-3">
@@ -365,9 +434,9 @@ const onSubmit = handleSubmit(
         </FormSection>
       </ConditionalField>
 
-      <!-- 入口意象 -->
-      <FormSection title="入口意象" access-key="venue-layout.entrance-display">
-        <FormField label="是否設置入口意象" name="hasEntranceDisplay" required>
+      <!-- 入口意象/戶外裝置 -->
+      <FormSection title="入口意象/戶外裝置" access-key="venue-layout.entrance-display" :collapsible="false">
+        <FormField label="是否設置入口意象/戶外裝置" name="hasEntranceDisplay" required>
           <div class="flex gap-4">
             <label class="flex items-center gap-2">
               <input
@@ -392,12 +461,12 @@ const onSubmit = handleSubmit(
 
         <ConditionalField :visible="hasEntranceDisplay.value.value === 'yes'">
           <div class="space-y-4">
-            <FormField label="入口意象設計圖" name="entranceDisplayFileId" required>
+            <FormField label="設計圖說" name="entranceDisplayFileId" required>
               <FileUpload
                 v-model="entranceDisplayFileId.value.value"
                 :application-id="applicationId"
                 accept=".pdf,.jpg,.png"
-                label="上傳入口意象設計圖"
+                label="上傳設計圖說"
                 @preview="openPdfPreview"
                 @download="downloadUploadedFile"
               />
@@ -410,7 +479,7 @@ const onSubmit = handleSubmit(
                 class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
               />
               <span class="text-sm text-amber-800">
-                已知悉入口意象設置不得影響安全感應設備運作
+                申請單位設置門口意象、入口主視覺或戶外裝置等設計，應先與園區確認是否可行。
                 <span class="text-error">*</span>
               </span>
             </label>
@@ -418,9 +487,9 @@ const onSubmit = handleSubmit(
         </ConditionalField>
       </FormSection>
 
-      <!-- 動線規劃 -->
-      <FormSection title="動線規劃" access-key="venue-layout.queuing-plan">
-        <FormField label="是否有排隊動線規劃" name="hasQueuingPlan" required>
+      <!-- 排隊動線規劃圖 -->
+      <FormSection title="排隊動線規劃圖" access-key="venue-layout.queuing-plan" :collapsible="false">
+        <FormField label="是否有排隊動線規劃圖" name="hasQueuingPlan" required>
           <div class="flex gap-4">
             <label class="flex items-center gap-2">
               <input
@@ -445,12 +514,12 @@ const onSubmit = handleSubmit(
 
         <ConditionalField :visible="hasQueuingPlan.value.value === 'yes'">
           <div class="space-y-4">
-            <FormField label="動線規劃圖" name="queuingPlanFileId" required>
+            <FormField label="排隊動線規劃圖" name="queuingPlanFileId" required>
               <FileUpload
                 v-model="queuingPlanFileId.value.value"
                 :application-id="applicationId"
                 accept=".pdf,.jpg,.png"
-                label="上傳動線規劃圖"
+                label="上傳排隊動線規劃圖"
                 @preview="openPdfPreview"
                 @download="downloadUploadedFile"
               />
@@ -463,7 +532,7 @@ const onSubmit = handleSubmit(
                 class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
               />
               <span class="text-sm text-amber-800">
-                排隊動線已遠離五號倉庫出入口
+                申請單位規畫之排隊動線範圍，應先與園區確認是否可行。
                 <span class="text-error">*</span>
               </span>
             </label>
@@ -473,7 +542,12 @@ const onSubmit = handleSubmit(
 
       <!-- 戶外市集 (conditional) -->
       <ConditionalField :visible="hasOutdoorVenue">
-        <FormSection title="戶外市集" access-key="venue-layout.outdoor-market" description="使用戶外場地時，請確認以下事項">
+        <FormSection
+          title="戶外市集"
+          access-key="venue-layout.outdoor-market"
+          description="使用戶外場地時，請確認以下事項"
+          :collapsible="false"
+        >
           <div class="space-y-4">
             <label class="flex items-start gap-3 rounded-lg border border-gray-200 p-3 hover:bg-gray-50">
               <input

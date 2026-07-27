@@ -588,11 +588,14 @@ POST /applications/{id}/copy
 {
   needsVehicleAccess: boolean
   vehicleRules: {
-    weightLimit5Tons: boolean
-    parkingDirection: boolean
-    overflowParking: boolean
-    noSidewalkEntry: boolean
-    speedLimit20: boolean
+    unloadingRouteHours: boolean
+    daytimeTemporaryZoneHours: boolean
+    advanceVehicleRegistration: boolean
+    temporaryVehicleChangeProcedure: boolean
+    vehicleWeightAndSpeedLimits: boolean
+    engineOffAndParkingLimit: boolean
+    violationPenalty: boolean
+    vehicleManagementGuidelines: boolean
   }
   licensePlates: Array<{
     plateNumber: string

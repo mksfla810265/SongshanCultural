@@ -139,7 +139,15 @@ const onSubmit = handleSubmit(async (formValues) => {
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">園區檢核時間</h1>
+        <h1 class="flex items-center gap-3 text-2xl font-bold text-gray-900">
+          園區檢核時間
+          <span
+            class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+            :class="completionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
+          >
+            {{ completionPercent }}%
+          </span>
+        </h1>
         <p class="mt-1 text-sm text-gray-500">設定進場、檢查及撤場時間</p>
       </div>
       <div class="flex items-center gap-3">
@@ -171,7 +179,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
     <form @submit.prevent="onSubmit" class="space-y-6">
       <!-- 進場階段 -->
-      <FormSection title="進場階段" access-key="inspection.move-in" :completion-percent="completionPercent">
+      <FormSection title="進場階段" access-key="inspection.move-in">
         <div class="space-y-5">
           <FormField label="場地點交時間" name="venueHandoverTime" required help-text="最早上午 8 時">
             <input

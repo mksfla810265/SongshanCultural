@@ -141,6 +141,16 @@ const { completionPercent } = useFormProgress(
   computed(() => values as Record<string, unknown>),
 )
 
+const insuranceRequirementItems = [
+  '每一個人體傷責任：新臺幣 600 萬元。',
+  '每一意外事故體傷責任：新臺幣 3,000 萬元。',
+  '每一意外事故財物損失責任：新臺幣 300 萬元。',
+  '保險期間最高賠償金額：新臺幣 6,600 萬元。',
+  '保險單應載明活動名稱、期間與使用場地。',
+  '投保期間需涵蓋進場、活動與撤場時間。',
+  '保險地點需與申請使用場地相符。',
+]
+
 const onSubmit = handleSubmit(
   async (formValues) => {
     const messages = getInsuranceValidationMessages(formValues)
@@ -167,7 +177,15 @@ const onSubmit = handleSubmit(
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">公共意外責任保險</h1>
+        <h1 class="flex items-center gap-3 text-2xl font-bold text-gray-900">
+          公共意外責任保險
+          <span
+            class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+            :class="completionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
+          >
+            {{ completionPercent }}%
+          </span>
+        </h1>
         <p class="mt-1 text-sm text-gray-500">請上傳保險單，並確認保險金額與活動地點。</p>
       </div>
       <div class="flex items-center gap-3">
@@ -185,48 +203,7 @@ const onSubmit = handleSubmit(
     </div>
 
     <form class="space-y-6" @submit.prevent="onSubmit">
-      <FormSection title="保險需求說明">
-        <div class="space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
-          <p>
-            <strong>公共意外責任保險</strong>需符合以下基本保額，並涵蓋本次申請使用的活動場地。
-          </p>
-          <div class="overflow-x-auto">
-            <table class="w-full text-left">
-              <thead>
-                <tr class="border-b border-blue-200">
-                  <th class="pb-2 pr-4 font-medium">項目</th>
-                  <th class="pb-2 font-medium">最低保險金額</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-blue-100">
-                <tr>
-                  <td class="py-2 pr-4">每一個人體傷責任</td>
-                  <td class="py-2">新臺幣 600 萬元</td>
-                </tr>
-                <tr>
-                  <td class="py-2 pr-4">每一意外事故體傷責任</td>
-                  <td class="py-2">新臺幣 3,000 萬元</td>
-                </tr>
-                <tr>
-                  <td class="py-2 pr-4">每一意外事故財物損失責任</td>
-                  <td class="py-2">新臺幣 300 萬元</td>
-                </tr>
-                <tr>
-                  <td class="py-2 pr-4">保險期間最高賠償金額</td>
-                  <td class="py-2">新臺幣 6,600 萬元</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <ul class="ml-4 list-disc space-y-1 text-blue-700">
-            <li>保險單應載明活動名稱、期間與使用場地。</li>
-            <li>投保期間需涵蓋進場、活動與撤場時間。</li>
-            <li>保險地點需與申請使用場地相符。</li>
-          </ul>
-        </div>
-      </FormSection>
-
-      <FormSection title="上傳保險資料" access-key="insurance.policy" :completion-percent="completionPercent">
+      <FormSection title="上傳保險資料" access-key="insurance.policy">
         <FormField label="保險單" name="policyFileId" required>
           <FileUpload
             v-model="policyFileId.value.value"
@@ -254,6 +231,28 @@ const onSubmit = handleSubmit(
             </p>
           </div>
         </label>
+      </FormSection>
+
+      <FormSection title="保險需求說明">
+        <p class="mb-4 text-sm leading-6 text-neutral-700">
+          公共意外責任保險需符合以下基本保額，並涵蓋本次申請使用的活動場地。
+        </p>
+        <div class="-mt-1">
+          <ol class="divide-y divide-neutral-100">
+            <li
+              v-for="(item, index) in insuranceRequirementItems"
+              :key="item"
+              class="flex items-start gap-3 py-4 first:pt-0 last:pb-0"
+            >
+              <span class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-teal-50 text-xs font-semibold text-teal-700 ring-1 ring-inset ring-teal-100">
+                {{ index + 1 }}
+              </span>
+              <p class="min-w-0 flex-1 text-sm leading-6 text-neutral-700">
+                {{ item }}
+              </p>
+            </li>
+          </ol>
+        </div>
       </FormSection>
 
     </form>
