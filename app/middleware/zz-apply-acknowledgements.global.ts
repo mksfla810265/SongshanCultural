@@ -1,23 +1,14 @@
 import { FORM_STEPS } from '~~/shared/constants/form-steps'
 
 const RULE_KEYS = [
-  'electricityAcknowledged',
+  'constructionAcknowledged',
   'vehicleAcknowledged',
-  'wasteAcknowledged',
-  'networkAcknowledged',
-  'fireIsolationAcknowledged',
-  'equipmentAcknowledged',
-  'advertisingAcknowledged',
+  'electricityAcknowledged',
+  'wasteAndCleaningAcknowledged',
+  'fireSafetyAcknowledged',
+  'paidAdvertisingAcknowledged',
+  'outdoorAndSpecialInstallationsAcknowledged',
   'otherRemindersAcknowledged',
-] as const
-
-const REGULATION_KEYS = [
-  'venueDrawingsAcknowledged',
-  'venueItemsAcknowledged',
-  'venueSafetyAcknowledged',
-  'outdoorRegulationsAcknowledged',
-  'venueManagementAcknowledged',
-  'adSlotsAcknowledged',
 ] as const
 
 const FREELY_ACCESSIBLE_STEP_KEYS = new Set(['coordination', 'violation', 'downloads'])
@@ -63,19 +54,5 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   if (!rulesComplete) {
     return navigateTo(`/apply/${routeStep.applicationId}/rules`, { replace: true })
-  }
-
-  if (targetIndex <= 1) return
-
-  const regulationsGuard = useRegulationsNavigationGuard(routeStep.applicationId)
-  const regulations = await $fetch(`/api/applications/${routeStep.applicationId}/regulations`).catch(() => null)
-  const regulationsComplete = isAcknowledgementComplete(regulations, REGULATION_KEYS)
-  regulationsGuard.setRegulationsAcknowledgementData(
-    Object.fromEntries(REGULATION_KEYS.map(key => [key, (regulations as Record<string, unknown> | null)?.[key] === true])) as RegulationsAcknowledgementData,
-  )
-  regulationsGuard.setRegulationsAcknowledgementComplete(regulationsComplete)
-
-  if (!regulationsComplete) {
-    return navigateTo(`/apply/${routeStep.applicationId}/regulations`, { replace: true })
   }
 })

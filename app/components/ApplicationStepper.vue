@@ -30,13 +30,6 @@ const {
   ruleAcknowledgementTitle,
   ruleAcknowledgementMessage,
 } = useRulesNavigationGuard(props.applicationId)
-const {
-  isRegulationsAcknowledgementComplete,
-  regulationsAcknowledgementData,
-  hasIncompleteRegulations,
-  regulationsAcknowledgementTitle,
-  regulationsAcknowledgementMessage,
-} = useRegulationsNavigationGuard(props.applicationId)
 
 const progressSchemas = {
   'basic-info': basicInfoSchema,
@@ -160,7 +153,6 @@ function shouldShowProgress(key: string) {
 function getStepStatus(key: string): 'current' | 'complete' | 'incomplete' {
   if (key === currentStepKey.value) return 'current'
   if (key === 'rules' && isRulesAcknowledgementComplete.value) return 'complete'
-  if (key === 'regulations' && isRegulationsAcknowledgementComplete.value) return 'complete'
   if ((getStepProgress(key) ?? 0) >= 100) return 'complete'
   return 'incomplete'
 }
@@ -190,17 +182,8 @@ function shouldBlockRulesNavigation(index: number, stepKey: string) {
     && hasIncompleteRules.value
 }
 
-function shouldBlockRegulationsNavigation(index: number, stepKey: string) {
-  if (currentStepLocked.value) return false
-  if (freelyAccessibleStepKeys.has(stepKey)) return false
-
-  return currentStepKey.value === 'regulations'
-    && index >= 3
-    && hasIncompleteRegulations.value
-}
-
 async function saveAcknowledgementBeforeLeaving(
-  section: 'rules' | 'regulations',
+  section: 'rules',
   data: object,
 ) {
   await $fetch(`/api/applications/${props.applicationId}/auto-save`, {
@@ -219,30 +202,13 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
     return
   }
 
-  if (shouldBlockRegulationsNavigation(index, stepKey)) {
-    event.preventDefault()
-    notificationStore.add('warning', regulationsAcknowledgementTitle, regulationsAcknowledgementMessage, 7000)
-    return
-  }
-
   if (!currentStepLocked.value && currentStepKey.value === 'rules' && index >= 1 && !freelyAccessibleStepKeys.has(stepKey) && isRulesAcknowledgementComplete.value) {
     event.preventDefault()
 
     try {
       await saveAcknowledgementBeforeLeaving('rules', rulesAcknowledgementData.value)
     } catch {
-      notificationStore.add('error', '儲存失敗', '場地使用規範暫存失敗，請稍後再試', 7000)
-      return
-    }
-  }
-
-  if (!currentStepLocked.value && currentStepKey.value === 'regulations' && index >= 3 && !freelyAccessibleStepKeys.has(stepKey) && isRegulationsAcknowledgementComplete.value) {
-    event.preventDefault()
-
-    try {
-      await saveAcknowledgementBeforeLeaving('regulations', regulationsAcknowledgementData.value)
-    } catch {
-      notificationStore.add('error', '儲存失敗', '相關法規暫存失敗，請稍後再試', 7000)
+      notificationStore.add('error', '儲存失敗', '場地使用注意事項暫存失敗，請稍後再試', 7000)
       return
     }
   }

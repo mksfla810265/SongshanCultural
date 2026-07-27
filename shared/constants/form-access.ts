@@ -17,16 +17,9 @@ export interface FormAccessPageDefinition {
 export const FORM_ACCESS_PAGES: FormAccessPageDefinition[] = [
   {
     key: 'rules',
-    label: '場地使用規則',
+    label: '場地使用注意事項',
     blocks: [
-      { key: 'rules.acceptance', label: '場地使用規則確認' },
-    ],
-  },
-  {
-    key: 'regulations',
-    label: '場地相關法規',
-    blocks: [
-      { key: 'regulations.acceptance', label: '場地相關法規確認' },
+      { key: 'rules.acceptance', label: '場地使用注意事項確認' },
     ],
   },
   {

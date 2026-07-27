@@ -14,13 +14,13 @@ const {
 } = useRulesNavigationGuard(applicationId)
 
 const rulesSchema = z.object({
-  electricityAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  constructionAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
   vehicleAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
-  wasteAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
-  networkAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
-  fireIsolationAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
-  equipmentAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
-  advertisingAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  electricityAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  wasteAndCleaningAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  fireSafetyAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  paidAdvertisingAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
+  outdoorAndSpecialInstallationsAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
   otherRemindersAcknowledged: z.boolean().refine(val => val === true, { message: ruleAcknowledgementMessage }),
 })
 
@@ -34,13 +34,13 @@ interface RuleSection {
 }
 
 const defaultRulesValues: RulesForm = {
-  electricityAcknowledged: false,
+  constructionAcknowledged: false,
   vehicleAcknowledged: false,
-  wasteAcknowledged: false,
-  networkAcknowledged: false,
-  fireIsolationAcknowledged: false,
-  equipmentAcknowledged: false,
-  advertisingAcknowledged: false,
+  electricityAcknowledged: false,
+  wasteAndCleaningAcknowledged: false,
+  fireSafetyAcknowledged: false,
+  paidAdvertisingAcknowledged: false,
+  outdoorAndSpecialInstallationsAcknowledged: false,
   otherRemindersAcknowledged: false,
 }
 
@@ -105,15 +105,16 @@ const { completionPercent } = useFormProgress(
 // Rules content
 const ruleSections: RuleSection[] = [
   {
-    key: 'electricity',
-    title: '用電',
-    field: 'electricityAcknowledged',
+    key: 'construction',
+    title: '施工',
+    field: 'constructionAcknowledged',
     items: [
-      '用電量需於協調會前提供，園區依實際用量收費',
-      '不得私接電源，違者園區有權立即斷電',
-      '場地內用電設備需符合安全規範',
-      '活動期間若發生跳電，應立即通知場務人員',
-      '撤場時需確認所有電器設備已關閉',
+      '全區室內外禁止任何形式之明火（含打火機、瓦斯、焊接、噴燈、線香、蠟燭等），禁止吸菸（含電子菸）。',
+      '全區建築、設備、管線與結構體，禁止釘、敲、槌、漆、依附、吊掛形式之施工方式。',
+      '施工期間工區範圍內，禁止嚼食檳榔、飲用及攜帶含酒精類飲料，且禁止有醉意之人員進行作業。',
+      '全區禁止使用泡棉膠、雙面膠、透明膠帶、強力膠等會殘膠或損壞表面之接著方式進行施工作業。',
+      '工區範圍人員應佩戴安全帽、穿著工作鞋、扣牢頤帶，且視不同作業類別配戴適當防護用具。',
+      '工區範圍應設置警戒標示界線，對留置於現場之機器、工具及材料應有妥善之安全與管理措施。',
     ],
   },
   {
@@ -121,68 +122,67 @@ const ruleSections: RuleSection[] = [
     title: '車輛',
     field: 'vehicleAcknowledged',
     items: [
-      '車輛進出園區需事先申請通行證',
-      '園區內限速 10 公里，禁止鳴喇叭',
-      '大型車輛（3.5噸以上）進出需場務人員引導',
-      '卸貨完成後車輛需立即駛離或停放指定位置',
-      '活動期間園區不提供停車位',
+      '入園車輛限 5 噸（含）以下卸貨及工程車輛，依循管理人員（保全）指引，放慢車速並優先禮讓行人通行。',
+      '入園車輛須於進場日前三日，提送【卸貨車輛申請表】至營運中心。申請日少於三日、臨時通報車輛須由現場負責人至車道入口哨所登記後方可入園。',
+      '入園車輛於每日 06:00-10:00、20:00-24:00 期間可臨停於卸貨動線，停放應依循管理人員（保全）指引調整。',
+      '日間臨停區（五號倉庫旁）臨停時間為 30 分鐘，車位額滿時請於菸廠路上排隊等候。',
+      '車輛禁止停放於車道上阻礙動線，並應避免超時影響他人權益。若有長時間停放需求，請移至周邊停車場。',
+      '入園車輛均須遵守園區規定，經勸導不聽者將列為不歡迎名單，該廠商車輛於三個月內禁止進入園區。',
     ],
   },
   {
-    key: 'waste',
-    title: '垃圾',
-    field: 'wasteAcknowledged',
+    key: 'electricity',
+    title: '用電',
+    field: 'electricityAcknowledged',
     items: [
-      '活動產生之垃圾由申請單位自行清運',
-      '禁止將垃圾棄置於園區公共區域',
-      '大型廢棄物需事先告知園區安排清運',
-      '施工廢料需當日清運，不得留置場地內過夜',
-      '如有廚餘，需使用密封容器存放並每日清理',
+      '配電方式應符合職業安全衛生法和電工相關法規，並由具中華民國乙級室內配線技術士以上或甲種電匠之證照專業人員作業。',
+      '非經本園區同意不得自行拆裝園區設備線路，違者除將全額扣除保證金外，如有毀損、滅失者，申請單位應負修繕或賠償責任。',
+      '申請單位使用本園區場地電力系統，需增設獨立開關和漏電斷路器，如電力系統全天運轉須增設獨立迴路，前開裝置周邊及線路應自行妥善防護，如有毀損、滅失者，申請單位自負修繕或賠償責任。',
+      '本園區不可使用發電機。各場地電力規格，請詳閱技術文件。',
     ],
   },
   {
-    key: 'network',
-    title: '網路',
-    field: 'networkAcknowledged',
+    key: 'wasteAndCleaning',
+    title: '垃圾及清潔',
+    field: 'wasteAndCleaningAcknowledged',
     items: [
-      '園區提供有線網路接點，需自備網路設備',
-      '無線網路僅供基本使用，不保證頻寬',
-      '如需大量頻寬請自行向電信業者申請專線',
-      '不得擅自設定或修改園區網路設備',
+      '申請單位造成之垃圾、施工廢料及包裝材料，含塑膠製品、木製品、保麗龍類及珍珠板、膠帶類、花籃及花架、鐵製品、玻璃瓶、帆布及外燴使用之餐點廚餘等，應由申請單位負責清運，如因廢料逾時留置現場，影響後續申請單位進場作業，本園區得扣除全額保證金。',
+      '若欲申請園區垃圾袋，可於技術會議時提出。',
+      '垃圾禁止堆放於場地外，並展期間產生之垃圾，禁止丟棄於園區公共垃圾桶。',
+      '清洗汙水、油漆顏料、施工產生之廢水禁止傾倒於廁所洗手台，請使用拖布清洗盆，使用完畢應清理攔渣槽。',
     ],
   },
   {
-    key: 'fireIsolation',
-    title: '消防隔離',
-    field: 'fireIsolationAcknowledged',
+    key: 'fireSafety',
+    title: '消防相關',
+    field: 'fireSafetyAcknowledged',
     items: [
-      '消防隔離時段為 07:00-22:00',
-      '需提前 3 個工作天申請消防隔離',
-      '消防隔離期間申請單位需自行負責安全',
-      '現場需有管理人全程在場',
-      '消防隔離結束後需通知場務恢復消防系統',
+      '園區之消防栓、機電設備、機房、空調開關前不可遮蔽，對外逃生出口應保留與門相同寬度之逃生通道。',
+      '有頂蓋之獨立隔間應自行增設偵煙住警器，並預留隔間面積 2% 的直通透氣孔。',
+      '避難方向指示燈、緊急照明燈、滅火器等，應依消防法規於明顯處配置，不足數量應自行增設。',
+      '室內空間使用窗簾、布幕、地毯、人工草皮，應依「防焰性能認證實施要點」處理，現場物件均須檢附防焰標章。',
+      '如有消防隔離需求應於技術會提出申請，並填寫「消防隔離申請單」，園區同意始得進行，隔離期間應自負防火安全責任。',
     ],
   },
   {
-    key: 'equipment',
-    title: '園區設備借用',
-    field: 'equipmentAcknowledged',
+    key: 'paidAdvertising',
+    title: '付費廣告刊登',
+    field: 'paidAdvertisingAcknowledged',
     items: [
-      '設備借用需於進場時登記領取',
-      '設備如有損壞需照價賠償',
-      '借用設備限活動期間使用，不得轉借',
-      '撤場時需完整歸還所有借用設備',
+      '付費版位租借需求，請詳閱付費廣告板位示意圖、洽詢業務處同檔期。除園區既有版位外。',
+      '園區內禁止於公共區域自設指標，活動如需進行指引或發放宣傳物，可以人力手舉牌方式進行，並僅限與申請場地活動相關之內容。',
+      '戶外 Truss、窗框帆布請務必使用透風帆布，可用彈力繩或束線帶捆綁固定，若材質不符現場將不同意進行上刊作業。',
+      '木板牆透風帆布應依規範尺寸製作，保留水塔維修門可正常開啟，可用彈力繩或束線捆綁於木板縫隙，禁止於木板鑽孔。',
+      '室內廊道掛旗應兩面輸出加上鋁棒橫桿，可用魚線或鐵絲吊掛，並頂住燈軌不垂擺搖晃。',
     ],
   },
   {
-    key: 'advertising',
-    title: '廣告',
-    field: 'advertisingAcknowledged',
+    key: 'outdoorAndSpecialInstallations',
+    title: '戶外及特殊裝置規範',
+    field: 'outdoorAndSpecialInstallationsAcknowledged',
     items: [
-      '園區內張貼廣告需經園區核准',
-      '不得於建築物外牆、地面噴漆或張貼',
-      '活動結束後需清除所有廣告物',
-      '付費宣傳版位依合約規定使用',
+      '申請單位如於戶外搭設攤棚、舞台等臨時建物，應依「臺北市展演用臨時性建築物管理辦法」之規定向主管機關提出申請，並繳交相關證明文件予本園區管理單位存查。',
+      '申請單位如搭設高度 150 公分以上觀眾席、高度 90 公分以上舞台、高度 200 公分之戶外意象等特殊結構物，需提供國家認可之相關技師簽證或證明文件。',
     ],
   },
   {
@@ -190,12 +190,10 @@ const ruleSections: RuleSection[] = [
     title: '其他提醒事項',
     field: 'otherRemindersAcknowledged',
     items: [
-      '園區開放時間為每日 08:00-22:00',
-      '活動音量不得超過環保局規定標準',
-      '禁止攜帶危險物品進入園區',
-      '園區為禁菸區域',
-      '如遇天然災害，園區有權要求暫停活動',
-      '申請單位需為活動投保公共意外責任險',
+      '申請單位每日使用場地之開關門禁需求以一次為限，權限僅供經本園區同意之「松山文創園區場地使用負責人員申請表」所列之人員。',
+      '申請單位進行場地使用規劃，應以租借空間內為主，若有衍伸門口意象、入口主視覺等設計，應事前與園區討論確認可行性。',
+      '進行動線規劃陳列，除不可妨礙無障礙通道外，應配置寬度 150 公分以上淨空通道，配線經過人行通道處，須裝設線槽或線板加以固定，如有設置階梯、動線較複雜或有易跌倒受傷之虞者，須進行警示及安全防護措施，實際情況應依照本園區指示進行調整。',
+      '申請單位如有違規行為，每單一事件計收懲罰性違約金新臺幣 4,000 元整，並得按事件次數連續計收。',
     ],
   },
 ]
@@ -233,7 +231,7 @@ async function onSubmit() {
   }
 
   await saveFn(formValues)
-  await navigateTo(`/apply/${applicationId}/regulations`)
+  await navigateTo(`/apply/${applicationId}/basic-info`)
 }
 </script>
 
@@ -241,8 +239,8 @@ async function onSubmit() {
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">場地使用規則</h1>
-        <p class="mt-1 text-sm text-gray-500">請詳閱以下規則並逐項確認</p>
+        <h1 class="text-2xl font-bold text-gray-900">場地使用注意事項</h1>
+        <p class="mt-1 text-sm text-gray-500">請詳閱以下注意事項並逐項確認</p>
       </div>
       <div class="flex items-center gap-3">
         <span v-if="isSaving" class="text-xs text-gray-400">儲存中...</span>
@@ -292,11 +290,10 @@ async function onSubmit() {
             <div class="space-y-4 border-t border-neutral-100 px-5 pb-5 pt-4">
               <ul class="space-y-2">
                 <li
-                  v-for="(item, idx) in section.items"
-                  :key="idx"
-                  class="flex items-start gap-2 text-sm text-gray-600"
+                  v-for="item in section.items"
+                  :key="item"
+                  class="text-sm text-gray-600"
                 >
-                  <LucideCircle class="mt-1.5 h-2 w-2 shrink-0 text-gray-400" />
                   <span>{{ item }}</span>
                 </li>
               </ul>
@@ -307,25 +304,53 @@ async function onSubmit() {
                   type="checkbox"
                   class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
                 />
-                <span class="text-sm font-medium text-gray-700">我已詳閱並了解上述規則</span>
+                <span class="text-sm font-medium text-gray-700">我已詳閱並了解上述注意事項</span>
               </label>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Link to detailed documents -->
-      <div class="rounded-lg border border-blue-200 bg-blue-50 p-4">
-        <p class="text-sm text-blue-700">
-          <LucideFileText class="inline h-4 w-4 mr-1" />
-          完整場地使用規則文件請參閱
-          <a
-            href="#"
-            class="font-medium underline hover:text-blue-900"
-          >
-            松山文創園區場地使用管理辦法
-          </a>
-        </p>
+      <div class="space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
+        <div class="flex items-start gap-2">
+          <LucideFileText class="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            <span class="font-semibold">完整場地規範請詳閱</span>
+            <a
+              href="https://www.songshanculturalpark.org/gallery/1754016585_b43295c8b2a416df451b.pdf"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-medium underline hover:text-blue-950"
+            >
+              〈松山文創園區場地管理作業要點〉
+            </a>
+            及
+            <a
+              href="https://www.songshanculturalpark.org/news/article/65d84620-e958-4d45-bf23-9aa71a2b7f90"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-medium underline hover:text-blue-950"
+            >
+              〈松山文創園區場地使用說明〉
+            </a>
+            。
+          </p>
+        </div>
+        <div class="flex items-start gap-2">
+          <LucideDownload class="mt-0.5 h-4 w-4 shrink-0" />
+          <p>
+            <span class="font-semibold">各場地平配圖、技術資料請自行</span>
+            <a
+              href="https://www.songshanculturalpark.org/news/5aa23380-9b06-47ce-bf57-0c61564538c5"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="font-medium underline hover:text-blue-950"
+            >
+              下載
+            </a>
+            。
+          </p>
+        </div>
       </div>
 
       <!-- Navigation -->

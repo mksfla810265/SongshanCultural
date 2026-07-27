@@ -1,25 +1,25 @@
 export const RULES_ACKNOWLEDGEMENT_TITLE = '無法前往下一步'
-export const RULES_ACKNOWLEDGEMENT_MESSAGE = '請先勾選全部場地使用規則事項，再按下一步'
+export const RULES_ACKNOWLEDGEMENT_MESSAGE = '請先勾選全部場地使用注意事項，再按下一步'
 
 export interface RulesAcknowledgementData {
-  electricityAcknowledged: boolean
+  constructionAcknowledged: boolean
   vehicleAcknowledged: boolean
-  wasteAcknowledged: boolean
-  networkAcknowledged: boolean
-  fireIsolationAcknowledged: boolean
-  equipmentAcknowledged: boolean
-  advertisingAcknowledged: boolean
+  electricityAcknowledged: boolean
+  wasteAndCleaningAcknowledged: boolean
+  fireSafetyAcknowledged: boolean
+  paidAdvertisingAcknowledged: boolean
+  outdoorAndSpecialInstallationsAcknowledged: boolean
   otherRemindersAcknowledged: boolean
 }
 
 const defaultRulesAcknowledgementData: RulesAcknowledgementData = {
-  electricityAcknowledged: false,
+  constructionAcknowledged: false,
   vehicleAcknowledged: false,
-  wasteAcknowledged: false,
-  networkAcknowledged: false,
-  fireIsolationAcknowledged: false,
-  equipmentAcknowledged: false,
-  advertisingAcknowledged: false,
+  electricityAcknowledged: false,
+  wasteAndCleaningAcknowledged: false,
+  fireSafetyAcknowledged: false,
+  paidAdvertisingAcknowledged: false,
+  outdoorAndSpecialInstallationsAcknowledged: false,
   otherRemindersAcknowledged: false,
 }
 
