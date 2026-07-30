@@ -3,6 +3,10 @@ import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { fireProtectionSchema, type FireProtectionForm } from '~~/shared/schemas'
 import { getVenueById } from '~~/shared/constants/venues'
+import {
+  calculateFireProtectionCompletionPercent,
+  requiresFireProtectionTeam,
+} from '~~/shared/utils/fire-protection-progress'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
 
 definePageMeta({ layout: 'applicant' })
@@ -40,6 +44,7 @@ interface VenueApplicationDates {
 interface ActivityPeriodDisplay {
   key: string
   venueName: string
+  periodNumber: number
   start: string
   end: string
   dayCount: number
@@ -172,6 +177,12 @@ const displayActivityLocation = computed(() => {
   return normalizeString(info.activityLocation) || normalizeString(values.activityLocation) || '-'
 })
 
+const displayVenueNames = computed(() => {
+  return displayActivityLocation.value === '-'
+    ? []
+    : displayActivityLocation.value.split('、').filter(Boolean)
+})
+
 function parseDate(value: string) {
   const normalized = normalizeDateInput(value)
   if (!normalized) return null
@@ -204,6 +215,7 @@ const activityPeriods = computed<ActivityPeriodDisplay[]>(() => {
   const venueDates = Array.isArray(info.venueApplicationDates)
     ? info.venueApplicationDates as VenueApplicationDates[]
     : []
+  const venuePeriodCounts = new Map<string, number>()
 
   const periods = venueDates
     .map((item, index) => {
@@ -212,9 +224,15 @@ const activityPeriods = computed<ActivityPeriodDisplay[]>(() => {
       if (!start && !end) return null
 
       const venueId = normalizeString(item.venueId)
+      const venueName = normalizeString(item.venueName) || (venueId ? getVenueName(venueId) : '')
+      const venueKey = venueId || venueName || `venue-${index}`
+      const periodNumber = (venuePeriodCounts.get(venueKey) ?? 0) + 1
+      venuePeriodCounts.set(venueKey, periodNumber)
+
       return {
         key: `${venueId || 'venue'}-${index}-${start}-${end}`,
-        venueName: normalizeString(item.venueName) || (venueId ? getVenueName(venueId) : `時段 ${index + 1}`),
+        venueName: venueName || `場地 ${index + 1}`,
+        periodNumber,
         start,
         end,
         dayCount: getDayCount(start, end),
@@ -231,6 +249,7 @@ const activityPeriods = computed<ActivityPeriodDisplay[]>(() => {
   return [{
     key: `legacy-${start}-${end}`,
     venueName: displayActivityLocation.value,
+    periodNumber: 1,
     start,
     end,
     dayCount: getDayCount(start, end),
@@ -242,7 +261,7 @@ const maxActivityDayCount = computed(() => {
 })
 
 const requiresFireTeam = computed(() => {
-  return activityPeriods.value.some(period => period.dayCount > 7)
+  return requiresFireProtectionTeam(getBasicInfoRecord())
 })
 
 const activityStatusTitle = computed(() => {
@@ -306,28 +325,38 @@ function cleanFireProtectionPayload(data: FireProtectionForm): FireProtectionFor
   }
 }
 
-function isFilled(value: unknown) {
-  return typeof value === 'string' ? value.trim().length > 0 : value != null && value !== ''
-}
+const fireProtectionProgressData = computed(() => ({
+  evacuationPlanFileId: values.evacuationPlanFileId,
+  personnelDeploymentFileId: values.personnelDeploymentFileId,
+  commander: { ...values.commander },
+  viceCommander: { ...values.viceCommander },
+  reporterLeader: { ...values.reporterLeader },
+  firefighterLeader: { ...values.firefighterLeader },
+  guideLeader: { ...values.guideLeader },
+}))
 
-const completionPercent = computed(() => {
-  const requiredItems = [
-    isFilled(values.evacuationPlanFileId),
-  ]
+const liveStepperProgress = useState<Record<string, Record<string, unknown>>>(
+  `application-stepper-live-progress-${applicationId}`,
+  () => ({}),
+)
 
-  if (requiresFireTeam.value) {
-    requiredItems.push(isFilled(values.personnelDeploymentFileId))
+watch(
+  fireProtectionProgressData,
+  (fireProtectionData) => {
+    liveStepperProgress.value = {
+      ...liveStepperProgress.value,
+      'fire-protection': fireProtectionData,
+    }
+  },
+  { deep: true, immediate: true },
+)
 
-    teamRoleDefinitions.forEach((role) => {
-      const member = values[role.key] as { name?: string; phone?: string }
-      requiredItems.push(isFilled(member?.name))
-      requiredItems.push(isFilled(member?.phone))
-    })
-  }
-
-  const completed = requiredItems.filter(Boolean).length
-  return Math.round((completed / requiredItems.length) * 100)
-})
+const completionPercent = computed(() =>
+  calculateFireProtectionCompletionPercent(
+    fireProtectionProgressData.value,
+    requiresFireTeam.value,
+  ),
+)
 
 function getValidationMessages(data: FireProtectionForm) {
   const payload = cleanFireProtectionPayload(data)
@@ -506,48 +535,51 @@ const onSubmit = handleSubmit(
     </div>
 
     <form class="space-y-6" @submit.prevent="onSubmit">
-      <FormSection title="活動期間判斷" :collapsible="false">
-        <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <FormField label="活動名稱" name="activityName">
-            <input
-              :value="displayActivityName"
-              type="text"
-              disabled
-              class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500"
-            />
-          </FormField>
+      <FormSection title="活動內容" :collapsible="false">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div class="rounded-lg bg-gray-50 p-4">
+            <p class="text-xs font-medium text-gray-500">活動名稱</p>
+            <p class="mt-1 text-sm font-semibold text-gray-900">{{ displayActivityName }}</p>
+          </div>
 
-          <FormField label="活動地點" name="activityLocation">
-            <input
-              :value="displayActivityLocation"
-              type="text"
-              disabled
-              class="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-500"
-            />
-          </FormField>
-
-          <FormField label="活動期間" name="activityDateRange">
-            <div class="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
-              <div v-if="activityPeriods.length" class="space-y-2">
-                <div
-                  v-for="(period, index) in activityPeriods"
-                  :key="period.key"
-                  class="rounded-md bg-white px-3 py-2"
-                >
-                  <p class="text-xs font-medium text-gray-500">
-                    {{ period.venueName }}{{ activityPeriods.length > 1 ? ` / 時段 ${index + 1}` : '' }}
-                  </p>
-                  <p class="mt-1 font-medium text-gray-900">
-                    {{ formatDateRange(period.start, period.end) }}
-                    <span v-if="period.dayCount > 0" class="ml-2 text-xs text-gray-500">連續 {{ period.dayCount }} 天</span>
-                  </p>
-                </div>
-              </div>
-              <p v-else>請先於基本資料填寫活動期間</p>
+          <div class="rounded-lg bg-gray-50 p-4">
+            <p class="text-xs font-medium text-gray-500">活動地點</p>
+            <div v-if="displayVenueNames.length" class="mt-2 flex flex-wrap gap-2">
+              <span
+                v-for="venueName in displayVenueNames"
+                :key="venueName"
+                class="rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-700"
+              >
+                {{ venueName }}
+              </span>
             </div>
-          </FormField>
+            <p v-else class="mt-1 text-sm font-semibold text-gray-900">-</p>
+          </div>
 
-          <div class="rounded-lg border px-4 py-3" :class="requiresFireTeam ? 'border-amber-200 bg-amber-50' : 'border-teal-200 bg-teal-50'">
+          <div class="rounded-lg bg-gray-50 p-4 sm:col-span-2">
+            <p class="text-xs font-medium text-gray-500">活動期間</p>
+            <div v-if="activityPeriods.length" class="mt-3 space-y-2">
+              <div
+                v-for="period in activityPeriods"
+                :key="period.key"
+                class="rounded-md bg-white p-3"
+              >
+                <p class="text-xs font-medium text-gray-500">
+                  {{ period.venueName }}{{ activityPeriods.length > 1 ? ` / 時段 ${period.periodNumber}` : '' }}
+                </p>
+                <p class="mt-1 font-medium text-gray-900">
+                  {{ formatDateRange(period.start, period.end) }}
+                  <span v-if="period.dayCount > 0" class="ml-2 text-xs text-gray-500">連續 {{ period.dayCount }} 天</span>
+                </p>
+              </div>
+            </div>
+            <p v-else class="mt-1 text-sm font-semibold text-gray-900">-</p>
+          </div>
+
+          <div
+            class="rounded-lg border px-4 py-3 sm:col-span-2"
+            :class="requiresFireTeam ? 'border-amber-200 bg-amber-50' : 'border-teal-200 bg-teal-50'"
+          >
             <p class="text-sm font-medium" :class="requiresFireTeam ? 'text-amber-800' : 'text-teal-800'">
               {{ activityStatusTitle }}
             </p>

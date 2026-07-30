@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
-import { inspectionSchema, type InspectionForm } from '~~/shared/schemas'
+import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
+import { createInspectionSchema, type InspectionForm } from '~~/shared/schemas'
+import { calculateInspectionCompletionPercent } from '~~/shared/utils/inspection-progress'
 
 definePageMeta({ layout: 'applicant' })
 
@@ -11,7 +13,20 @@ const applicationId = route.params.id as string
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/inspection`)
 const { data: applicationData } = await useFetch(`/api/applications/${applicationId}`)
 
-const validationSchema = toTypedSchema(inspectionSchema)
+// Conditional visibility based on application data
+const hasOutdoor = computed(() => {
+  const app = applicationData.value as any
+  return app?.outdoor?.hasOutdoorInstallations === 'yes'
+})
+
+const hasAdSlot = computed(() => {
+  return false
+})
+
+const validationSchema = toTypedSchema(createInspectionSchema({
+  requiresOutdoorHandover: hasOutdoor.value,
+  requiresAdSchedule: hasAdSlot.value,
+}))
 
 const emptyInspectionValues: InspectionForm = {
   venueHandoverTime: '',
@@ -84,16 +99,6 @@ watch(existing, (next) => {
   setValues(normalizeInspectionValues(next), false)
 }, { immediate: true })
 
-// Conditional visibility based on application data
-const hasOutdoor = computed(() => {
-  const app = applicationData.value as any
-  return app?.outdoor?.hasOutdoorInstallations === 'yes'
-})
-
-const hasAdSlot = computed(() => {
-  return false
-})
-
 // Fields
 const venueHandoverTime = useField<string>('venueHandoverTime')
 const outdoorHandoverTime = useField<string>('outdoorHandoverTime')
@@ -110,9 +115,40 @@ const adUnpublishLocation = useField<string>('adUnpublishLocation')
 const equipmentReturnTime = useField<string>('equipmentReturnTime')
 const venueReturnTime = useField<string>('venueReturnTime')
 
+const inspectionProgressData = computed(() => ({
+  venueHandoverTime: values.venueHandoverTime,
+  outdoorHandoverTime: values.outdoorHandoverTime,
+  equipmentPickupTime: values.equipmentPickupTime,
+  powerConnectionTime: values.powerConnectionTime,
+  networkConnectionTime: values.networkConnectionTime,
+  adPublishTime: values.adPublishTime,
+  safetyInspectionTime: values.safetyInspectionTime,
+  networkDisconnectTime: values.networkDisconnectTime,
+  powerDisconnectTime: values.powerDisconnectTime,
+  adUnpublishTime: values.adUnpublishTime,
+  equipmentReturnTime: values.equipmentReturnTime,
+  venueReturnTime: values.venueReturnTime,
+}))
+
+const liveStepperProgress = useState<Record<string, Record<string, unknown>>>(
+  `application-stepper-live-progress-${applicationId}`,
+  () => ({}),
+)
+
+watch(
+  inspectionProgressData,
+  (inspectionData) => {
+    liveStepperProgress.value = {
+      ...liveStepperProgress.value,
+      inspection: inspectionData,
+    }
+  },
+  { deep: true, immediate: true },
+)
+
 // Auto-save
-async function saveFn(data: InspectionForm) {
-  await $fetch(`/api/applications/${applicationId}/inspection`, {
+async function saveFn(data: InspectionForm, validateStep = false) {
+  await $fetch(`/api/applications/${applicationId}/inspection${validateStep ? '?validate=1' : ''}`, {
     method: 'PUT',
     body: data,
   })
@@ -123,14 +159,22 @@ const { isDirty, isSaving, lastSavedAt, saveNow } = useAutoSave({
   saveFn,
 })
 
-const { completionPercent } = useFormProgress(
-  inspectionSchema,
-  computed(() => values as Record<string, unknown>),
+const completionPercent = computed(() =>
+  calculateInspectionCompletionPercent(inspectionProgressData.value, {
+    hasOutdoor: hasOutdoor.value,
+    hasAdSlot: hasAdSlot.value,
+  }),
 )
+
+const inspectionNoticeItems = [
+  '此表由單位先行預估，實際時間以技術會議約定為主。',
+  '如欲更改時間請先與維運承辦確認。',
+  '現場聯繫請撥打場務專線：0982-488-166。',
+]
 
 // Navigation
 const onSubmit = handleSubmit(async (formValues) => {
-  await saveFn(formValues)
+  await saveFn(formValues, true)
   navigateTo(`/apply/${applicationId}/faq`)
 })
 </script>
@@ -164,154 +208,148 @@ const onSubmit = handleSubmit(async (formValues) => {
       </div>
     </div>
 
-    <!-- 進場提醒 -->
-    <div class="rounded-lg border border-blue-200 bg-blue-50 p-4">
-      <h4 class="mb-2 text-sm font-semibold text-blue-800">
-        <LucideInfo class="inline h-4 w-4 mr-1" />
-        進場提醒
-      </h4>
-      <ul class="space-y-1 text-xs text-blue-700">
-        <li>進場前請先至場務中心報到，場務專線：(02) 2765-1388</li>
-        <li>請依約定時間進場，提前到場需經場務確認</li>
-        <li>進場時請攜帶相關證件以供查驗</li>
-      </ul>
-    </div>
-
-    <form @submit.prevent="onSubmit" class="space-y-6">
+    <form class="space-y-6" @submit.prevent="onSubmit">
       <!-- 進場階段 -->
       <FormSection title="進場階段" access-key="inspection.move-in">
-        <div class="space-y-5">
+        <div class="grid grid-cols-1 gap-x-5 gap-y-4 lg:grid-cols-2">
           <FormField label="場地點交時間" name="venueHandoverTime" required help-text="最早上午 8 時">
-            <input
+            <FormDateTimeInput
               v-model="venueHandoverTime.value.value"
-              type="datetime-local"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              required
             />
           </FormField>
 
-          <ConditionalField :visible="hasOutdoor">
-            <FormField label="戶外裝置位置點交時間" name="outdoorHandoverTime" help-text="有戶外裝置時需填寫">
-              <input
-                v-model="outdoorHandoverTime.value.value"
-                type="datetime-local"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+          <FormField
+            v-if="hasOutdoor"
+            label="戶外裝置位置點交時間"
+            name="outdoorHandoverTime"
+            help-text="有戶外裝置時需填寫"
+            required
+          >
+            <FormDateTimeInput
+              v-model="outdoorHandoverTime.value.value"
+              required
+            />
+          </FormField>
+
+          <FormField label="領取設備時間" name="equipmentPickupTime" required>
+            <FormDateTimeInput
+              v-model="equipmentPickupTime.value.value"
+              required
+            />
+          </FormField>
+
+          <FormField label="接電時間" name="powerConnectionTime" required help-text="最早上午 10 時">
+            <FormDateTimeInput
+              v-model="powerConnectionTime.value.value"
+              required
+            />
+          </FormField>
+
+          <FormField label="接網路時間" name="networkConnectionTime" required help-text="最早上午 10 時">
+            <FormDateTimeInput
+              v-model="networkConnectionTime.value.value"
+              required
+            />
+          </FormField>
+
+          <template v-if="hasAdSlot">
+            <FormField label="上刊時間" name="adPublishTime" required help-text="有付費宣傳版位時需填寫">
+              <FormDateTimeInput
+                v-model="adPublishTime.value.value"
+                required
               />
             </FormField>
-          </ConditionalField>
 
-          <FormField label="領取設備時間" name="equipmentPickupTime">
-            <input
-              v-model="equipmentPickupTime.value.value"
-              type="datetime-local"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-            />
-          </FormField>
-
-          <FormField label="接電時間" name="powerConnectionTime" help-text="最早上午 10 時">
-            <input
-              v-model="powerConnectionTime.value.value"
-              type="datetime-local"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-            />
-          </FormField>
-
-          <FormField label="接網路時間" name="networkConnectionTime" help-text="最早上午 10 時">
-            <input
-              v-model="networkConnectionTime.value.value"
-              type="datetime-local"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-            />
-          </FormField>
-
-          <ConditionalField :visible="hasAdSlot">
-            <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <FormField label="上刊時間" name="adPublishTime" help-text="有付費宣傳版位時需填寫">
-                <input
-                  v-model="adPublishTime.value.value"
-                  type="datetime-local"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                />
-              </FormField>
-
-              <FormField label="上刊位置" name="adPublishLocation">
-                <input
-                  v-model="adPublishLocation.value.value"
-                  type="text"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  placeholder="請輸入上刊位置"
-                />
-              </FormField>
-            </div>
-          </ConditionalField>
+            <FormField label="上刊位置" name="adPublishLocation">
+              <input
+                v-model="adPublishLocation.value.value"
+                type="text"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                placeholder="請輸入上刊位置"
+              />
+            </FormField>
+          </template>
         </div>
       </FormSection>
 
       <!-- 活動期間 -->
       <FormSection title="活動期間" access-key="inspection.event">
         <FormField label="場地安檢時間" name="safetyInspectionTime" required help-text="消防安全和動線檢核，約需 30 分鐘">
-          <input
+          <FormDateTimeInput
             v-model="safetyInspectionTime.value.value"
-            type="datetime-local"
-            class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+            required
           />
         </FormField>
       </FormSection>
 
       <!-- 撤場階段 -->
       <FormSection title="撤場階段" access-key="inspection.move-out">
-        <div class="space-y-5">
-          <FormField label="斷網路時間" name="networkDisconnectTime">
-            <input
+        <div class="grid grid-cols-1 gap-x-5 gap-y-4 lg:grid-cols-2">
+          <FormField label="斷網路時間" name="networkDisconnectTime" required>
+            <FormDateTimeInput
               v-model="networkDisconnectTime.value.value"
-              type="datetime-local"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              required
             />
           </FormField>
 
-          <FormField label="斷電時間" name="powerDisconnectTime" help-text="斷電不影響場燈和空調">
-            <input
+          <FormField label="斷電時間" name="powerDisconnectTime" required help-text="斷電不影響場燈和空調">
+            <FormDateTimeInput
               v-model="powerDisconnectTime.value.value"
-              type="datetime-local"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              required
             />
           </FormField>
 
-          <ConditionalField :visible="hasAdSlot">
-            <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <FormField label="下刊時間" name="adUnpublishTime">
-                <input
-                  v-model="adUnpublishTime.value.value"
-                  type="datetime-local"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                />
-              </FormField>
+          <template v-if="hasAdSlot">
+            <FormField label="下刊時間" name="adUnpublishTime" required>
+              <FormDateTimeInput
+                v-model="adUnpublishTime.value.value"
+                required
+              />
+            </FormField>
 
-              <FormField label="下刊位置" name="adUnpublishLocation">
-                <input
-                  v-model="adUnpublishLocation.value.value"
-                  type="text"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  placeholder="請輸入下刊位置"
-                />
-              </FormField>
-            </div>
-          </ConditionalField>
+            <FormField label="下刊位置" name="adUnpublishLocation">
+              <input
+                v-model="adUnpublishLocation.value.value"
+                type="text"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                placeholder="請輸入下刊位置"
+              />
+            </FormField>
+          </template>
 
-          <FormField label="歸還設備時間" name="equipmentReturnTime">
-            <input
+          <FormField label="歸還設備時間" name="equipmentReturnTime" required>
+            <FormDateTimeInput
               v-model="equipmentReturnTime.value.value"
-              type="datetime-local"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              required
             />
           </FormField>
 
           <FormField label="場地點回時間" name="venueReturnTime" required help-text="最晚 22 時">
-            <input
+            <FormDateTimeInput
               v-model="venueReturnTime.value.value"
-              type="datetime-local"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+              required
             />
           </FormField>
+        </div>
+      </FormSection>
+
+      <FormSection title="注意事項" :collapsible="false">
+        <div class="-mt-1">
+          <ol class="divide-y divide-neutral-100">
+            <li
+              v-for="(item, index) in inspectionNoticeItems"
+              :key="item"
+              class="flex items-start gap-3 py-4 first:pt-0 last:pb-0"
+            >
+              <span class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-teal-50 text-xs font-semibold text-teal-700 ring-1 ring-inset ring-teal-100">
+                {{ index + 1 }}
+              </span>
+              <p class="min-w-0 flex-1 text-sm leading-6 text-neutral-700">
+                {{ item }}
+              </p>
+            </li>
+          </ol>
         </div>
       </FormSection>
 

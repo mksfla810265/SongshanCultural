@@ -8,4 +8,9 @@ export { vehicleSchema, type VehicleForm } from './vehicle.schema'
 export { fireProtectionSchema, type FireProtectionForm } from './fire-protection.schema'
 export { fireIsolationSchema, type FireIsolationForm } from './fire-isolation.schema'
 export { outdoorSchema, type OutdoorForm } from './outdoor.schema'
-export { inspectionSchema, type InspectionForm } from './inspection.schema'
+export {
+  createInspectionSchema,
+  inspectionSchema,
+  type InspectionForm,
+  type InspectionSchemaOptions,
+} from './inspection.schema'

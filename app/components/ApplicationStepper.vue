@@ -16,6 +16,14 @@ import {
 } from '~~/shared/schemas'
 import { calculateActivityFlowCompletionPercent } from '~~/shared/utils/activity-flow-progress'
 import { calculateBasicInfoCompletionPercent } from '~~/shared/utils/basic-info-progress'
+import { calculateElectricityCompletionPercent } from '~~/shared/utils/electricity-progress'
+import { calculateFireIsolationCompletionPercent } from '~~/shared/utils/fire-isolation-progress'
+import {
+  calculateFireProtectionCompletionPercent,
+  requiresFireProtectionTeam,
+} from '~~/shared/utils/fire-protection-progress'
+import { calculateInspectionCompletionPercent } from '~~/shared/utils/inspection-progress'
+import { calculateInsuranceCompletionPercent } from '~~/shared/utils/insurance-progress'
 import { calculatePersonnelCompletionPercent } from '~~/shared/utils/personnel-progress'
 import { calculateVehicleCompletionPercent } from '~~/shared/utils/vehicle-progress'
 import { calculateVenueLayoutCompletionPercent } from '~~/shared/utils/venue-layout-progress'
@@ -116,10 +124,21 @@ function calculateCompletionPercent(
   schema: ZodObject<ZodRawShape>,
   data: Record<string, unknown> | undefined,
   venueIds: string[],
+  hasOutdoor: boolean,
+  requiresFireTeam: boolean,
 ) {
   if (!data || Object.keys(data).length === 0) return 0
   if (key === 'activity-flow') return calculateActivityFlowCompletionPercent(data)
   if (key === 'basic-info') return calculateBasicInfoCompletionPercent(data)
+  if (key === 'electricity') return calculateElectricityCompletionPercent(data)
+  if (key === 'fire-isolation') return calculateFireIsolationCompletionPercent(data)
+  if (key === 'fire-protection') {
+    return calculateFireProtectionCompletionPercent(data, requiresFireTeam)
+  }
+  if (key === 'inspection') {
+    return calculateInspectionCompletionPercent(data, { hasOutdoor })
+  }
+  if (key === 'insurance') return calculateInsuranceCompletionPercent(data)
   if (key === 'personnel') return calculatePersonnelCompletionPercent(data)
   if (key === 'vehicle') return calculateVehicleCompletionPercent(data)
   if (key === 'venue-layout') return calculateVenueLayoutCompletionPercent(data, venueIds)
@@ -146,11 +165,20 @@ const stepProgress = computed<Record<string, number>>(() => {
   const venueIds = Array.isArray(basicInfo?.venueIds)
     ? basicInfo.venueIds.filter((venueId): venueId is string => typeof venueId === 'string')
     : []
+  const hasOutdoor = sectionData.value.outdoor?.hasOutdoorInstallations === 'yes'
+  const requiresFireTeam = requiresFireProtectionTeam(basicInfo)
 
   return Object.fromEntries(
     Object.entries(progressSchemas).map(([key, schema]) => [
       key,
-      calculateCompletionPercent(key, schema, sectionData.value[key], venueIds),
+      calculateCompletionPercent(
+        key,
+        schema,
+        sectionData.value[key],
+        venueIds,
+        hasOutdoor,
+        requiresFireTeam,
+      ),
     ]),
   )
 })

@@ -109,6 +109,10 @@ const showCreateForm = ref(false)
 const filtersExpanded = ref(true)
 const pdfPreview = ref<{ file: FileInfo; url: string } | null>(null)
 const pdfPreviewLoading = ref(false)
+const repeatVenueId = ref<string | null>(null)
+const repeatDays = ref('7')
+const repeatDaysError = ref('')
+const repeatDaysInput = ref<HTMLInputElement | null>(null)
 
 const filters = reactive<VerifyFilter>({
   keyword: '',
@@ -143,6 +147,7 @@ const { data: approvedRaw, status: approvedStatus, refresh: refreshApprovedList 
 })
 
 const selectedVenues = computed(() => VENUES.filter((venue) => form.venueIds.includes(venue.id)))
+const repeatVenueName = computed(() => repeatVenueId.value ? getVenueName(repeatVenueId.value) : '')
 const canAddContact = computed(() => {
   const first = form.businessContacts[0]
   return Boolean(first?.name.trim() && first.phone.trim() && form.businessContacts.every(isContactComplete))
@@ -291,8 +296,9 @@ function ensureVenueDateClientKey(dates: VenueApplicationDates): VenueApplicatio
 }
 
 function addDays(date: string, days: number): string {
-  const target = new Date(`${date}T00:00:00`)
-  target.setDate(target.getDate() + days)
+  const [year, month, day] = date.split('-').map(Number)
+  const target = new Date(Date.UTC(year, month - 1, day))
+  target.setUTCDate(target.getUTCDate() + days)
   return target.toISOString().slice(0, 10)
 }
 
@@ -566,22 +572,41 @@ function rebuildVenueDateSnapshots(venueId: string) {
   })
 }
 
-function repeatLatestVenueDateEntry(venueId: string) {
+async function repeatLatestVenueDateEntry(venueId: string) {
   if (!canAddVenueDateEntry(venueId)) {
     notificationStore.add('warning', '尚不能產生', '請先填妥最新一筆完整申請時間。', 5000)
     return
   }
 
-  const daysText = window.prompt('請輸入要往後延幾天', '7')
-  if (daysText === null) return
+  repeatVenueId.value = venueId
+  repeatDays.value = '7'
+  repeatDaysError.value = ''
+  await nextTick()
+  repeatDaysInput.value?.focus()
+  repeatDaysInput.value?.select()
+}
 
-  const days = Number.parseInt(daysText, 10)
-  if (!Number.isInteger(days) || days <= 0) {
-    notificationStore.add('warning', '天數不正確', '請輸入大於 0 的整數天數。', 5000)
+function closeRepeatVenueDateModal() {
+  repeatVenueId.value = null
+  repeatDaysError.value = ''
+}
+
+function confirmRepeatVenueDateEntry() {
+  const venueId = repeatVenueId.value
+  if (!venueId) return
+
+  const daysText = String(repeatDays.value).trim()
+  const days = Number(daysText)
+  if (!/^\d+$/.test(daysText) || !Number.isSafeInteger(days) || days <= 0) {
+    repeatDaysError.value = '請輸入大於 0 的整數天數。'
     return
   }
 
-  if (!window.confirm(`確定要以最新一筆時間往後延 ${days} 天產生新時段？`)) return
+  if (!canAddVenueDateEntry(venueId)) {
+    closeRepeatVenueDateModal()
+    notificationStore.add('warning', '尚不能產生', '請先填妥最新一筆完整申請時間。', 5000)
+    return
+  }
 
   const entries = form.venueApplicationDates[venueId]
   const latest = entries[entries.length - 1]
@@ -603,6 +628,7 @@ function repeatLatestVenueDateEntry(venueId: string) {
     },
     other: '',
   }]
+  closeRepeatVenueDateModal()
 }
 
 function addContact() {
@@ -1538,6 +1564,108 @@ async function approveApplication() {
         </div>
       </form>
     </Transition>
+
+    <Teleport to="body">
+      <Transition name="modal-fade">
+        <div
+          v-if="repeatVenueId"
+          class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="repeat-venue-date-title"
+          @click.self="closeRepeatVenueDateModal"
+          @keydown.esc="closeRepeatVenueDateModal"
+        >
+          <form
+            class="modal-panel w-full max-w-md overflow-hidden rounded-xl bg-white shadow-2xl"
+            @submit.prevent="confirmRepeatVenueDateEntry"
+          >
+            <div class="flex items-center justify-between gap-3 border-b border-gray-100 px-5 py-4">
+              <div class="flex min-w-0 items-center gap-3">
+                <span class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal-50 text-teal-700">
+                  <LucideCopyPlus class="h-5 w-5" />
+                </span>
+                <div class="min-w-0">
+                  <h2 id="repeat-venue-date-title" class="text-lg font-semibold text-gray-900">
+                    往後延天數產生
+                  </h2>
+                  <p class="truncate text-sm text-gray-500">{{ repeatVenueName }}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                aria-label="關閉"
+                @click="closeRepeatVenueDateModal"
+              >
+                <LucideX class="h-5 w-5" />
+              </button>
+            </div>
+
+            <div class="space-y-4 px-5 py-5">
+              <p class="text-sm leading-6 text-gray-600">
+                請輸入要將最新一筆使用時段往後延的天數。
+              </p>
+
+              <label class="block">
+                <span class="mb-1.5 block text-sm font-medium text-gray-700">
+                  往後延天數 <span class="text-red-500">*</span>
+                </span>
+                <div class="relative">
+                  <input
+                    ref="repeatDaysInput"
+                    v-model="repeatDays"
+                    type="number"
+                    inputmode="numeric"
+                    min="1"
+                    step="1"
+                    required
+                    class="w-full rounded-lg border px-3 py-2.5 pr-14 text-gray-900 outline-none transition focus:ring-2"
+                    :class="repeatDaysError
+                      ? 'border-red-300 focus:border-red-500 focus:ring-red-100'
+                      : 'border-gray-300 focus:border-teal-600 focus:ring-teal-100'"
+                    :aria-invalid="Boolean(repeatDaysError)"
+                    aria-describedby="repeat-days-description"
+                    @input="repeatDaysError = ''"
+                  />
+                  <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-gray-500">天</span>
+                </div>
+                <p
+                  id="repeat-days-description"
+                  class="mt-1.5 text-xs"
+                  :class="repeatDaysError ? 'text-red-600' : 'text-gray-500'"
+                >
+                  {{ repeatDaysError || '進場、活動及撤場日期都會同步往後延。' }}
+                </p>
+              </label>
+
+              <div class="rounded-lg border border-teal-100 bg-teal-50 px-4 py-3 text-sm leading-6 text-teal-800">
+                確認後，將以最新一筆時間為基準，往後延
+                <strong class="font-semibold">{{ repeatDays || '—' }}</strong>
+                天產生新時段。
+              </div>
+            </div>
+
+            <div class="flex justify-end gap-2 border-t border-gray-100 bg-gray-50 px-5 py-4">
+              <button
+                type="button"
+                class="rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                @click="closeRepeatVenueDateModal"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white hover:bg-teal-800"
+              >
+                <LucideCopyPlus class="h-4 w-4" />
+                確認產生
+              </button>
+            </div>
+          </form>
+        </div>
+      </Transition>
+    </Teleport>
 
     <Transition name="modal-fade">
       <div

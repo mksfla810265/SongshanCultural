@@ -72,7 +72,7 @@ const onSubmit = handleSubmit(async (formValues) => {
   <div class="space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-gray-900">常見問答</h1>
+        <h1 class="text-2xl font-bold text-gray-900">疑問與建議</h1>
         <p class="mt-1 text-sm text-gray-500">提出疑問或建議</p>
       </div>
       <div class="flex items-center gap-3">

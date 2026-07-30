@@ -15,6 +15,7 @@ export interface VenueLayoutProgressInput {
   entranceDisplayFileId?: string | null
   securitySensorAware?: boolean | null
   hasQueuingPlan?: 'yes' | 'no' | '' | null
+  estimatedDailyAttendance?: number | string | null
   queuingPlanFileId?: string | null
   queuingAwayFromWarehouse5?: boolean | null
 }
@@ -25,6 +26,12 @@ function hasText(value: unknown) {
 
 function hasYesNoSelection(value: unknown) {
   return value === 'yes' || value === 'no'
+}
+
+function hasPositiveInteger(value: unknown) {
+  if (value === '' || value === null || value === undefined) return false
+  const numericValue = typeof value === 'number' ? value : Number(value)
+  return Number.isInteger(numericValue) && numericValue > 0
 }
 
 export function requiresVenueLayoutSafetyChecklist(venueIds: readonly string[] | null | undefined) {
@@ -64,7 +71,7 @@ export function calculateVenueLayoutCompletionPercent(
   const queuingRequiresAdditionalItems = data.hasQueuingPlan === 'yes'
   const totalRequired = baseRequiredItemStates.length
     + (Number(entranceRequiresAdditionalItems) * 2)
-    + (Number(queuingRequiresAdditionalItems) * 2)
+    + (Number(queuingRequiresAdditionalItems) * 3)
 
   let completedRequired = baseRequiredItemStates.filter(Boolean).length
 
@@ -74,6 +81,7 @@ export function calculateVenueLayoutCompletionPercent(
   }
 
   if (queuingRequiresAdditionalItems) {
+    if (hasPositiveInteger(data.estimatedDailyAttendance)) completedRequired += 1
     if (hasText(data.queuingPlanFileId)) completedRequired += 1
     if (data.queuingAwayFromWarehouse5 === true) completedRequired += 1
   }

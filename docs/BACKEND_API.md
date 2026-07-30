@@ -546,7 +546,7 @@ POST /applications/{id}/copy
 
 ```typescript
 {
-  needsElectricity: boolean
+  needsElectricity: boolean | null
   electricianName?: string
   electricianPhone?: string
   electricianLicenseFileId?: string

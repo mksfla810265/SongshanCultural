@@ -56,6 +56,7 @@ const defaultValues: VenueLayoutForm = {
   entranceDisplayFileId: '',
   securitySensorAware: false,
   hasQueuingPlan: '',
+  estimatedDailyAttendance: '',
   queuingPlanFileId: '',
   queuingAwayFromWarehouse5: false,
   outdoorMarket: {
@@ -116,6 +117,7 @@ const venueLayoutProgressData = computed(() => ({
   entranceDisplayFileId: values.entranceDisplayFileId,
   securitySensorAware: values.securitySensorAware,
   hasQueuingPlan: values.hasQueuingPlan,
+  estimatedDailyAttendance: values.estimatedDailyAttendance,
   queuingPlanFileId: values.queuingPlanFileId,
   queuingAwayFromWarehouse5: values.queuingAwayFromWarehouse5,
 }))
@@ -145,6 +147,7 @@ const entranceDisplayFileId = useField<string>('entranceDisplayFileId')
 const securitySensorAware = useField<boolean>('securitySensorAware')
 
 const hasQueuingPlan = useField<string>('hasQueuingPlan')
+const estimatedDailyAttendance = useField<number | ''>('estimatedDailyAttendance')
 const queuingPlanFileId = useField<string>('queuingPlanFileId')
 const queuingAwayFromWarehouse5 = useField<boolean>('queuingAwayFromWarehouse5')
 
@@ -161,7 +164,8 @@ watch(
 watch(
   () => hasQueuingPlan.value.value,
   (selection) => {
-    if (selection === 'no') {
+    if (selection !== 'yes') {
+      estimatedDailyAttendance.value.value = ''
       queuingAwayFromWarehouse5.value.value = false
     }
   },
@@ -225,6 +229,13 @@ function getStepValidationMessages(data: VenueLayoutForm) {
     messages.push('請選擇是否有排隊動線規劃圖。')
   }
   if (data.hasQueuingPlan === 'yes') {
+    if (
+      typeof data.estimatedDailyAttendance !== 'number'
+      || !Number.isInteger(data.estimatedDailyAttendance)
+      || data.estimatedDailyAttendance < 1
+    ) {
+      messages.push('請填寫本次活動預估人次（人/日）。')
+    }
     if (!data.queuingPlanFileId) {
       messages.push('請上傳排隊動線規劃圖。')
     }
@@ -514,6 +525,19 @@ const onSubmit = handleSubmit(
 
         <ConditionalField :visible="hasQueuingPlan.value.value === 'yes'">
           <div class="space-y-4">
+            <FormField label="本次活動預估人次（人/日）" name="estimatedDailyAttendance" required>
+              <input
+                v-model.number="estimatedDailyAttendance.value.value"
+                type="number"
+                min="1"
+                max="4294967295"
+                step="1"
+                inputmode="numeric"
+                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                placeholder="請填寫每日預估人次"
+              />
+            </FormField>
+
             <FormField label="排隊動線規劃圖" name="queuingPlanFileId" required>
               <FileUpload
                 v-model="queuingPlanFileId.value.value"

@@ -3,6 +3,7 @@ import { useForm, useField, useFieldArray } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { electricitySchema, type ElectricityForm, type PowerEstimate } from '~~/shared/schemas'
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
+import { calculateElectricityCompletionPercent } from '~~/shared/utils/electricity-progress'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
 
 interface VenuePowerSupply {
@@ -43,7 +44,7 @@ const { data: powerSupplyData } = await useFetch<VenuePowerSupplyResponse>(`/api
 const validationSchema = toTypedSchema(electricitySchema)
 
 const defaultValues: ElectricityForm = {
-  needsElectricity: false,
+  needsElectricity: null,
   electricianName: '',
   electricianPhone: '',
   electricianLicenseFileId: '',
@@ -209,7 +210,7 @@ const { handleSubmit, values, setFieldValue } = useForm<ElectricityForm>({
   initialValues: normalizeElectricityValues(existing.value),
 })
 
-const needsElectricity = useField<boolean>('needsElectricity')
+const needsElectricity = useField<boolean | null>('needsElectricity')
 const electricianName = useField<string>('electricianName')
 const electricianPhone = useField<string>('electricianPhone')
 const electricianLicenseFileId = useField<string>('electricianLicenseFileId')
@@ -234,6 +235,50 @@ const smallEquipmentOnly = useField<boolean>('smallEquipmentOnly')
 const { fields: equipmentFields, push: pushEquipment, remove: removeEquipment } = useFieldArray('smallEquipmentList')
 const cableFixedToWall = useField<boolean>('cableFixedToWall')
 
+const electricityProgressData = computed(() => ({
+  needsElectricity: values.needsElectricity,
+  electricianName: values.electricianName,
+  electricianPhone: values.electricianPhone,
+  electricianLicenseFileId: values.electricianLicenseFileId,
+  powerEstimates: (values.powerEstimates ?? []).map(item => ({
+    estimatedPowerAmps: item.estimatedPowerAmps,
+  })),
+  needs24Hour: values.needs24Hour,
+  has24HourBreaker: values.has24HourBreaker,
+  equipment24Hour: values.equipment24Hour,
+  needsOutdoorPower: values.needsOutdoorPower,
+  hasOutdoorBreakerAndRCD: values.hasOutdoorBreakerAndRCD,
+  outdoorEquipment: values.outdoorEquipment,
+  smallEquipmentOnly: values.smallEquipmentOnly,
+  smallEquipmentList: (values.smallEquipmentList ?? []).map(item => ({
+    name: item.name,
+    quantity: item.quantity,
+    powerSpec: item.powerSpec,
+    dimensions: item.dimensions,
+  })),
+  cableFixedToWall: values.cableFixedToWall,
+}))
+
+const liveStepperProgress = useState<Record<string, Record<string, unknown>>>(
+  `application-stepper-live-progress-${applicationId}`,
+  () => ({}),
+)
+
+watch(
+  electricityProgressData,
+  (electricityData) => {
+    liveStepperProgress.value = {
+      ...liveStepperProgress.value,
+      electricity: electricityData,
+    }
+  },
+  { deep: true, immediate: true },
+)
+
+const completionPercent = computed(() =>
+  calculateElectricityCompletionPercent(electricityProgressData.value),
+)
+
 const purposeItems = [
   { field: purposeStageLighting, label: '舞台燈光' },
   { field: purposeExhibitionLighting, label: '展場照明' },
@@ -241,6 +286,16 @@ const purposeItems = [
   { field: purposeHairStyling, label: '妝髮設備' },
   { field: purposeVideoStreaming, label: '影音直播' },
   { field: purposeCatering, label: '餐飲設備' },
+]
+
+const electricityNoticeItems = [
+  '本園區電力供應皆為交流電源60Hz，接頭均為大美快速接頭。',
+  '本園區僅提供電源供申請單位使用，申請單位應委由專業電氣承裝業之電氣技術人員本人（檢附証照影本及有效日期）負責線路配置，申請單位就自設之線路及設備，負用電安全之責。',
+  '依據電工法規第59條規定，如有由屋內引至屋外裝設之插座分路，應按規定施行接地外，並在電路上或該等設備之適當處所裝設漏電斷路器。',
+  '園區管理單位將依活動性質及配電方式，判定是否要求申請單位進行「電力全載用電測試」。',
+  '「電力全載用電測試」由電力使用人檢附執照之合格電氣人員現場檢測，實際用電由園區管理人員填寫。',
+  '如有使用「配電箱」及「變壓器」請於設備周圍設置防護措施以維護人員安全，外接電力需加裝「無熔絲開關」，過載保護裝置需小於或等於場地最大可用電力。',
+  '其他未盡事宜，請依循「電工法規及勞工安全衛生規定」。',
 ]
 
 const venuePowerSupplyGroups = computed<VenuePowerSupplyGroup[]>(() => {
@@ -357,14 +412,6 @@ function formatItems(items: string[]) {
 function getPowerEstimateLabel(item: PowerEstimate, index: number) {
   return [item.venueName, item.periodLabel].filter(Boolean).join(' ') || `第 ${index + 1} 筆`
 }
-
-const powerEstimateCompletionPercent = computed(() => {
-  const estimates = values.powerEstimates ?? []
-  if (estimates.length === 0) return 0
-
-  const completed = estimates.filter(item => !isMissingNumber(item.estimatedPowerAmps)).length
-  return Math.round((completed / estimates.length) * 100)
-})
 
 function getElectricityValidationMessages(data: ElectricityForm) {
   const payload = cleanElectricityPayload(data)
@@ -488,6 +535,7 @@ function getFieldLabel(path: string) {
   }
 
   const labels: Record<string, string> = {
+    needsElectricity: '本活動是否有用電需求',
     electricianName: '電氣技師姓名',
     electricianPhone: '電氣技師聯絡電話',
     electricianLicenseFileId: '電氣技師證明文件',
@@ -554,9 +602,9 @@ const onSubmit = handleSubmit(
           用電申請
           <span
             class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
-            :class="powerEstimateCompletionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
+            :class="completionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
           >
-            {{ powerEstimateCompletionPercent }}%
+            {{ completionPercent }}%
           </span>
         </h1>
         <p class="mt-1 text-sm text-gray-500">請依活動場地與時段填寫用電需求。</p>
@@ -577,21 +625,45 @@ const onSubmit = handleSubmit(
 
     <form class="space-y-6" @submit.prevent="onSubmit">
       <FormSection title="用電需求" access-key="electricity.demand">
-        <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
-          <input
-            v-model="needsElectricity.value.value"
-            type="checkbox"
-            class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-          />
-          <div>
-            <p class="text-sm font-medium text-gray-700">本活動有用電需求</p>
-            <p class="text-xs text-gray-500">勾選後需填寫電氣技師資料、場地各時段預估用電量與用電規則確認。</p>
+        <fieldset>
+          <legend class="text-sm font-medium text-gray-700">
+            本活動有用電需求
+            <span class="text-error">*</span>
+          </legend>
+          <div class="mt-3 flex flex-wrap gap-6">
+            <label class="flex cursor-pointer items-center gap-2 text-gray-700">
+              <input
+                v-model="needsElectricity.value.value"
+                type="radio"
+                name="needsElectricity"
+                :value="true"
+                required
+                class="border-gray-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span class="text-sm font-medium">是</span>
+            </label>
+
+            <label class="flex cursor-pointer items-center gap-2 text-gray-700">
+              <input
+                v-model="needsElectricity.value.value"
+                type="radio"
+                name="needsElectricity"
+                :value="false"
+                required
+                class="border-gray-300 text-teal-600 focus:ring-teal-500"
+              />
+              <span class="text-sm font-medium">否</span>
+            </label>
           </div>
-        </label>
+          <p v-if="needsElectricity.errorMessage.value" class="mt-2 text-sm text-error">
+            {{ needsElectricity.errorMessage.value }}
+          </p>
+        </fieldset>
       </FormSection>
 
       <ConditionalField :visible="needsElectricity.value.value === true">
-        <FormSection title="電氣技師資料" access-key="electricity.electrician" class="mt-6">
+        <div class="space-y-6">
+        <FormSection title="電氣技師資料" access-key="electricity.electrician">
           <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <FormField label="電氣技師姓名" name="electricianName" required>
               <input
@@ -624,7 +696,7 @@ const onSubmit = handleSubmit(
           </FormField>
         </FormSection>
 
-        <FormSection title="場地電源設備" access-key="electricity.estimates" class="mt-6">
+        <FormSection title="場地電源設備" access-key="electricity.estimates">
           <p v-if="!hasBasicInfoVenueSlots" class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             請先於基本資料選擇申請場地。
           </p>
@@ -716,7 +788,7 @@ const onSubmit = handleSubmit(
           </div>
         </FormSection>
 
-        <FormSection title="24 小時用電" access-key="electricity.twenty-four-hour" class="mt-6">
+        <FormSection title="24 小時用電" access-key="electricity.twenty-four-hour">
           <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
             <input
               v-model="needs24Hour.value.value"
@@ -755,7 +827,7 @@ const onSubmit = handleSubmit(
           </ConditionalField>
         </FormSection>
 
-        <FormSection title="戶外用電" access-key="electricity.outdoor-power" class="mt-6">
+        <FormSection title="戶外用電" access-key="electricity.outdoor-power">
           <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
             <input
               v-model="needsOutdoorPower.value.value"
@@ -794,7 +866,7 @@ const onSubmit = handleSubmit(
           </ConditionalField>
         </FormSection>
 
-        <FormSection title="用電用途" access-key="electricity.purposes" class="mt-6">
+        <FormSection title="用電用途" access-key="electricity.purposes">
           <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <label
               v-for="item in purposeItems"
@@ -821,7 +893,7 @@ const onSubmit = handleSubmit(
           </FormField>
         </FormSection>
 
-        <FormSection title="少量電氣設備" access-key="electricity.small-equipment" class="mt-6">
+        <FormSection title="少量電氣設備" access-key="electricity.small-equipment">
           <label class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
             <input
               v-model="smallEquipmentOnly.value.value"
@@ -918,7 +990,7 @@ const onSubmit = handleSubmit(
           </ConditionalField>
         </FormSection>
 
-        <FormSection title="用電規則確認" access-key="electricity.rules" class="mt-6">
+        <FormSection title="用電規則確認" access-key="electricity.rules">
           <label class="flex items-start gap-3 rounded-lg border border-gray-200 p-4 hover:bg-gray-50">
             <input
               v-model="cableFixedToWall.value.value"
@@ -936,6 +1008,26 @@ const onSubmit = handleSubmit(
             </div>
           </label>
         </FormSection>
+
+        <FormSection title="注意事項" :collapsible="false">
+          <div class="-mt-1">
+            <ol class="divide-y divide-neutral-100">
+              <li
+                v-for="(item, index) in electricityNoticeItems"
+                :key="item"
+                class="flex items-start gap-3 py-4 first:pt-0 last:pb-0"
+              >
+                <span class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-teal-50 text-xs font-semibold text-teal-700 ring-1 ring-inset ring-teal-100">
+                  {{ index + 1 }}
+                </span>
+                <p class="min-w-0 flex-1 text-sm leading-6 text-neutral-700">
+                  {{ item }}
+                </p>
+              </li>
+            </ol>
+          </div>
+        </FormSection>
+        </div>
       </ConditionalField>
 
     </form>

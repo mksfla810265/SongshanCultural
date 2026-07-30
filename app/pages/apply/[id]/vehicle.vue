@@ -61,11 +61,19 @@ function normalizeVehicleRules(value: unknown): VehicleForm['vehicleRules'] {
   }
 }
 
+function normalizeVehicleAccessSelection(value: Partial<VehicleForm> | null) {
+  if (typeof value?.needsVehicleAccess !== 'boolean') return undefined
+  if (value.needsVehicleAccess === true) return true
+
+  const hasPersistedVehicleDetails = value.vehicleRules != null
+    || Array.isArray(value.licensePlates)
+
+  return hasPersistedVehicleDetails ? false : undefined
+}
+
 const existingVehicle = existing.value as Partial<VehicleForm> | null
 const initialValues = {
-  needsVehicleAccess: typeof existingVehicle?.needsVehicleAccess === 'boolean'
-    ? existingVehicle.needsVehicleAccess
-    : undefined,
+  needsVehicleAccess: normalizeVehicleAccessSelection(existingVehicle),
   vehicleRules: normalizeVehicleRules(existingVehicle?.vehicleRules),
   licensePlates: normalizeLicensePlates(existingVehicle?.licensePlates),
 }

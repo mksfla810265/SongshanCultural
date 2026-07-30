@@ -2,6 +2,7 @@
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { insuranceSchema, type InsuranceForm } from '~~/shared/schemas'
+import { calculateInsuranceCompletionPercent } from '~~/shared/utils/insurance-progress'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
 
 definePageMeta({ layout: 'applicant' })
@@ -124,6 +125,27 @@ const { handleSubmit, values } = useForm<InsuranceForm>({
 const policyFileId = useField<string>('policyFileId')
 const confirmedAmountAndLocation = useField<boolean>('confirmedAmountAndLocation')
 
+const insuranceProgressData = computed(() => ({
+  policyFileId: values.policyFileId,
+  confirmedAmountAndLocation: values.confirmedAmountAndLocation,
+}))
+
+const liveStepperProgress = useState<Record<string, Record<string, unknown>>>(
+  `application-stepper-live-progress-${applicationId}`,
+  () => ({}),
+)
+
+watch(
+  insuranceProgressData,
+  (insuranceData) => {
+    liveStepperProgress.value = {
+      ...liveStepperProgress.value,
+      insurance: insuranceData,
+    }
+  },
+  { deep: true, immediate: true },
+)
+
 async function saveFn(data: InsuranceForm, validateStep = false) {
   await $fetch(`/api/applications/${applicationId}/insurance${validateStep ? '?validate=1' : ''}`, {
     method: 'PUT',
@@ -136,9 +158,8 @@ const { isSaving, lastSavedAt, saveNow } = useAutoSave({
   saveFn,
 })
 
-const { completionPercent } = useFormProgress(
-  insuranceSchema,
-  computed(() => values as Record<string, unknown>),
+const completionPercent = computed(() =>
+  calculateInsuranceCompletionPercent(insuranceProgressData.value),
 )
 
 const insuranceRequirementItems = [

@@ -26,7 +26,9 @@ export const powerEstimateSchema = z.object({
 })
 
 export const electricitySchema = z.object({
-  needsElectricity: z.boolean().default(false),
+  needsElectricity: z.boolean()
+    .nullable()
+    .refine(value => typeof value === 'boolean', '請選擇本活動是否有用電需求'),
 
   electricianName: optionalString,
   electricianPhone: optionalString,

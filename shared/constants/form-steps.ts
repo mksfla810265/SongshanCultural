@@ -115,7 +115,7 @@ export const FORM_STEPS: FormStep[] = [
   },
   {
     key: 'faq',
-    label: '常見問題',
+    label: '疑問與建議',
     path: '/apply/faq',
     required: false,
   },

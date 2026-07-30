@@ -1,6 +1,10 @@
 import { z } from 'zod'
 
 const optionalFileId = z.preprocess((value) => value ?? '', z.string().optional())
+const estimatedDailyAttendanceInput = z.union([
+  z.number(),
+  z.literal(''),
+])
 
 export const venueLayoutSchema = z.object({
   // 場地配置圖面
@@ -23,6 +27,7 @@ export const venueLayoutSchema = z.object({
 
   // 動線規劃
   hasQueuingPlan: z.enum(['yes', 'no', '']).default(''),
+  estimatedDailyAttendance: estimatedDailyAttendanceInput,
   queuingPlanFileId: optionalFileId,
   queuingAwayFromWarehouse5: z.boolean().default(false),
 
@@ -38,6 +43,37 @@ export const venueLayoutSchema = z.object({
     fireExtinguisher: z.boolean().default(false),
     stageAudience: z.boolean().default(false),
   }).optional(),
+}).superRefine((data, context) => {
+  if (data.hasQueuingPlan !== 'yes') return
+
+  if (data.estimatedDailyAttendance === '') {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['estimatedDailyAttendance'],
+      message: '請填寫本次活動預估人次。',
+    })
+    return
+  }
+
+  if (!Number.isInteger(data.estimatedDailyAttendance)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['estimatedDailyAttendance'],
+      message: '請輸入整數人次。',
+    })
+  } else if (data.estimatedDailyAttendance < 1) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['estimatedDailyAttendance'],
+      message: '預估人次須至少為 1 人。',
+    })
+  } else if (data.estimatedDailyAttendance > 4_294_967_295) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['estimatedDailyAttendance'],
+      message: '預估人次超出可填寫範圍。',
+    })
+  }
 })
 
 export type VenueLayoutForm = z.infer<typeof venueLayoutSchema>
