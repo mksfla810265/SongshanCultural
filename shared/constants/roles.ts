@@ -9,7 +9,6 @@ export const ROLE_LABELS: Record<Role, string> = {
   venue_ops: '場務人員',
   security: '保全人員',
   electrical: '機電人員',
-  business_manager: '業務管理人員',
   business_staff: '業務人員',
   admin: '管理員',
 }
@@ -42,15 +41,14 @@ export const DEPARTMENT_ROLES: Record<DepartmentKey, Role[]> = {
   venue_ops: ['venue_ops'],
   security: ['security'],
   electrical: ['electrical'],
-  business: ['business_manager', 'business_staff'],
+  business: ['business_staff'],
 }
 
-export const DEPARTMENT_MANAGERS: Record<DepartmentKey, Role> = {
+export const DEPARTMENT_MANAGERS: Partial<Record<DepartmentKey, Role>> = {
   operations: 'operations_manager',
   venue_ops: 'venue_ops',
   security: 'security',
   electrical: 'electrical',
-  business: 'business_manager',
 }
 
 export const ROLE_DEPARTMENTS = Object.fromEntries(
@@ -60,6 +58,7 @@ export const ROLE_DEPARTMENTS = Object.fromEntries(
 ) as Partial<Record<Role, DepartmentKey>>
 
 export const MANAGER_ROLES = Object.values(DEPARTMENT_MANAGERS)
+  .filter((role): role is Role => !!role)
 
 export const ACCOUNT_MANAGEMENT_ROLES: Role[] = [
   'admin',
@@ -68,7 +67,6 @@ export const ACCOUNT_MANAGEMENT_ROLES: Role[] = [
   'venue_ops',
   'security',
   'electrical',
-  'business_manager',
   'business_staff',
 ]
 
@@ -114,7 +112,7 @@ export const PERMISSION_MAP: Record<PermissionKey, Role[]> = {
 
   'business:read': [...departmentRoleList('business'), 'admin'],
   'business:write': [...departmentRoleList('business'), 'admin'],
-  'business:approve': ['business_manager', 'admin'],
+  'business:approve': ['admin'],
 
   'anomaly:read': [
     ...departmentRoleList('operations'),
@@ -134,7 +132,7 @@ export const PERMISSION_MAP: Record<PermissionKey, Role[]> = {
   ],
   'anomaly:approve': ['operations_manager', 'venue_ops', 'admin'],
 
-  'search:read': ['business_manager', 'business_staff', 'admin'],
+  'search:read': ['business_staff', 'admin'],
   'search:write': ['admin'],
   'search:approve': ['admin'],
 
@@ -187,7 +185,6 @@ export const ROLE_HOME_ROUTES: Record<Role, string> = {
   venue_ops: '/admin',
   security: '/admin',
   electrical: '/admin',
-  business_manager: '/admin',
   business_staff: '/admin',
   admin: '/admin',
 }

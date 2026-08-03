@@ -6,7 +6,6 @@ export type Role =
   | 'venue_ops'
   | 'security'
   | 'electrical'
-  | 'business_manager'
   | 'business_staff'
   | 'admin'
 

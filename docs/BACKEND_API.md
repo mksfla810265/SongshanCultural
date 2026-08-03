@@ -127,7 +127,6 @@ X-Per-Page: 20
 | `venue_ops` | 場務 | 園區場務人員 |
 | `security` | 保全 | 園區保全人員 |
 | `electrical` | 機電 | 園區機電人員 |
-| `business_manager` | 業務管理人員 | 業務案件與人員指派管理 |
 | `business_staff` | 業務承辦人員 | 園區業務人員 |
 | `admin` | 系統管理員 | 全權限 |
 
@@ -135,15 +134,15 @@ X-Per-Page: 20
 
 | Resource | 可讀角色 | 可寫角色 |
 |----------|---------|---------|
-| `applications` | applicant（自己的）、operations_manager、operations_staff（被指派的）、venue_ops（已進入維運案件）、business_manager、business_staff、admin | applicant（自己的）、admin |
+| `applications` | applicant（自己的）、operations_manager、operations_staff（被指派的）、venue_ops（已進入維運案件）、business_staff、admin | applicant（自己的）、admin |
 | `operations` | operations_manager、operations_staff、admin | operations_manager、operations_staff、admin |
 | `venue-ops` | venue_ops, admin | venue_ops, admin |
 | `security` | security, admin | security, admin |
 | `electrical` | electrical, admin | electrical, admin |
-| `business` | business_manager、business_staff、admin | business_manager、business_staff、admin |
+| `business` | business_staff、admin | business_staff、admin |
 | `case-closure` | operations_manager、operations_staff（被指派的）、admin | operations_manager、operations_staff（被指派的）、admin |
 | `anomaly` | 全部內部角色；operations_staff 與 venue_ops 另受案件範圍限制 | 同左 |
-| `search` | business_manager、business_staff、admin | - |
+| `search` | business_staff、admin | - |
 | `daily` | 全部內部角色 | - |
 | `visitor-count` | 全部內部角色 | security, admin |
 
