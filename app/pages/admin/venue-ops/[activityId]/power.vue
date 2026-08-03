@@ -1,5 +1,11 @@
 <script setup lang="ts">
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
+import {
+  calculateSmallEquipmentAmps,
+  calculateSmallEquipmentTotalAmps,
+  formatAmps,
+  resolveSmallEquipmentPower,
+} from '~~/shared/utils/electricity-equipment'
 
 definePageMeta({ layout: 'admin' })
 
@@ -22,12 +28,6 @@ interface ApplicantPowerEstimate {
   key?: string | null
   venueId?: string | null
   venueName?: string | null
-  period?: string | null
-  periodLabel?: string | null
-  startDate?: string | null
-  endDate?: string | null
-  estimatedPowerAmps?: number | null
-  maxBreakerSpec?: string | null
   phaseR?: number | null
   phaseS?: number | null
   phaseT?: number | null
@@ -36,8 +36,9 @@ interface ApplicantPowerEstimate {
 interface ApplicantSmallEquipment {
   name?: string | null
   quantity?: number | null
+  wattage?: number | null
+  voltage?: number | null
   powerSpec?: string | null
-  dimensions?: string | null
   notes?: string | null
 }
 
@@ -58,24 +59,14 @@ interface ApplicantElectricity {
   needsOutdoorPower?: boolean | null
   hasOutdoorBreakerAndRCD?: boolean | null
   outdoorEquipment?: string | null
-  purposes?: {
-    stageLighting?: boolean | null
-    exhibitionLighting?: boolean | null
-    exhibitPower?: boolean | null
-    hairStyling?: boolean | null
-    videoStreaming?: boolean | null
-    catering?: boolean | null
-    other?: string | null
-  } | null
   smallEquipmentOnly?: boolean | null
   smallEquipmentList?: ApplicantSmallEquipment[] | null
-  cableFixedToWall?: boolean | null
 }
 
 interface PowerEstimateGroup {
   venueId: string
   venueName: string
-  estimates: ApplicantPowerEstimate[]
+  estimate: ApplicantPowerEstimate | null
 }
 
 const route = useRoute()
@@ -93,15 +84,6 @@ const {
   computed(() => `/api/applications/${activityId.value}/electricity`),
 )
 
-const purposeDefinitions = [
-  { key: 'stageLighting', label: '舞台燈光' },
-  { key: 'exhibitionLighting', label: '展場照明' },
-  { key: 'exhibitPower', label: '展品用電' },
-  { key: 'hairStyling', label: '梳化造型設備' },
-  { key: 'videoStreaming', label: '影音直播' },
-  { key: 'catering', label: '餐飲設備' },
-] as const
-
 function hasValue(value: unknown) {
   return value !== undefined
     && value !== null
@@ -111,16 +93,6 @@ function hasValue(value: unknown) {
 function displayValue(value: unknown, suffix = '') {
   if (!hasValue(value)) return applicantDataMissingText
   return `${String(value).trim()}${suffix}`
-}
-
-function displayDateRange(start?: string | null, end?: string | null) {
-  if (!hasValue(start) && !hasValue(end)) return applicantDataMissingText
-  if (start && end && start !== end) return `${start} ～ ${end}`
-  return start || end || applicantDataMissingText
-}
-
-function estimateKey(estimate: ApplicantPowerEstimate, index: number) {
-  return estimate.key || `${estimate.venueId || 'venue'}-${estimate.period || 'period'}-${index}`
 }
 
 function attachmentDownloadUrl(fileId: string) {
@@ -139,6 +111,20 @@ const smallEquipment = computed(() =>
     : [],
 )
 
+const smallEquipmentTotalAmps = computed(() =>
+  calculateSmallEquipmentTotalAmps(smallEquipment.value),
+)
+
+function displayEquipmentAmps(equipment: ApplicantSmallEquipment) {
+  const amps = calculateSmallEquipmentAmps(equipment)
+  return amps === null ? applicantDataMissingText : `${formatAmps(amps)} A`
+}
+
+function displayEquipmentPower(equipment: ApplicantSmallEquipment, field: 'wattage' | 'voltage') {
+  const power = resolveSmallEquipmentPower(equipment)
+  return displayValue(power[field], field === 'wattage' ? ' W' : ' V')
+}
+
 const requestedVenueIds = computed(() =>
   [...new Set(
     (activity.value?.venueIds ?? [])
@@ -152,19 +138,6 @@ const activityVenueText = computed(() => {
   return names.length ? names.join('、') : activity.value?.venueName || ''
 })
 
-const selectedPurposes = computed(() => {
-  const purposes = electricity.value?.purposes
-  if (!purposes) return []
-
-  const labels: string[] = purposeDefinitions
-    .filter(item => purposes[item.key] === true)
-    .map(item => item.label)
-  const other = purposes.other?.trim()
-  if (other) labels.push(`其他：${other}`)
-
-  return labels
-})
-
 const hasApplicantElectricityData = computed(() => {
   const data = electricity.value
   if (!data) return false
@@ -175,10 +148,8 @@ const hasApplicantElectricityData = computed(() => {
     || data.needsOutdoorPower === true
     || data.hasOutdoorBreakerAndRCD === true
     || data.smallEquipmentOnly === true
-    || data.cableFixedToWall === true
     || powerEstimates.value.length > 0
     || smallEquipment.value.length > 0
-    || selectedPurposes.value.length > 0
     || [
       data.electricianName,
       data.electricianPhone,
@@ -200,7 +171,7 @@ const powerEstimateGroups = computed<PowerEstimateGroup[]>(() => {
     groups.set(venueId, {
       venueId,
       venueName: getVenueById(venueId)?.name || venueId,
-      estimates: [],
+      estimate: null,
     })
   })
 
@@ -210,14 +181,14 @@ const powerEstimateGroups = computed<PowerEstimateGroup[]>(() => {
     const existing = groups.get(venueId)
 
     if (existing) {
-      existing.estimates.push(estimate)
+      existing.estimate ??= estimate
       return
     }
 
     groups.set(venueId, {
       venueId,
       venueName,
-      estimates: [estimate],
+      estimate,
     })
   })
 
@@ -373,12 +344,12 @@ const loadError = computed(() => activityError.value || electricityError.value)
 
         <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-slate-500">用電時段</span>
+            <span class="text-xs font-medium text-slate-500">場地相別規格</span>
             <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50">
-              <LucideCalendarClock class="h-4 w-4 text-sky-700" />
+              <LucideGauge class="h-4 w-4 text-sky-700" />
             </span>
           </div>
-          <p class="mt-3 text-lg font-bold text-slate-900">{{ powerEstimates.length }} 筆</p>
+          <p class="mt-3 text-lg font-bold text-slate-900">{{ powerEstimateGroups.length }} 個場地</p>
         </div>
 
         <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -389,7 +360,7 @@ const loadError = computed(() => activityError.value || electricityError.value)
             </span>
           </div>
           <p class="mt-3 text-lg font-bold text-slate-900">
-            {{ electricity.needs24Hour ? '有需求' : '無需求' }}
+            {{ electricity.needs24Hour === true ? '有需求' : electricity.needs24Hour === false ? '無需求' : applicantDataMissingText }}
           </p>
         </div>
 
@@ -401,7 +372,7 @@ const loadError = computed(() => activityError.value || electricityError.value)
             </span>
           </div>
           <p class="mt-3 text-lg font-bold text-slate-900">
-            {{ electricity.needsOutdoorPower ? '有需求' : '無需求' }}
+            {{ electricity.needsOutdoorPower === true ? '有需求' : electricity.needsOutdoorPower === false ? '無需求' : applicantDataMissingText }}
           </p>
         </div>
       </section>
@@ -456,8 +427,8 @@ const loadError = computed(() => activityError.value || electricityError.value)
                   <LucideGauge class="h-5 w-5 text-sky-700" />
                 </span>
                 <div>
-                  <h2 class="font-bold text-slate-900">場地用電預估</h2>
-                  <p class="mt-0.5 text-xs text-slate-500">依場地與進場、活動、撤場時段整理</p>
+                  <h2 class="font-bold text-slate-900">預計配置無熔絲開關規格</h2>
+                  <p class="mt-0.5 text-xs text-slate-500">每個場地填寫一組 R、S、T 相預估用電量，單位為安培</p>
                 </div>
               </div>
               <span class="w-fit rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
@@ -476,48 +447,27 @@ const loadError = computed(() => activityError.value || electricityError.value)
                   <h3 class="text-sm font-bold text-slate-900">{{ group.venueName }}</h3>
                 </div>
 
-                <div v-if="group.estimates.length" class="grid gap-px bg-slate-200 md:grid-cols-3">
-                  <div
-                    v-for="(estimate, index) in group.estimates"
-                    :key="estimateKey(estimate, index)"
-                    class="bg-white p-4"
-                  >
-                    <div class="flex items-start justify-between gap-3">
-                      <div>
-                        <p class="text-sm font-bold text-slate-900">
-                          {{ displayValue(estimate.periodLabel || estimate.period) }}
-                        </p>
-                        <p class="mt-1 text-xs text-slate-500">
-                          {{ displayDateRange(estimate.startDate, estimate.endDate) }}
-                        </p>
-                      </div>
-                      <span class="rounded-lg bg-teal-50 px-2.5 py-1.5 text-sm font-bold text-teal-800">
-                        {{ displayValue(estimate.estimatedPowerAmps, ' A') }}
-                      </span>
+                <div v-if="group.estimate" class="bg-white p-4">
+                  <dl class="grid gap-3 sm:grid-cols-3">
+                    <div class="rounded-xl border border-teal-100 bg-teal-50/60 p-4">
+                      <dt class="text-xs font-semibold text-slate-600">R相預估用電量</dt>
+                      <dd class="mt-2 text-xl font-bold text-teal-700">{{ displayValue(group.estimate.phaseR, ' A') }}</dd>
                     </div>
-
-                    <dl
-                      v-if="hasValue(estimate.maxBreakerSpec) || hasValue(estimate.phaseR) || hasValue(estimate.phaseS) || hasValue(estimate.phaseT)"
-                      class="mt-4 space-y-2 border-t border-slate-100 pt-3 text-xs"
-                    >
-                      <div v-if="hasValue(estimate.maxBreakerSpec)" class="flex justify-between gap-3">
-                        <dt class="text-slate-400">斷路器規格</dt>
-                        <dd class="font-medium text-slate-700">{{ estimate.maxBreakerSpec }}</dd>
-                      </div>
-                      <div v-if="hasValue(estimate.phaseR) || hasValue(estimate.phaseS) || hasValue(estimate.phaseT)" class="flex justify-between gap-3">
-                        <dt class="text-slate-400">R / S / T 相</dt>
-                        <dd class="font-medium text-slate-700">
-                          {{ displayValue(estimate.phaseR) }} / {{ displayValue(estimate.phaseS) }} / {{ displayValue(estimate.phaseT) }}
-                        </dd>
-                      </div>
-                    </dl>
-                  </div>
+                    <div class="rounded-xl border border-sky-100 bg-sky-50/60 p-4">
+                      <dt class="text-xs font-semibold text-slate-600">S相預估用電量</dt>
+                      <dd class="mt-2 text-xl font-bold text-sky-700">{{ displayValue(group.estimate.phaseS, ' A') }}</dd>
+                    </div>
+                    <div class="rounded-xl border border-amber-100 bg-amber-50/60 p-4">
+                      <dt class="text-xs font-semibold text-slate-600">T相預估用電量</dt>
+                      <dd class="mt-2 text-xl font-bold text-amber-700">{{ displayValue(group.estimate.phaseT, ' A') }}</dd>
+                    </div>
+                  </dl>
                 </div>
                 <div v-else class="flex items-center gap-3 border-t border-amber-100 bg-amber-50 px-4 py-4">
                   <LucideTriangleAlert class="h-5 w-5 shrink-0 text-amber-600" />
                   <div>
                     <p class="text-sm font-semibold text-amber-900">{{ applicantDataMissingText }}</p>
-                    <p class="mt-0.5 text-xs text-amber-700">此場地尚未填寫各時段預估用電量。</p>
+                    <p class="mt-0.5 text-xs text-amber-700">此場地尚未填寫 R相、S相、T相預估用電量。</p>
                   </div>
                 </div>
               </article>
@@ -531,14 +481,14 @@ const loadError = computed(() => activityError.value || electricityError.value)
               </div>
 
               <div v-if="hasLegacyPowerEstimate" class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <p class="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">整體預估資料</p>
+                <p class="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">舊版整體配置資料</p>
                 <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-5">
                   <div>
-                    <dt class="text-xs text-slate-400">預估用電量</dt>
+                    <dt class="text-xs text-slate-400">舊版整體安培數</dt>
                     <dd class="mt-1 font-semibold text-slate-800">{{ displayValue(electricity.estimatedPowerAmps, ' A') }}</dd>
                   </div>
                   <div>
-                    <dt class="text-xs text-slate-400">斷路器規格</dt>
+                    <dt class="text-xs text-slate-400">舊版斷路器規格</dt>
                     <dd class="mt-1 font-semibold text-slate-800">{{ displayValue(electricity.maxBreakerSpec) }}</dd>
                   </div>
                   <div>
@@ -566,13 +516,13 @@ const loadError = computed(() => activityError.value || electricityError.value)
                 </span>
                 <span
                   class="rounded-full px-2.5 py-1 text-xs font-semibold"
-                  :class="electricity.needs24Hour ? 'bg-violet-50 text-violet-700' : 'bg-slate-100 text-slate-500'"
+                  :class="electricity.needs24Hour === true ? 'bg-violet-50 text-violet-700' : electricity.needs24Hour === false ? 'bg-slate-100 text-slate-500' : 'bg-amber-50 text-amber-700'"
                 >
-                  {{ electricity.needs24Hour ? '有需求' : '無需求' }}
+                  {{ electricity.needs24Hour === true ? '有需求' : electricity.needs24Hour === false ? '無需求' : applicantDataMissingText }}
                 </span>
               </div>
               <h2 class="mt-4 font-bold text-slate-900">24 小時用電</h2>
-              <template v-if="electricity.needs24Hour">
+              <template v-if="electricity.needs24Hour === true">
                 <div class="mt-4 space-y-3">
                   <div class="flex items-center gap-2 text-sm">
                     <LucideCircleCheck v-if="electricity.has24HourBreaker" class="h-4 w-4 text-emerald-600" />
@@ -589,7 +539,8 @@ const loadError = computed(() => activityError.value || electricityError.value)
                   </div>
                 </div>
               </template>
-              <p v-else class="mt-3 text-sm text-slate-500">本次活動未申請 24 小時不斷電。</p>
+              <p v-else-if="electricity.needs24Hour === false" class="mt-3 text-sm text-slate-500">本次活動未申請 24 小時不斷電。</p>
+              <p v-else class="mt-3 text-sm text-amber-700">{{ applicantDataMissingText }}</p>
             </div>
 
             <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -599,13 +550,13 @@ const loadError = computed(() => activityError.value || electricityError.value)
                 </span>
                 <span
                   class="rounded-full px-2.5 py-1 text-xs font-semibold"
-                  :class="electricity.needsOutdoorPower ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-500'"
+                  :class="electricity.needsOutdoorPower === true ? 'bg-amber-50 text-amber-700' : electricity.needsOutdoorPower === false ? 'bg-slate-100 text-slate-500' : 'bg-rose-50 text-rose-700'"
                 >
-                  {{ electricity.needsOutdoorPower ? '有需求' : '無需求' }}
+                  {{ electricity.needsOutdoorPower === true ? '有需求' : electricity.needsOutdoorPower === false ? '無需求' : applicantDataMissingText }}
                 </span>
               </div>
               <h2 class="mt-4 font-bold text-slate-900">戶外用電</h2>
-              <template v-if="electricity.needsOutdoorPower">
+              <template v-if="electricity.needsOutdoorPower === true">
                 <div class="mt-4 space-y-3">
                   <div class="flex items-center gap-2 text-sm">
                     <LucideCircleCheck v-if="electricity.hasOutdoorBreakerAndRCD" class="h-4 w-4 text-emerald-600" />
@@ -622,30 +573,38 @@ const loadError = computed(() => activityError.value || electricityError.value)
                   </div>
                 </div>
               </template>
-              <p v-else class="mt-3 text-sm text-slate-500">本次活動未申請戶外用電。</p>
+              <p v-else-if="electricity.needsOutdoorPower === false" class="mt-3 text-sm text-slate-500">本次活動未申請戶外用電。</p>
+              <p v-else class="mt-3 text-sm text-rose-700">{{ applicantDataMissingText }}</p>
             </div>
           </section>
 
           <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div class="flex items-center gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
-              <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50">
-                <LucidePlugZap class="h-5 w-5 text-orange-700" />
-              </span>
-              <div>
-                <h2 class="font-bold text-slate-900">少量電氣設備</h2>
-                <p class="mt-0.5 text-xs text-slate-500">活動單位自備的用電設備清單</p>
+            <div class="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+              <div class="flex items-center gap-3">
+                <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50">
+                  <LucidePlugZap class="h-5 w-5 text-orange-700" />
+                </span>
+                <div>
+                  <h2 class="font-bold text-slate-900">自備器材規格清單</h2>
+                  <p class="mt-0.5 text-xs text-slate-500">活動單位自備的器材規格</p>
+                </div>
               </div>
+              <p v-if="smallEquipment.length" class="shrink-0 text-sm font-medium text-slate-500">
+                清單總安培數
+                <span class="ml-2 text-lg font-bold text-teal-700">{{ formatAmps(smallEquipmentTotalAmps) }} A</span>
+              </p>
             </div>
 
             <div class="p-5 sm:p-6">
               <div v-if="smallEquipment.length" class="overflow-x-auto rounded-xl border border-slate-200">
-                <table class="min-w-[720px] w-full text-left text-sm">
+                <table class="min-w-[860px] w-full text-left text-sm">
                   <thead class="bg-slate-50 text-xs text-slate-500">
                     <tr>
                       <th class="px-4 py-3 font-semibold">設備名稱</th>
                       <th class="px-4 py-3 font-semibold">數量</th>
-                      <th class="px-4 py-3 font-semibold">電力規格</th>
-                      <th class="px-4 py-3 font-semibold">尺寸</th>
+                      <th class="px-4 py-3 font-semibold">瓦數</th>
+                      <th class="px-4 py-3 font-semibold">支援電壓</th>
+                      <th class="px-4 py-3 font-semibold">安培數</th>
                       <th class="px-4 py-3 font-semibold">備註</th>
                     </tr>
                   </thead>
@@ -653,8 +612,9 @@ const loadError = computed(() => activityError.value || electricityError.value)
                     <tr v-for="(equipment, index) in smallEquipment" :key="`${equipment.name || 'equipment'}-${index}`">
                       <td class="px-4 py-3 font-semibold text-slate-900">{{ displayValue(equipment.name) }}</td>
                       <td class="px-4 py-3 text-slate-600">{{ displayValue(equipment.quantity) }}</td>
-                      <td class="px-4 py-3 text-slate-600">{{ displayValue(equipment.powerSpec) }}</td>
-                      <td class="px-4 py-3 text-slate-600">{{ displayValue(equipment.dimensions) }}</td>
+                      <td class="px-4 py-3 text-slate-600">{{ displayEquipmentPower(equipment, 'wattage') }}</td>
+                      <td class="px-4 py-3 text-slate-600">{{ displayEquipmentPower(equipment, 'voltage') }}</td>
+                      <td class="px-4 py-3 font-semibold text-teal-700">{{ displayEquipmentAmps(equipment) }}</td>
                       <td class="px-4 py-3 text-slate-600">{{ displayValue(equipment.notes) }}</td>
                     </tr>
                   </tbody>
@@ -663,7 +623,7 @@ const loadError = computed(() => activityError.value || electricityError.value)
               <div v-else class="flex items-center gap-3 rounded-xl bg-slate-50 px-4 py-4">
                 <LucidePackageOpen class="h-5 w-5 text-slate-400" />
                 <p class="text-sm font-medium text-slate-600">
-                  {{ electricity.smallEquipmentOnly === false ? '本次未申請少量電氣設備' : applicantDataMissingText }}
+                  {{ electricity.smallEquipmentOnly === false ? '本次無自備器材' : applicantDataMissingText }}
                 </p>
               </div>
             </div>
@@ -671,56 +631,6 @@ const loadError = computed(() => activityError.value || electricityError.value)
         </div>
 
         <aside class="space-y-5 xl:sticky xl:top-6">
-          <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div class="flex items-center gap-2">
-              <LucideListChecks class="h-5 w-5 text-teal-700" />
-              <h2 class="font-bold text-slate-900">用電用途</h2>
-            </div>
-            <div v-if="selectedPurposes.length" class="mt-4 flex flex-wrap gap-2">
-              <span
-                v-for="purpose in selectedPurposes"
-                :key="purpose"
-                class="rounded-lg border border-teal-100 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-800"
-              >
-                {{ purpose }}
-              </span>
-            </div>
-            <p v-else class="mt-4 rounded-lg bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-800">
-              {{ applicantDataMissingText }}
-            </p>
-          </section>
-
-          <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div class="flex items-center gap-2">
-              <LucideShieldCheck class="h-5 w-5 text-teal-700" />
-              <h2 class="font-bold text-slate-900">線路安全確認</h2>
-            </div>
-
-            <div
-              class="mt-4 rounded-xl border p-4"
-              :class="electricity.cableFixedToWall ? 'border-emerald-200 bg-emerald-50' : 'border-amber-200 bg-amber-50'"
-            >
-              <div class="flex items-start gap-3">
-                <LucideBadgeCheck v-if="electricity.cableFixedToWall" class="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
-                <LucideTriangleAlert v-else class="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-                <div>
-                  <p
-                    class="text-sm font-bold"
-                    :class="electricity.cableFixedToWall ? 'text-emerald-900' : 'text-amber-900'"
-                  >
-                    {{ electricity.cableFixedToWall ? '活動單位已確認' : '尚未完成確認' }}
-                  </p>
-                  <p
-                    class="mt-1 text-xs leading-5"
-                    :class="electricity.cableFixedToWall ? 'text-emerald-700' : 'text-amber-700'"
-                  >
-                    用電線路與設備將依園區規則固定配置，避免跨越動線及造成通行風險。
-                  </p>
-                </div>
-              </div>
-            </div>
-          </section>
-
           <section class="rounded-2xl border border-teal-100 bg-teal-50/70 p-5 shadow-sm">
             <div class="flex items-center gap-2 text-teal-700">
               <LucideInfo class="h-4 w-4" />

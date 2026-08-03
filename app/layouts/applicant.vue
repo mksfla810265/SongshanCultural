@@ -4,6 +4,8 @@ const { user } = useAuth()
 const uiStore = useUiStore()
 
 const applicationId = computed(() => route.params.id as string | undefined)
+const isApplyLandingPage = computed(() => route.path.replace(/\/+$/, '') === '/apply')
+const showApplicationSidebar = computed(() => !isApplyLandingPage.value)
 const editState = useApplicationEditState(applicationId)
 const currentSection = computed(() => route.path.split('/').filter(Boolean).at(-1) ?? null)
 const sectionLocked = computed(() => editState.isSectionLocked(currentSection.value))
@@ -43,6 +45,7 @@ function blockReadonlyInteraction(event: Event) {
       <div class="flex h-16 items-center justify-between px-4 lg:px-6">
         <div class="flex items-center gap-3">
           <button
+            v-if="showApplicationSidebar"
             class="lg:hidden rounded-md p-2 text-gray-500 hover:bg-gray-100"
             @click="uiStore.sidebarCollapsed = !uiStore.sidebarCollapsed"
           >
@@ -72,6 +75,7 @@ function blockReadonlyInteraction(event: Event) {
     <div class="flex">
       <!-- Sidebar - Application Steps -->
       <aside
+        v-if="showApplicationSidebar"
         class="fixed inset-y-0 left-0 top-16 z-30 w-64 transform border-r border-gray-200 bg-white transition-transform lg:translate-x-0"
         :class="uiStore.sidebarCollapsed ? '-translate-x-full' : 'translate-x-0'"
       >
@@ -87,16 +91,19 @@ function blockReadonlyInteraction(event: Event) {
 
       <!-- Backdrop for mobile -->
       <div
-        v-if="!uiStore.sidebarCollapsed"
+        v-if="showApplicationSidebar && !uiStore.sidebarCollapsed"
         class="fixed inset-0 top-16 z-20 bg-black/50 lg:hidden"
         @click="uiStore.sidebarCollapsed = true"
       />
 
       <!-- Main Content -->
-      <main class="flex-1 lg:ml-64">
+      <main class="flex-1" :class="{ 'lg:ml-64': showApplicationSidebar }">
         <div
-          class="mx-auto max-w-4xl p-4 lg:p-8"
-          :class="{ 'applicant-readonly': sectionLocked }"
+          class="mx-auto p-4 lg:p-8"
+          :class="[
+            showApplicationSidebar ? 'max-w-4xl' : 'max-w-5xl',
+            { 'applicant-readonly': sectionLocked },
+          ]"
           @click.capture="blockReadonlyInteraction"
           @input.capture="blockReadonlyInteraction"
           @change.capture="blockReadonlyInteraction"

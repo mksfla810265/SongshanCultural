@@ -1,16 +1,21 @@
 interface PowerEstimateProgressItem {
-  estimatedPowerAmps?: number | string | null
+  phaseR?: number | string | null
+  phaseS?: number | string | null
+  phaseT?: number | string | null
 }
 
 interface SmallEquipmentProgressItem {
   name?: string | null
   quantity?: number | string | null
-  powerSpec?: string | null
-  dimensions?: string | null
+  wattage?: number | string | null
+  voltage?: number | string | null
 }
 
 export interface ElectricityProgressInput {
   needsElectricity?: boolean | null
+  requiresElectricianAndPowerEstimates?: boolean
+  requiresSelfSuppliedEquipmentSelection?: boolean
+  supportsSelfSuppliedEquipment?: boolean
   electricianName?: string | null
   electricianPhone?: string | null
   electricianLicenseFileId?: string | null
@@ -23,7 +28,6 @@ export interface ElectricityProgressInput {
   outdoorEquipment?: string | null
   smallEquipmentOnly?: boolean | null
   smallEquipmentList?: SmallEquipmentProgressItem[] | null
-  cableFixedToWall?: boolean | null
 }
 
 function hasText(value: unknown) {
@@ -36,6 +40,12 @@ function hasNumber(value: unknown) {
   return Number.isFinite(numericValue) && numericValue >= 0
 }
 
+function hasPositiveNumber(value: unknown) {
+  if (value === '' || value === null || value === undefined) return false
+  const numericValue = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(numericValue) && numericValue > 0
+}
+
 export function calculateElectricityCompletionPercent(
   data: ElectricityProgressInput | null | undefined,
 ) {
@@ -44,12 +54,26 @@ export function calculateElectricityCompletionPercent(
 
   const requiredItemStates = [
     true,
-    hasText(data.electricianName),
-    hasText(data.electricianPhone),
-    hasText(data.electricianLicenseFileId),
-    ...(data.powerEstimates ?? []).map(item => hasNumber(item.estimatedPowerAmps)),
-    data.cableFixedToWall === true,
+    typeof data.needs24Hour === 'boolean',
+    typeof data.needsOutdoorPower === 'boolean',
   ]
+
+  if (data.requiresElectricianAndPowerEstimates !== false) {
+    requiredItemStates.push(
+      hasText(data.electricianName),
+      hasText(data.electricianPhone),
+      hasText(data.electricianLicenseFileId),
+      ...(data.powerEstimates ?? []).flatMap(item => [
+        hasNumber(item.phaseR),
+        hasNumber(item.phaseS),
+        hasNumber(item.phaseT),
+      ]),
+    )
+  }
+
+  if (data.requiresSelfSuppliedEquipmentSelection === true) {
+    requiredItemStates.push(typeof data.smallEquipmentOnly === 'boolean')
+  }
 
   if (data.needs24Hour === true) {
     requiredItemStates.push(
@@ -65,7 +89,7 @@ export function calculateElectricityCompletionPercent(
     )
   }
 
-  if (data.smallEquipmentOnly === true) {
+  if (data.supportsSelfSuppliedEquipment !== false && data.smallEquipmentOnly === true) {
     const equipment = data.smallEquipmentList?.length
       ? data.smallEquipmentList
       : [{}]
@@ -73,9 +97,9 @@ export function calculateElectricityCompletionPercent(
     equipment.forEach((item) => {
       requiredItemStates.push(
         hasText(item.name),
-        hasNumber(item.quantity),
-        hasText(item.powerSpec),
-        hasText(item.dimensions),
+        hasPositiveNumber(item.quantity),
+        hasPositiveNumber(item.wattage),
+        hasPositiveNumber(item.voltage),
       )
     })
   }

@@ -22,6 +22,7 @@ interface ActivityAssignment {
 
 interface AssignedActivity {
   id: string
+  applicationStatus?: string
   activityName?: string
   organizationName?: string
   account?: string
@@ -84,6 +85,7 @@ const emailHistoryDeletingId = ref('')
 const emailHistoryError = ref('')
 const emailHistoryPendingDelete = ref<EmailHistoryRecord | null>(null)
 const emailHistoryDeleteError = ref('')
+const approvalPendingActivityId = ref('')
 const notificationStore = useNotificationStore()
 
 const mailTemplatePreview = computed(() => {
@@ -140,8 +142,9 @@ watch(availableOrganizationNames, (organizationNames) => {
 }, { immediate: true })
 
 const activityStatusLabels: Record<string, string> = {
-  draft: '草稿',
-  submitted: '已送出',
+  draft: '填寫中',
+  submitted: '審核中',
+  reviewing: '審核中',
   in_review: '審核中',
   approved: '已核准',
   rejected: '已退件',
@@ -155,8 +158,9 @@ const activityStatusLabels: Record<string, string> = {
 }
 
 const activityStatusClasses: Record<string, string> = {
-  draft: 'bg-gray-50 text-gray-600 ring-gray-100',
-  submitted: 'bg-blue-50 text-blue-700 ring-blue-100',
+  draft: 'bg-orange-50 text-orange-700 ring-orange-100',
+  submitted: 'bg-amber-50 text-amber-700 ring-amber-100',
+  reviewing: 'bg-amber-50 text-amber-700 ring-amber-100',
   in_review: 'bg-amber-50 text-amber-700 ring-amber-100',
   approved: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
   rejected: 'bg-red-50 text-red-700 ring-red-100',
@@ -231,6 +235,49 @@ function activityStatusLabel(status?: string) {
 function activityStatusClass(status?: string) {
   if (!status) return 'bg-gray-50 text-gray-600 ring-gray-100'
   return activityStatusClasses[status] ?? 'bg-gray-50 text-gray-600 ring-gray-100'
+}
+
+function activityCardClass(activity: AssignedActivity) {
+  if (activity.applicationStatus === 'approved') {
+    return 'border-emerald-400 bg-gradient-to-br from-emerald-50 via-emerald-100/70 to-teal-100/80 ring-1 ring-emerald-200'
+  }
+  if (['reviewing', 'submitted', 'in_review'].includes(activity.applicationStatus || '')) {
+    return 'border-amber-300 bg-gradient-to-br from-amber-50 via-yellow-50/80 to-white ring-1 ring-amber-100'
+  }
+  if (activity.applicationStatus === 'draft') {
+    return 'border-sky-300 bg-gradient-to-br from-sky-50 via-blue-50/70 to-white ring-1 ring-sky-100'
+  }
+
+  return ''
+}
+
+async function toggleActivityApproval(activity: AssignedActivity) {
+  if (approvalPendingActivityId.value) return
+
+  const approved = activity.applicationStatus !== 'approved'
+  approvalPendingActivityId.value = activity.id
+
+  try {
+    await $fetch(`/api/admin/operations/activities/${activity.id}/approval`, {
+      method: 'POST',
+      body: { approved },
+    })
+    await refreshActivities()
+    notificationStore.add(
+      'success',
+      approved ? '案件已核准' : '案件已返回審核中',
+      approved ? '此申請案的狀態已更新為已核准。' : '此申請案的狀態已更新為審核中。',
+      2500,
+    )
+  } catch (approvalError: any) {
+    notificationStore.add(
+      'error',
+      '狀態更新失敗',
+      approvalError?.data?.message || approvalError?.message || '請稍後再試。',
+    )
+  } finally {
+    approvalPendingActivityId.value = ''
+  }
 }
 
 function normalizedKey(value: string) {
@@ -593,6 +640,7 @@ async function copyMailTemplate() {
         v-for="activity in activities"
         :key="activity.id"
         class="rounded-lg border border-gray-200 bg-white shadow-sm"
+        :class="activityCardClass(activity)"
       >
         <div class="border-b border-gray-100 p-5">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -617,6 +665,20 @@ async function copyMailTemplate() {
                 {{ assignerText(activity) }}
               </span>
               <div class="mt-2 flex flex-wrap justify-start gap-2 sm:justify-end">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                  :class="activity.applicationStatus === 'approved'
+                    ? 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'"
+                  :disabled="approvalPendingActivityId !== '' || (!activity.caseProgress?.applicantSubmitted && activity.applicationStatus !== 'approved')"
+                  @click="toggleActivityApproval(activity)"
+                >
+                  <LucideLoader2 v-if="approvalPendingActivityId === activity.id" class="h-4 w-4 animate-spin" />
+                  <LucideUndo2 v-else-if="activity.applicationStatus === 'approved'" class="h-4 w-4" />
+                  <LucideBadgeCheck v-else class="h-4 w-4" />
+                  {{ activity.applicationStatus === 'approved' ? '返回審核中' : '核准完畢' }}
+                </button>
                 <button
                   type="button"
                   class="inline-flex items-center gap-1.5 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"

@@ -32,6 +32,29 @@ const props = defineProps<{
   applicationId: string
 }>()
 
+interface ElectricityVenueCapability {
+  hasLargeAmericanQuickConnector?: boolean
+  hasWallOutlet?: boolean
+  supplies?: Array<{
+    type?: string
+    connector?: string | null
+  }>
+}
+
+interface ElectricityVenueCapabilitiesResponse {
+  venues?: ElectricityVenueCapability[]
+}
+
+interface CoordinationMeetingSummaryResponse {
+  meetings?: Array<{
+    status?: 'awaiting_signature' | 'completed' | string
+  }>
+}
+
+interface ViolationSummaryRecord {
+  id?: string | number
+}
+
 const route = useRoute()
 const notificationStore = useNotificationStore()
 const editState = useApplicationEditState(() => props.applicationId)
@@ -62,23 +85,65 @@ const progressStepKeys = new Set<string>(Object.keys(progressSchemas))
 const { data: progressPayload } = useAsyncData(
   `application-stepper-progress-${props.applicationId}`,
   async () => {
-    const sectionEntries = await Promise.all(
-      Object.keys(progressSchemas).map(async (key) => {
-        try {
-          const sectionData = await $fetch<Record<string, unknown>>(`/api/applications/${props.applicationId}/${key}`)
-          return [key, sectionData ?? {}] as const
-        } catch {
-          return [key, {}] as const
-        }
-      }),
+    const [sectionEntries, venueCapabilities, coordinationMeeting, violations] = await Promise.all([
+      Promise.all(
+        Object.keys(progressSchemas).map(async (key) => {
+          try {
+            const sectionData = await $fetch<Record<string, unknown>>(`/api/applications/${props.applicationId}/${key}`)
+            return [key, sectionData ?? {}] as const
+          } catch {
+            return [key, {}] as const
+          }
+        }),
+      ),
+      $fetch<ElectricityVenueCapabilitiesResponse>(
+        `/api/applications/${props.applicationId}/venue-power-supplies`,
+      ).catch(() => ({ venues: [] })),
+      $fetch<CoordinationMeetingSummaryResponse>(
+        `/api/applications/${props.applicationId}/coordination-meeting`,
+      ).catch(() => ({ meetings: [] })),
+      $fetch<ViolationSummaryRecord[]>(
+        `/api/applications/${props.applicationId}/violations`,
+      ).catch(() => []),
+    ])
+    const venues = venueCapabilities.venues ?? []
+    const hasLargeAmericanQuickConnector = (venue: ElectricityVenueCapability) =>
+      venue.hasLargeAmericanQuickConnector
+      ?? venue.supplies?.some(supply => supply.connector?.trim() === '大美規快速接頭')
+      ?? false
+    const requiresElectricianAndPowerEstimates = venues.some(hasLargeAmericanQuickConnector)
+    const requiresSelfSuppliedEquipmentSelection = venues.some(venue =>
+      venue.hasWallOutlet
+      || venue.supplies?.some(supply =>
+        supply.type === 'outlet' || supply.connector?.trim() === '壁插',
+      ),
     )
+    const supportsSelfSuppliedEquipment = requiresElectricianAndPowerEstimates
+      || requiresSelfSuppliedEquipmentSelection
 
     return {
       sections: Object.fromEntries(sectionEntries) as Record<string, Record<string, unknown>>,
+      electricityCapabilities: {
+        requiresElectricianAndPowerEstimates,
+        requiresSelfSuppliedEquipmentSelection,
+        supportsSelfSuppliedEquipment,
+      },
+      hasPendingCoordinationSignature:
+        coordinationMeeting.meetings?.some(meeting => meeting.status === 'awaiting_signature') ?? false,
+      violationCount: violations.length,
     }
   },
   {
-    default: () => ({ sections: {} as Record<string, Record<string, unknown>> }),
+    default: () => ({
+      sections: {} as Record<string, Record<string, unknown>>,
+      electricityCapabilities: {
+        requiresElectricianAndPowerEstimates: false,
+        requiresSelfSuppliedEquipmentSelection: false,
+        supportsSelfSuppliedEquipment: false,
+      },
+      hasPendingCoordinationSignature: false,
+      violationCount: 0,
+    }),
   },
 )
 
@@ -87,10 +152,33 @@ const liveSectionData = useState<Record<string, Record<string, unknown>>>(
   () => ({}),
 )
 
-const sectionData = computed(() => ({
-  ...(progressPayload.value?.sections ?? {}),
-  ...liveSectionData.value,
-}))
+const sectionData = computed(() => {
+  const sections = {
+    ...(progressPayload.value?.sections ?? {}),
+    ...liveSectionData.value,
+  }
+  const electricity = sections.electricity ?? {}
+  const capabilities = progressPayload.value?.electricityCapabilities
+
+  return {
+    ...sections,
+    electricity: {
+      ...electricity,
+      requiresElectricianAndPowerEstimates:
+        electricity.requiresElectricianAndPowerEstimates
+        ?? capabilities?.requiresElectricianAndPowerEstimates
+        ?? false,
+      requiresSelfSuppliedEquipmentSelection:
+        electricity.requiresSelfSuppliedEquipmentSelection
+        ?? capabilities?.requiresSelfSuppliedEquipmentSelection
+        ?? false,
+      supportsSelfSuppliedEquipment:
+        electricity.supportsSelfSuppliedEquipment
+        ?? capabilities?.supportsSelfSuppliedEquipment
+        ?? false,
+    },
+  }
+})
 
 const applicationData = computed(() => ({
   basicInfo: sectionData.value['basic-info'] ?? {},
@@ -103,7 +191,7 @@ const visibleSteps = computed(() => {
   })
 })
 
-const freelyAccessibleStepKeys = new Set(['coordination', 'violation', 'downloads'])
+const freelyAccessibleStepKeys = new Set(['coordination', 'violation'])
 
 const currentStepKey = computed(() => {
   const path = route.path
@@ -111,6 +199,10 @@ const currentStepKey = computed(() => {
   return segments[segments.length - 1] || 'basic-info'
 })
 const currentStepLocked = computed(() => editState.isSectionLocked(currentStepKey.value))
+const hasPendingCoordinationSignature = computed(() =>
+  progressPayload.value?.hasPendingCoordinationSignature ?? false,
+)
+const violationCount = computed(() => progressPayload.value?.violationCount ?? 0)
 
 function isMissingValue(value: unknown) {
   return value === undefined
@@ -302,14 +394,33 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
           <LucideCheck v-if="getStepStatus(step.key) === 'complete'" class="h-3.5 w-3.5" />
           <LucideClock v-else-if="step.key === 'coordination'" class="h-3.5 w-3.5" />
           <LucideFileWarning v-else-if="step.key === 'violation'" class="h-3.5 w-3.5" />
-          <LucideDownload v-else-if="step.key === 'downloads'" class="h-3.5 w-3.5" />
           <span v-else>{{ getStepNumber(index) }}</span>
         </span>
 
         <span class="min-w-0 flex-1 truncate">{{ step.label }}</span>
 
+        <LucideCircleAlert
+          v-if="step.key === 'coordination' && hasPendingCoordinationSignature"
+          class="h-4 w-4 shrink-0 text-red-600"
+          aria-label="有協調會議文件待簽署送出"
+        />
+
         <span
-          v-if="shouldShowProgress(step.key)"
+          v-if="step.key === 'violation' && violationCount > 0"
+          class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-red-600 bg-transparent text-[10px] font-bold leading-none text-red-600"
+          :aria-label="`共有 ${violationCount} 筆違規事項`"
+        >
+          {{ violationCount }}
+        </span>
+
+        <LucideLock
+          v-if="editState.isSectionLocked(step.key)"
+          class="h-3.5 w-3.5 shrink-0 text-gray-400"
+          aria-label="此項目目前已鎖定"
+        />
+
+        <span
+          v-else-if="shouldShowProgress(step.key)"
           class="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
           :class="getProgressBadgeClass(step.key)"
         >
@@ -327,8 +438,21 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
       </NuxtLink>
     </template>
 
-    <!-- Preview link -->
     <div class="mt-4 border-t border-gray-100 pt-4">
+      <NuxtLink
+        :to="`/apply/${applicationId}/history`"
+        class="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
+        :class="currentStepKey === 'history'
+          ? 'bg-teal-50 text-teal-700'
+          : 'text-gray-700 hover:bg-gray-50'"
+      >
+        <LucideHistory class="h-4 w-4" />
+        歷史歷程
+      </NuxtLink>
+    </div>
+
+    <!-- Preview link -->
+    <div class="mt-1">
       <NuxtLink
         :to="`/apply/${applicationId}/preview`"
         custom
@@ -340,7 +464,7 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
           @click="handleStepClick($event, Number.POSITIVE_INFINITY, 'preview', navigate)"
         >
           <LucideEye class="h-4 w-4" />
-          預覽申請
+          送出申請
         </a>
       </NuxtLink>
     </div>

@@ -550,37 +550,34 @@ POST /applications/{id}/copy
   electricianName?: string
   electricianPhone?: string
   electricianLicenseFileId?: string
-  estimatedPowerAmps?: number
-  maxBreakerSpec?: string
-  phaseR?: number
-  phaseS?: number
-  phaseT?: number
-  needs24Hour: boolean
+  powerEstimates?: Array<{
+    key: string
+    venueId: string
+    venueName: string
+    phaseR: number
+    phaseS: number
+    phaseT: number
+  }>
+  needs24Hour: boolean | null
   has24HourBreaker: boolean
   equipment24Hour?: string
-  needsOutdoorPower: boolean
+  needsOutdoorPower: boolean | null
   hasOutdoorBreakerAndRCD: boolean
   outdoorEquipment?: string
-  purposes: {
-    stageLighting: boolean
-    exhibitionLighting: boolean
-    exhibitPower: boolean
-    hairStyling: boolean
-    videoStreaming: boolean
-    catering: boolean
-    other?: string
-  }
-  smallEquipmentOnly: boolean
+  smallEquipmentOnly: boolean | null
   smallEquipmentList?: Array<{
     name: string
     quantity: number
-    powerSpec: string
-    dimensions: string
+    wattage: number
+    voltage: number
     notes?: string
   }>
-  cableFixedToWall: boolean
 }
 ```
+
+`powerEstimates` 於每個有電源設備的場地保存一筆資料，分別記錄 R、S、T 相預估用電量（安培），不再依進場、活動、撤場時段拆分。
+
+自備器材的安培數不另存欄位，前端依每筆 `quantity × wattage ÷ voltage` 即時計算並加總。
 
 ### 5.7 vehicle（車輛申請）
 
@@ -801,9 +798,12 @@ POST /admin/venue-ops/{activityId}/{section}
   "electricianSignature": "data:image/png;base64,...",
   "facilitySignature": "data:image/png;base64,...",
   "applicantSignature": "data:image/png;base64,...",
+  "managementSignature": "data:image/png;base64,...",
   "timestamp": "2026-05-01T10:00:00+08:00"
 }
 ```
+
+接拆電共六個簽名：`connect` 保存接電檢核人、園區設備承商、申請單位及管理單位四個簽名；完成接電後，`disconnect` 再保存拆電檢核人及園區設備承商兩個簽名，並沿用接電紀錄的申請單位與管理單位簽名。尚未完成接電簽名時不可儲存拆電紀錄。
 
 ##### safety (安檢)
 ```json
@@ -1085,6 +1085,7 @@ POST /admin/business/verify
 GET  /admin/case-closure
 GET  /admin/case-closure/{activityId}
 POST /admin/case-closure/{activityId}
+POST /admin/case-closure/{activityId}/status
 POST /admin/case-closure/{activityId}/approve
 ```
 
@@ -1103,12 +1104,32 @@ POST /admin/case-closure/{activityId}/approve
   "evaluationNotes": "...",
   "applicantSignature": "data:image/png;base64,...",
   "timestamp": "2026-05-15T18:00:00+08:00",
-  "approvalChain": [
-    { "role": "operations", "approved": true, "approver": "王維運", "timestamp": "..." },
-    { "role": "business", "approved": true, "approver": "李業務", "timestamp": "..." },
-    { "role": "accounting", "approved": false },
-    { "role": "executive", "approved": false }
+  "closureStatus": "review-manager",
+  "caseSummary": [
+    { "key": "handover", "label": "場地交接", "count": 1, "items": [ ... ] }
+  ],
+  "closureHistory": [
+    {
+      "id": "started-123",
+      "action": "started",
+      "label": "進入結案作業",
+      "description": "案件已指派給承辦人員，開始進行結案作業。",
+      "fromStatus": null,
+      "toStatus": "review-handler",
+      "actorName": "管理人",
+      "actorRole": "operations_manager",
+      "note": null,
+      "occurredAt": "2026-05-16T09:00:00+08:00"
+    }
   ]
+}
+```
+
+##### status POST body
+```json
+{
+  "status": "review-handler" | "review-manager" | "completed",
+  "note": "選填的處理說明，最長 1000 字"
 }
 ```
 

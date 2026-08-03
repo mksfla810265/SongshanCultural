@@ -357,7 +357,7 @@ async function onSubmit() {
           :to="`/apply`"
           class="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
         >
-          返回列表
+          返回主選單
         </NuxtLink>
         <button
           type="submit"

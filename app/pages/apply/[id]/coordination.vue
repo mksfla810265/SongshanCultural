@@ -108,6 +108,7 @@ async function submitSignedFile() {
       body: { fileId },
     })
     await refresh()
+    await refreshNuxtData(`application-stepper-progress-${applicationId.value}`)
     signedFile.value = null
     if (signedFileInput.value) signedFileInput.value.value = ''
     useNotificationStore().add('success', '送出成功', '簽署檔案已送出，送出後無法變更')

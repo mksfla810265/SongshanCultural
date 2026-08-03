@@ -13,6 +13,42 @@ type LegacyClosureStatus =
   | 'review-accounting'
   | 'review-final'
 
+type SummaryTone = 'success' | 'warning' | 'danger' | 'neutral'
+
+type CaseSummaryField = {
+  label: string
+  value: string
+}
+
+type CaseSummaryItem = {
+  id: string
+  title: string
+  status: string
+  tone: SummaryTone
+  occurredAt?: string | null
+  fields: CaseSummaryField[]
+}
+
+type CaseSummarySection = {
+  key: string
+  label: string
+  count: number
+  items: CaseSummaryItem[]
+}
+
+type ClosureHistoryItem = {
+  id: string
+  action: 'started' | 'submitted' | 'returned' | 'completed' | 'reopened' | string
+  label: string
+  description?: string | null
+  fromStatus?: ClosureStatus | null
+  toStatus?: ClosureStatus | null
+  actorName?: string | null
+  actorRole?: string | null
+  note?: string | null
+  occurredAt?: string | null
+}
+
 type CaseClosureDetail = {
   activityId: string
   activityName?: string
@@ -22,42 +58,23 @@ type CaseClosureDetail = {
   moveOutEndDate?: string
   closureDueDate?: string
   closureStatus: ClosureStatus | LegacyClosureStatus
-  canReopen?: boolean
-  reopenUntil?: string | null
-  reopenState?: 'not-closed' | 'reopenable' | 'expired'
-  actualUsageTime?: unknown
-  additionalACTime?: unknown
-  extraGarbageBags?: unknown
-  violations?: unknown[]
-  evaluationNotes?: string
-  applicantSignature?: string
-  timestamp?: string
-  approvalChain?: Array<{
-    role: string
-    approved: boolean
-    approver?: string
-    comment?: string
-    timestamp?: string
-  }>
+  caseSummary?: CaseSummarySection[]
+  closureHistory?: ClosureHistoryItem[]
 }
 
 const route = useRoute()
 const activityId = computed(() => route.params.activityId as string)
 
-const { data: caseData, status, refresh } = useFetch<CaseClosureDetail>(
+const { data: caseData, status } = useFetch<CaseClosureDetail>(
   computed(() => `/api/admin/operations/case-closure/${activityId.value}`),
 )
 
-const switchingStatus = ref<ClosureStatus | null>(null)
-
-const statusOptions: Array<{ value: ClosureStatus, label: string, icon: string }> = [
-  { value: 'pending', label: '待結案', icon: 'LucideClock3' },
-  { value: 'review-handler', label: '承辦人員', icon: 'LucideSettings' },
-  { value: 'review-manager', label: '管理人', icon: 'LucideCheckCircle2' },
-  { value: 'completed', label: '結案', icon: 'LucideBadgeCheck' },
-]
-
-const statusLabels = Object.fromEntries(statusOptions.map(item => [item.value, item.label])) as Record<ClosureStatus, string>
+const statusLabels: Record<ClosureStatus, string> = {
+  pending: '待結案',
+  'review-handler': '承辦人員',
+  'review-manager': '管理人',
+  completed: '結案',
+}
 
 const statusColors: Record<ClosureStatus, string> = {
   pending: 'bg-amber-50 text-amber-700 ring-amber-100',
@@ -66,10 +83,38 @@ const statusColors: Record<ClosureStatus, string> = {
   completed: 'bg-green-50 text-green-700 ring-green-100',
 }
 
-const roleLabels: Record<string, string> = {
-  operations: '維運',
-  accounting: '會計',
-  executive: '決行',
+const sectionIcons: Record<string, string> = {
+  handover: 'LucideClipboardCheck',
+  power: 'LucideZap',
+  safety: 'LucideShieldCheck',
+  equipment: 'LucidePackage',
+  charges: 'LucideReceipt',
+  violations: 'LucideFileWarning',
+  anomalies: 'LucideMessageSquareWarning',
+  meetings: 'LucideMessageSquare',
+}
+
+const toneClasses: Record<SummaryTone, string> = {
+  success: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
+  warning: 'bg-amber-50 text-amber-700 ring-amber-100',
+  danger: 'bg-red-50 text-red-700 ring-red-100',
+  neutral: 'bg-gray-100 text-gray-600 ring-gray-200',
+}
+
+const historyIconClasses: Record<string, string> = {
+  started: 'bg-teal-100 text-teal-700',
+  submitted: 'bg-blue-100 text-blue-700',
+  returned: 'bg-amber-100 text-amber-700',
+  completed: 'bg-emerald-100 text-emerald-700',
+  reopened: 'bg-violet-100 text-violet-700',
+}
+
+const actorRoleLabels: Record<string, string> = {
+  operations_staff: '承辦人員',
+  operations_manager: '管理人',
+  operations: '維運人員',
+  admin: '總管理員',
+  super_admin: '系統管理員',
 }
 
 const summaryItems = computed(() => {
@@ -88,50 +133,6 @@ const summaryItems = computed(() => {
 const normalizedClosureStatus = computed<ClosureStatus>(() =>
   normalizeClosureStatus(caseData.value?.closureStatus),
 )
-
-const reopenHint = computed(() => {
-  const item = caseData.value
-  if (!item || normalizedClosureStatus.value !== 'completed') {
-    return ''
-  }
-
-  if (item.canReopen && item.reopenUntil) {
-    return `可反結案至 ${formatDate(item.reopenUntil)}`
-  }
-
-  return '已超過反結案期限'
-})
-
-const closureItems = computed(() => {
-  const item = caseData.value
-
-  return [
-    { label: '實際使用時間', value: formatValue(item?.actualUsageTime) },
-    { label: '加開空調時間', value: formatValue(item?.additionalACTime) },
-    { label: '追加垃圾袋', value: formatValue(item?.extraGarbageBags) },
-    { label: '違規紀錄', value: formatValue(item?.violations) },
-    { label: '評估備註', value: item?.evaluationNotes || '未填寫' },
-    { label: '活動單位簽名', value: item?.applicantSignature ? '已簽名' : '未簽名' },
-    { label: '填寫時間', value: formatDateTime(item?.timestamp) },
-  ]
-})
-
-async function switchStatus(nextStatus: ClosureStatus) {
-  if (normalizedClosureStatus.value === nextStatus || isStatusDisabled(nextStatus)) {
-    return
-  }
-
-  switchingStatus.value = nextStatus
-  try {
-    await $fetch(`/api/admin/operations/case-closure/${activityId.value}/status`, {
-      method: 'POST',
-      body: { status: nextStatus },
-    })
-    await refresh()
-  } finally {
-    switchingStatus.value = null
-  }
-}
 
 function normalizeClosureStatus(status?: ClosureStatus | LegacyClosureStatus): ClosureStatus {
   switch (status) {
@@ -152,42 +153,70 @@ function normalizeClosureStatus(status?: ClosureStatus | LegacyClosureStatus): C
   }
 }
 
-function isStatusDisabled(nextStatus: ClosureStatus) {
-  return switchingStatus.value !== null
-    || (normalizedClosureStatus.value === 'completed' && nextStatus !== 'completed' && caseData.value?.canReopen !== true)
-}
-
-function formatValue(value: unknown): string {
-  if (value === null || value === undefined || value === '') {
-    return '未填寫'
-  }
-
-  if (Array.isArray(value) && value.length === 0) {
-    return '未填寫'
-  }
-
-  if (typeof value === 'object') {
-    return JSON.stringify(value, null, 2)
-  }
-
-  return String(value)
-}
-
-function formatDateTime(value?: string): string {
+function formatDateTime(value?: string | null): string {
   if (!value) {
     return '未填寫'
   }
 
-  return new Date(value).toLocaleString('zh-TW')
-}
-
-function formatDate(value?: string): string {
-  if (!value) {
-    return '未填寫'
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return value.replaceAll('-', '/')
   }
 
-  return new Date(value).toLocaleDateString('zh-TW')
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) {
+    return value
+  }
+
+  return new Intl.DateTimeFormat('zh-TW', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(date)
 }
+
+function displayFieldValue(value: string): string {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)
+    ? formatDateTime(value)
+    : value
+}
+
+function historyIcon(action: string) {
+  return {
+    started: 'LucideFlag',
+    submitted: 'LucideSend',
+    returned: 'LucideUndo2',
+    completed: 'LucideBadgeCheck',
+    reopened: 'LucideRotateCcw',
+  }[action] || 'LucideCircle'
+}
+
+function historyDescription(history: ClosureHistoryItem): string {
+  if (history.description) {
+    return history.description
+  }
+
+  return {
+    started: '案件進入結案作業流程。',
+    submitted: '承辦人員已完成彙整，送交管理人審核。',
+    returned: '管理人將案件退回承辦人員處理。',
+    completed: '案件已完成審核並正式結案。',
+    reopened: '已解除結案，案件回到管理人階段。',
+  }[history.action] || '結案作業狀態已更新。'
+}
+
+function historyStatusLabel(status?: ClosureStatus | null): string {
+  return status ? statusLabels[status] || status : '未設定'
+}
+
+function actorText(history: ClosureHistoryItem): string {
+  const role = history.actorRole ? actorRoleLabels[history.actorRole] || history.actorRole : ''
+  return [history.actorName, role].filter(Boolean).join('｜') || '未記錄操作人員'
+}
+
 </script>
 
 <template>
@@ -205,7 +234,7 @@ function formatDate(value?: string): string {
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h1 class="text-2xl font-bold text-gray-900">結案資訊</h1>
-            <p class="mt-1 text-sm text-gray-500">檢視活動資料、結案填寫內容與目前審核狀態。</p>
+            <p class="mt-1 text-sm text-gray-500">檢視活動資料、案件總整理與完整結案歷程。</p>
           </div>
           <span
             class="inline-flex w-fit rounded-full px-3 py-1 text-xs font-medium ring-1"
@@ -227,71 +256,166 @@ function formatDate(value?: string): string {
       </section>
 
       <section class="mb-6 rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 class="mb-4 text-lg font-semibold text-gray-900">結案填寫內容</h2>
-        <div class="divide-y divide-gray-100">
-          <div
-            v-for="item in closureItems"
-            :key="item.label"
-            class="grid gap-2 py-3 sm:grid-cols-[160px_1fr]"
-          >
-            <span class="text-sm font-medium text-gray-500">{{ item.label }}</span>
-            <pre class="whitespace-pre-wrap break-words font-sans text-sm text-gray-800">{{ item.value }}</pre>
-          </div>
+        <div class="mb-4">
+          <h2 class="text-lg font-semibold text-gray-900">案件結案總整理</h2>
+          <p class="mt-1 text-sm text-gray-500">點選各項目可展開查看此申請案的完整紀錄。</p>
         </div>
-      </section>
 
-      <section class="mb-6 rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 class="mb-4 text-lg font-semibold text-gray-900">狀態切換</h2>
-        <p
-          v-if="reopenHint"
-          class="mb-3 inline-flex rounded-full px-3 py-1 text-xs font-medium ring-1"
-          :class="caseData.canReopen ? 'bg-emerald-50 text-emerald-700 ring-emerald-100' : 'bg-gray-50 text-gray-600 ring-gray-200'"
-        >
-          {{ reopenHint }}
-        </p>
-        <div class="flex flex-wrap gap-2">
-          <button
-            v-for="option in statusOptions"
-            :key="option.value"
-            type="button"
-            class="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium transition-colors disabled:opacity-60"
-            :class="normalizedClosureStatus === option.value
-              ? 'border-teal-700 bg-teal-700 text-white'
-              : 'border-gray-200 bg-white text-gray-700 hover:border-teal-200 hover:bg-teal-50'"
-            :disabled="isStatusDisabled(option.value)"
-            @click="switchStatus(option.value)"
+        <div class="space-y-3">
+          <details
+            v-for="section in caseData.caseSummary || []"
+            :key="section.key"
+            class="group overflow-hidden rounded-xl border border-gray-200 bg-white open:border-teal-200"
           >
-            <LucideLoader2 v-if="switchingStatus === option.value" class="h-4 w-4 animate-spin" />
-            <component :is="option.icon" v-else class="h-4 w-4" />
-            {{ option.label }}
-          </button>
+            <summary class="flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 hover:bg-gray-50">
+              <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
+                <component :is="sectionIcons[section.key] || 'LucideFiles'" class="h-4 w-4" />
+              </span>
+              <span class="min-w-0 flex-1 font-medium text-gray-900">{{ section.label }}</span>
+              <span class="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-gray-100 px-1.5 text-xs font-semibold tabular-nums text-gray-600">
+                {{ section.count }}
+              </span>
+              <LucideChevronDown class="h-4 w-4 shrink-0 text-gray-400 transition-transform group-open:rotate-180" />
+            </summary>
+
+            <div class="border-t border-gray-100 bg-gray-50/70 p-4">
+              <div v-if="section.items.length" class="grid gap-3 xl:grid-cols-2">
+                <article
+                  v-for="item in section.items"
+                  :key="`${section.key}-${item.id}`"
+                  class="rounded-lg border border-gray-200 bg-white p-4"
+                >
+                  <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 class="font-semibold text-gray-900">{{ item.title }}</h3>
+                      <p v-if="item.occurredAt" class="mt-1 text-xs text-gray-400">
+                        {{ formatDateTime(item.occurredAt) }}
+                      </p>
+                    </div>
+                    <span
+                      class="rounded-full px-2.5 py-1 text-xs font-medium ring-1"
+                      :class="toneClasses[item.tone]"
+                    >
+                      {{ item.status }}
+                    </span>
+                  </div>
+
+                  <dl v-if="item.fields.length" class="mt-4 space-y-2 border-t border-gray-100 pt-3">
+                    <div
+                      v-for="field in item.fields"
+                      :key="`${item.id}-${field.label}`"
+                      class="grid gap-1 text-sm sm:grid-cols-[110px_1fr]"
+                    >
+                      <dt class="text-gray-400">{{ field.label }}</dt>
+                      <dd class="whitespace-pre-wrap break-words text-gray-700">{{ displayFieldValue(field.value) }}</dd>
+                    </div>
+                  </dl>
+                </article>
+              </div>
+              <div v-else class="py-6 text-center text-sm text-gray-400">
+                此申請案目前沒有{{ section.label }}。
+              </div>
+            </div>
+          </details>
         </div>
       </section>
 
       <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 class="mb-4 text-lg font-semibold text-gray-900">審核紀錄</h2>
-        <div v-if="caseData.approvalChain?.length" class="space-y-3">
-          <div
-            v-for="step in caseData.approvalChain"
-            :key="step.role"
-            class="rounded-lg border border-gray-100 bg-gray-50 p-4"
-          >
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <p class="font-medium text-gray-900">{{ roleLabels[step.role] || step.role }}</p>
-              <span
-                class="rounded-full px-2.5 py-1 text-xs font-medium"
-                :class="step.approved ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'"
-              >
-                {{ step.approved ? '已核准' : '未核准' }}
-              </span>
-            </div>
-            <p class="mt-2 text-sm text-gray-500">
-              {{ step.approver || '尚無審核人' }} · {{ formatDateTime(step.timestamp) }}
-            </p>
-            <p v-if="step.comment" class="mt-2 whitespace-pre-wrap text-sm text-gray-700">{{ step.comment }}</p>
+        <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-lg font-semibold text-gray-900">結案紀錄時間軸</h2>
+            <p class="mt-1 text-sm text-gray-500">完整保留每次狀態變更、操作人員、時間與處理說明。</p>
           </div>
+          <span
+            v-if="caseData.closureHistory?.length"
+            class="rounded-full bg-gray-100 px-3 py-1 text-xs font-medium text-gray-600"
+          >
+            共 {{ caseData.closureHistory.length }} 筆
+          </span>
         </div>
-        <p v-else class="text-sm text-gray-400">尚無審核紀錄。</p>
+
+        <ol v-if="caseData.closureHistory?.length" class="relative space-y-0">
+          <li
+            v-for="(history, index) in caseData.closureHistory"
+            :key="history.id"
+            class="relative grid grid-cols-[44px_minmax(0,1fr)] gap-4 pb-7 last:pb-0"
+          >
+            <div
+              v-if="index < caseData.closureHistory.length - 1"
+              class="absolute bottom-0 left-[21px] top-11 w-px bg-gray-200"
+            />
+            <span
+              class="relative z-10 flex h-11 w-11 items-center justify-center rounded-full ring-4 ring-white"
+              :class="historyIconClasses[history.action] || 'bg-gray-100 text-gray-600'"
+            >
+              <component :is="historyIcon(history.action)" class="h-5 w-5" />
+            </span>
+            <article
+              class="min-w-0 rounded-xl border bg-white p-4 shadow-sm"
+              :class="index === caseData.closureHistory.length - 1 ? 'border-teal-200 ring-1 ring-teal-50' : 'border-gray-200'"
+            >
+              <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <p class="font-semibold text-gray-900">{{ history.label }}</p>
+                    <span
+                      v-if="index === caseData.closureHistory.length - 1"
+                      class="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700"
+                    >
+                      最新
+                    </span>
+                  </div>
+                  <p class="mt-1 text-sm leading-6 text-gray-600">{{ historyDescription(history) }}</p>
+                </div>
+                <span class="shrink-0 text-xs font-medium text-gray-400">步驟 {{ index + 1 }}</span>
+              </div>
+
+              <div
+                v-if="history.fromStatus || history.toStatus"
+                class="mt-4 flex flex-wrap items-center gap-2 rounded-lg bg-gray-50 px-3 py-2.5 text-sm"
+              >
+                <span class="mr-1 text-xs font-medium text-gray-400">狀態</span>
+                <span
+                  v-if="history.fromStatus"
+                  class="rounded-full px-2.5 py-1 text-xs font-medium ring-1"
+                  :class="statusColors[history.fromStatus]"
+                >
+                  {{ historyStatusLabel(history.fromStatus) }}
+                </span>
+                <span v-else class="text-xs text-gray-400">建立</span>
+                <LucideArrowRight class="h-4 w-4 text-gray-300" />
+                <span
+                  v-if="history.toStatus"
+                  class="rounded-full px-2.5 py-1 text-xs font-medium ring-1"
+                  :class="statusColors[history.toStatus]"
+                >
+                  {{ historyStatusLabel(history.toStatus) }}
+                </span>
+                <span v-else class="text-xs text-gray-400">{{ historyStatusLabel(history.toStatus) }}</span>
+              </div>
+
+              <div v-if="history.note" class="mt-4 rounded-lg border border-amber-100 bg-amber-50/70 px-3 py-2.5">
+                <p class="text-xs font-medium text-amber-700">處理說明</p>
+                <p class="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-gray-700">{{ history.note }}</p>
+              </div>
+
+              <div class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-3 text-xs text-gray-500 sm:flex-row sm:items-center sm:justify-between">
+                <span class="inline-flex items-center gap-1.5">
+                  <LucideUserRound class="h-3.5 w-3.5 text-gray-400" />
+                  {{ actorText(history) }}
+                </span>
+                <time class="inline-flex items-center gap-1.5 tabular-nums" :datetime="history.occurredAt || undefined">
+                  <LucideClock3 class="h-3.5 w-3.5 text-gray-400" />
+                  {{ formatDateTime(history.occurredAt) }}
+                </time>
+              </div>
+            </article>
+          </li>
+        </ol>
+        <div v-else class="rounded-lg border-2 border-dashed border-gray-200 px-4 py-10 text-center">
+          <LucideHistory class="mx-auto h-8 w-8 text-gray-300" />
+          <p class="mt-3 text-sm text-gray-500">尚無結案操作紀錄。</p>
+        </div>
       </section>
     </template>
 

@@ -11,7 +11,7 @@ const RULE_KEYS = [
   'otherRemindersAcknowledged',
 ] as const
 
-const FREELY_ACCESSIBLE_STEP_KEYS = new Set(['coordination', 'violation', 'downloads'])
+const FREELY_ACCESSIBLE_STEP_KEYS = new Set(['coordination', 'violation'])
 
 function getApplyStep(path: string) {
   const match = path.match(/^\/apply\/([^/]+)\/([^/?#]+)/)

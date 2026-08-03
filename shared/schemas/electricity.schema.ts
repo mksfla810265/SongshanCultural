@@ -14,12 +14,6 @@ export const powerEstimateSchema = z.object({
   key: z.string(),
   venueId: z.string(),
   venueName: z.string(),
-  period: z.string(),
-  periodLabel: z.string(),
-  startDate: optionalString,
-  endDate: optionalString,
-  estimatedPowerAmps: optionalNumber,
-  maxBreakerSpec: optionalString,
   phaseR: optionalNumber,
   phaseS: optionalNumber,
   phaseT: optionalNumber,
@@ -41,34 +35,42 @@ export const electricitySchema = z.object({
   phaseT: optionalNumber,
   powerEstimates: z.array(powerEstimateSchema).optional().default([]),
 
-  needs24Hour: z.boolean().default(false),
+  needs24Hour: z.boolean().nullable(),
   has24HourBreaker: z.boolean().default(false),
   equipment24Hour: optionalString,
 
-  needsOutdoorPower: z.boolean().default(false),
+  needsOutdoorPower: z.boolean().nullable(),
   hasOutdoorBreakerAndRCD: z.boolean().default(false),
   outdoorEquipment: optionalString,
 
-  purposes: z.object({
-    stageLighting: z.boolean().default(false),
-    exhibitionLighting: z.boolean().default(false),
-    exhibitPower: z.boolean().default(false),
-    hairStyling: z.boolean().default(false),
-    videoStreaming: z.boolean().default(false),
-    catering: z.boolean().default(false),
-    other: optionalString,
-  }),
-
-  smallEquipmentOnly: z.boolean().default(false),
+  smallEquipmentOnly: z.boolean().nullable(),
   smallEquipmentList: z.array(z.object({
     name: optionalString,
     quantity: optionalNumber,
-    powerSpec: optionalString,
-    dimensions: optionalString,
+    wattage: optionalNumber,
+    voltage: optionalNumber,
     notes: optionalString,
   })).optional().default([]),
 
-  cableFixedToWall: z.boolean().default(false),
+}).superRefine((data, context) => {
+  if (data.needsElectricity !== true) return
+
+  if (typeof data.needs24Hour !== 'boolean') {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['needs24Hour'],
+      message: '請選擇是否需要 24 小時用電',
+    })
+  }
+
+  if (typeof data.needsOutdoorPower !== 'boolean') {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['needsOutdoorPower'],
+      message: '請選擇是否需要戶外用電',
+    })
+  }
+
 })
 
 export type PowerEstimate = z.infer<typeof powerEstimateSchema>

@@ -140,7 +140,7 @@ const form = reactive<VerifyForm>({
 
 const { data: approvedRaw, status: approvedStatus, refresh: refreshApprovedList } = useFetch<ApprovedApplicationItem[]>('/api/applications', {
   query: {
-    status: 'approved',
+    status: 'draft,submitted,reviewing,approved',
     page: 1,
     pageSize: 200,
   },
@@ -234,7 +234,6 @@ const approvedApplications = computed(() => {
   const keyword = filters.keyword.trim().toLowerCase()
 
   return [...(approvedRaw.value ?? [])]
-    .filter((item) => item.status === 'approved')
     .filter((item) => {
       if (!keyword) return true
       const keywords = [
@@ -850,7 +849,6 @@ async function approveApplication() {
   }
 
   submitting.value = true
-  const approvedAt = new Date().toISOString()
   normalizeVenueDates()
 
   try {
@@ -877,8 +875,6 @@ async function approveApplication() {
       venueIds: [...form.venueIds],
       venueNames: selectedVenues.value.map((venue) => venue.name),
       attachmentFileIds: attachmentFileIds.value,
-      approved: true,
-      approvedAt,
     }
 
     if (form.applicationId.trim()) payload.applicationId = form.applicationId.trim()
@@ -888,7 +884,7 @@ async function approveApplication() {
       body: payload,
     })
 
-    notificationStore.add('success', '已送出核准', response?.message ?? '活動單位申請資料已送出。')
+    notificationStore.add('success', '活動單位已建檔', response?.message ?? '活動單位資料已儲存。')
     resetForm()
     closeCreateForm()
     await refreshApprovedList()
@@ -896,7 +892,7 @@ async function approveApplication() {
     notificationStore.add(
       'error',
       '送出失敗',
-      error?.data?.message || '請稍後再試，或確認後端核准 API 是否已開放。',
+      error?.data?.message || '請稍後再試，或確認後端建檔 API 是否已開放。',
     )
   } finally {
     submitting.value = false
@@ -907,8 +903,8 @@ async function approveApplication() {
 <template>
   <div class="min-w-0 space-y-6">
     <div class="min-w-0">
-      <h1 class="text-2xl font-bold text-gray-900">活動單位申請核准</h1>
-      <p class="mt-1 text-sm text-gray-500">先篩選與瀏覽已核准活動，再新增核准資料</p>
+      <h1 class="text-2xl font-bold text-gray-900">活動單位建檔</h1>
+      <p class="mt-1 text-sm text-gray-500">先篩選與瀏覽活動，再新增活動單位資料</p>
     </div>
 
     <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -1085,7 +1081,7 @@ async function approveApplication() {
     <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
       <div class="mb-4 flex items-center gap-2">
         <LucideListChecks class="h-5 w-5 text-teal-700" />
-        <h2 class="text-lg font-semibold text-gray-900">最新已核准活動單位</h2>
+        <h2 class="text-lg font-semibold text-gray-900">最新活動單位</h2>
       </div>
 
       <div v-if="approvedStatus === 'pending'" class="flex justify-center py-10">
@@ -1096,7 +1092,7 @@ async function approveApplication() {
         v-else-if="approvedApplications.length === 0"
         class="rounded-lg border-2 border-dashed border-gray-200 py-10 text-center text-sm text-gray-500"
       >
-        找不到符合條件的核准資料
+        找不到符合條件的活動資料
       </div>
 
       <div v-else class="space-y-3 md:hidden">
@@ -1144,7 +1140,7 @@ async function approveApplication() {
         <table class="min-w-full divide-y divide-gray-200">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">核准時間</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">建檔時間</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">申請單位</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動名稱</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動期間</th>
@@ -1191,7 +1187,7 @@ async function approveApplication() {
           <div class="mb-5 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex min-w-0 items-center gap-2">
               <LucideClipboardCheck class="h-5 w-5 text-teal-700" />
-              <h2 class="text-lg font-semibold text-gray-900">{{ isEditMode ? '活動單位資料' : '新增核准活動單位' }}</h2>
+              <h2 class="text-lg font-semibold text-gray-900">{{ isEditMode ? '活動單位資料' : '新增活動單位' }}</h2>
             </div>
             <button
               type="button"
@@ -1559,7 +1555,7 @@ async function approveApplication() {
           >
             <LucideLoader2 v-if="submitting" class="h-4 w-4 animate-spin" />
             <LucideBadgeCheck v-else class="h-4 w-4" />
-            {{ isEditMode ? '修改資料' : '核准申請' }}
+            {{ isEditMode ? '修改資料' : '建立活動單位' }}
           </button>
         </div>
       </form>

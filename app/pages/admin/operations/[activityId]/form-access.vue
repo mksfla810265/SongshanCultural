@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { FORM_ACCESS_PAGES } from '~~/shared/constants/form-access'
 import { FORM_STEPS } from '~~/shared/constants/form-steps'
+import type { ApplicationWorkflowHistory } from '~~/shared/types/application-workflow'
 
 definePageMeta({ layout: 'admin' })
 
@@ -18,22 +19,28 @@ interface FormBlockAccessPayload {
     venueIds?: string[]
     applicationStatus?: string | null
     submittedAt?: string | null
+    formLocked: boolean
     canManageFormBlocks: boolean
+    canStartRevision: boolean
     managementMessage?: string | null
   }
   blocks: FormBlockState[]
+  history: ApplicationWorkflowHistory
 }
 
 const route = useRoute()
 const notificationStore = useNotificationStore()
 const activityId = computed(() => route.params.activityId as string)
-const pendingBlock = ref<string | null>(null)
+const showReopenModal = ref(false)
+const selectedBlocks = ref<string[]>([])
+const reopening = ref(false)
 
 const { data: accessPayload, status, error } = useFetch<FormBlockAccessPayload>(
   computed(() => `/api/admin/operations/activities/${activityId.value}/form-blocks`),
 )
 
 const activity = computed(() => accessPayload.value?.activity)
+const history = computed(() => accessPayload.value?.history)
 const blockState = computed(() => new Map(
   (accessPayload.value?.blocks ?? []).map(block => [block.key, block]),
 ))
@@ -60,8 +67,8 @@ const pageRows = computed(() => FORM_ACCESS_PAGES
   .filter(page => page.blocks.length > 0))
 
 const controllableBlocks = computed(() => pageRows.value.flatMap(page => page.blocks))
-const openCount = computed(() => controllableBlocks.value.filter(block => !block.state?.locked).length)
-const lockedCount = computed(() => controllableBlocks.value.length - openCount.value)
+const openBlocks = computed(() => controllableBlocks.value.filter(block => !block.state?.locked))
+const selectedCount = computed(() => selectedBlocks.value.length)
 
 const backRoute = computed(() => {
   const date = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date
@@ -70,35 +77,67 @@ const backRoute = computed(() => {
     : { path: `/admin/operations/${activityId.value}` }
 })
 
-async function setBlockLocked(block: FormBlockState) {
-  if (!activity.value?.canManageFormBlocks || pendingBlock.value) return
+function openModal() {
+  if (!activity.value?.canStartRevision) return
+  selectedBlocks.value = []
+  showReopenModal.value = true
+}
 
-  const nextLocked = !block.locked
-  pendingBlock.value = block.key
+function closeModal() {
+  if (reopening.value) return
+  showReopenModal.value = false
+  selectedBlocks.value = []
+}
+
+function toggleBlock(key: string) {
+  selectedBlocks.value = selectedBlocks.value.includes(key)
+    ? selectedBlocks.value.filter(item => item !== key)
+    : [...selectedBlocks.value, key]
+}
+
+function togglePage(keys: string[]) {
+  const allSelected = keys.every(key => selectedBlocks.value.includes(key))
+  selectedBlocks.value = allSelected
+    ? selectedBlocks.value.filter(key => !keys.includes(key))
+    : Array.from(new Set([...selectedBlocks.value, ...keys]))
+}
+
+async function startRevision() {
+  if (!selectedBlocks.value.length || reopening.value) return
+  reopening.value = true
 
   try {
     const payload = await $fetch<FormBlockAccessPayload>(
-      `/api/admin/operations/activities/${activityId.value}/form-blocks/${encodeURIComponent(block.key)}`,
+      `/api/admin/operations/activities/${activityId.value}/form-reopen`,
       {
-        method: 'PATCH',
-        body: { locked: nextLocked },
+        method: 'POST',
+        body: { blocks: selectedBlocks.value },
       },
     )
     accessPayload.value = payload
+    showReopenModal.value = false
+    selectedBlocks.value = []
     notificationStore.add(
       'success',
-      nextLocked ? '區塊已鎖定' : '區塊已開放',
-      nextLocked ? '活動單位已無法修改此區塊。' : '活動單位現在可以修改此區塊。',
+      `${payload.history.currentRevisionLabel}已啟動`,
+      '活動單位現在可以重新填寫所選區塊。',
     )
-  } catch (updateError: any) {
+  } catch (reopenError: any) {
     notificationStore.add(
       'error',
-      '狀態更新失敗',
-      updateError?.data?.message || updateError?.message || '請稍後再試',
+      '無法啟動重新填寫',
+      reopenError?.data?.message || reopenError?.message || '請稍後再試。',
     )
   } finally {
-    pendingBlock.value = null
+    reopening.value = false
   }
+}
+
+function statusClass(value?: string | null) {
+  if (value === 'approved') return 'bg-emerald-50 text-emerald-700 ring-emerald-100'
+  if (value === 'draft') return 'bg-orange-50 text-orange-700 ring-orange-100'
+  if (value === 'reviewing') return 'bg-amber-50 text-amber-700 ring-amber-100'
+  return 'bg-gray-50 text-gray-700 ring-gray-100'
 }
 </script>
 
@@ -114,106 +153,160 @@ async function setBlockLocked(block: FormBlockState) {
     </div>
 
     <div v-else-if="error" class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-      表單開放狀態載入失敗，請稍後重新整理。
+      表單開放資料載入失敗，請稍後再試。
     </div>
 
-    <template v-else-if="activity">
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <template v-else-if="activity && history">
+      <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <p class="text-sm font-medium text-teal-700">活動編碼 #{{ activity.id }}</p>
+          <p class="text-sm font-medium text-teal-700">活動編號 #{{ activity.id }}</p>
           <h1 class="mt-1 text-2xl font-bold text-gray-900">表單開放管理</h1>
           <p class="mt-1 text-sm text-gray-500">
-            {{ activity.activityName || '未命名活動' }} · {{ activity.organizationName || '-' }}
+            {{ activity.activityName || '未命名活動' }}・{{ activity.organizationName || '-' }}
           </p>
         </div>
-        <div class="flex gap-2">
-          <span class="rounded-full bg-green-50 px-3 py-1.5 text-xs font-semibold text-green-700 ring-1 ring-green-100">
-            可編輯 {{ openCount }} 個區塊
+        <button
+          type="button"
+          class="inline-flex items-center justify-center gap-2 rounded-md bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-gray-300"
+          :disabled="!activity.canStartRevision"
+          @click="openModal"
+        >
+          <LucideRotateCcw class="h-4 w-4" />
+          啟動重新填寫
+        </button>
+      </div>
+
+      <div class="grid gap-3 sm:grid-cols-3">
+        <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+          <p class="text-xs font-medium text-gray-500">目前狀態</p>
+          <span class="mt-2 inline-flex rounded-full px-3 py-1 text-sm font-semibold ring-1" :class="statusClass(history.currentStatus)">
+            {{ history.currentStatusLabel }}
           </span>
-          <span class="rounded-full bg-gray-100 px-3 py-1.5 text-xs font-semibold text-gray-600 ring-1 ring-gray-200">
-            已鎖定 {{ lockedCount }} 個區塊
-          </span>
+        </div>
+        <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+          <p class="text-xs font-medium text-gray-500">填寫階段</p>
+          <p class="mt-2 text-lg font-semibold text-gray-900">{{ history.currentRevisionLabel }}</p>
+        </div>
+        <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+          <p class="text-xs font-medium text-gray-500">目前開放區塊</p>
+          <p class="mt-2 text-lg font-semibold text-gray-900">{{ openBlocks.length }} 個</p>
         </div>
       </div>
 
       <div
         class="rounded-lg border px-4 py-3 text-sm"
-        :class="activity.canManageFormBlocks
+        :class="activity.canStartRevision
           ? 'border-blue-200 bg-blue-50 text-blue-800'
           : 'border-amber-200 bg-amber-50 text-amber-800'"
       >
         <div class="flex items-start gap-2">
-          <LucideInfo v-if="activity.canManageFormBlocks" class="mt-0.5 h-4 w-4 shrink-0" />
-          <LucideTriangleAlert v-else class="mt-0.5 h-4 w-4 shrink-0" />
-          <p>
-            {{ activity.managementMessage || '可逐一控制頁面內各區塊是否能修改；未開放的內容仍可檢視。' }}
-          </p>
+          <LucideInfo class="mt-0.5 h-4 w-4 shrink-0" />
+          <p>{{ activity.managementMessage }}</p>
         </div>
       </div>
 
-      <div class="space-y-4">
-        <section
-          v-for="(page, pageIndex) in pageRows"
-          :key="page.key"
-          class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
+      <section v-if="openBlocks.length" class="rounded-xl border border-orange-200 bg-orange-50/60 p-5">
+        <h2 class="flex items-center gap-2 font-semibold text-orange-900">
+          <LucideLockOpen class="h-4 w-4" />
+          本次已開放區塊
+        </h2>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <span
+            v-for="block in openBlocks"
+            :key="block.key"
+            class="rounded-full bg-white px-3 py-1.5 text-xs font-medium text-orange-700 ring-1 ring-orange-200"
+          >
+            {{ block.label }}
+          </span>
+        </div>
+      </section>
+
+      <section class="space-y-4">
+        <div>
+          <h2 class="text-lg font-semibold text-gray-900">申請案歷程</h2>
+          <p class="mt-1 text-sm text-gray-500">每次開放、送出與核准狀態都會保留紀錄。</p>
+        </div>
+        <ApplicationHistoryTimeline :history="history" />
+      </section>
+    </template>
+
+    <Teleport to="body">
+      <Transition name="modal-fade">
+        <div
+          v-if="showReopenModal"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4 py-6"
+          @click.self="closeModal"
         >
-          <div class="flex flex-col gap-2 border-b border-gray-100 bg-gray-50/70 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <div class="flex items-center gap-3">
-              <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-xs font-semibold text-gray-600 ring-1 ring-gray-200">
-                {{ pageIndex + 1 }}
-              </span>
+          <div class="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+            <div class="flex items-start justify-between gap-4 border-b border-gray-100 px-6 py-5">
               <div>
-                <div class="flex items-center gap-2">
-                  <h2 class="font-semibold text-gray-900">{{ page.label }}</h2>
-                  <span v-if="page.required" class="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">必填頁</span>
-                </div>
-                <p class="mt-0.5 text-xs text-gray-400">/apply/{{ activity.id }}/{{ page.key }}</p>
+                <h2 class="text-xl font-semibold text-gray-950">啟動重新填寫</h2>
+                <p class="mt-1 text-sm text-gray-500">選擇這次要讓活動單位重新輸入的區塊。</p>
               </div>
+              <button type="button" class="rounded-md p-2 text-gray-400 hover:bg-gray-100" @click="closeModal">
+                <LucideX class="h-5 w-5" />
+              </button>
             </div>
-            <span class="text-xs font-medium text-gray-500">
-              {{ page.openCount }} / {{ page.blocks.length }} 個區塊可編輯
-            </span>
-          </div>
 
-          <div class="divide-y divide-gray-100">
-            <div
-              v-for="block in page.blocks"
-              :key="block.key"
-              class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:pl-16"
-            >
-              <div class="min-w-0">
-                <h3 class="font-medium text-gray-900">{{ block.label }}</h3>
-                <p v-if="block.description" class="mt-1 text-xs text-gray-500">{{ block.description }}</p>
-              </div>
-
-              <div v-if="block.state" class="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
-                <span
-                  class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
-                  :class="block.state.locked ? 'bg-gray-100 text-gray-600' : 'bg-green-50 text-green-700'"
-                >
-                  <LucideLock v-if="block.state.locked" class="h-3.5 w-3.5" />
-                  <LucideLockOpen v-else class="h-3.5 w-3.5" />
-                  {{ block.state.locked ? '已鎖定' : '可編輯' }}
-                </span>
+            <div class="flex-1 space-y-4 overflow-y-auto bg-gray-50/60 p-6">
+              <section
+                v-for="(page, pageIndex) in pageRows"
+                :key="page.key"
+                class="overflow-hidden rounded-lg border border-gray-200 bg-white"
+              >
                 <button
                   type="button"
-                  class="inline-flex min-w-24 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-                  :class="block.state.locked
-                    ? 'border-green-200 bg-green-50 text-green-700 hover:bg-green-100'
-                    : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'"
-                  :disabled="!activity.canManageFormBlocks || pendingBlock !== null"
-                  @click="setBlockLocked(block.state)"
+                  class="flex w-full items-center justify-between gap-3 border-b border-gray-100 bg-gray-50/70 px-4 py-3 text-left"
+                  @click="togglePage(page.blocks.map(block => block.key))"
                 >
-                  <LucideLoader2 v-if="pendingBlock === block.key" class="h-3.5 w-3.5 animate-spin" />
-                  <LucideLockOpen v-else-if="block.state.locked" class="h-3.5 w-3.5" />
-                  <LucideLock v-else class="h-3.5 w-3.5" />
-                  {{ block.state.locked ? '開放編輯' : '重新鎖定' }}
+                  <span class="flex items-center gap-3">
+                    <span class="flex h-7 w-7 items-center justify-center rounded-full bg-white text-xs font-semibold text-gray-600 ring-1 ring-gray-200">
+                      {{ pageIndex + 1 }}
+                    </span>
+                    <span class="font-semibold text-gray-900">{{ page.label }}</span>
+                  </span>
+                  <span class="text-xs font-medium text-teal-700">整頁選取</span>
+                </button>
+
+                <label
+                  v-for="block in page.blocks"
+                  :key="block.key"
+                  class="flex cursor-pointer items-start gap-3 border-b border-gray-100 px-4 py-3 last:border-b-0 hover:bg-teal-50/40"
+                >
+                  <input
+                    type="checkbox"
+                    class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+                    :checked="selectedBlocks.includes(block.key)"
+                    @change="toggleBlock(block.key)"
+                  >
+                  <span>
+                    <span class="block text-sm font-medium text-gray-900">{{ block.label }}</span>
+                    <span v-if="block.description" class="mt-0.5 block text-xs text-gray-500">{{ block.description }}</span>
+                  </span>
+                </label>
+              </section>
+            </div>
+
+            <div class="flex flex-col gap-3 border-t border-gray-100 bg-white px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <p class="text-sm text-gray-500">已選擇 {{ selectedCount }} 個區塊</p>
+              <div class="flex justify-end gap-2">
+                <button type="button" class="rounded-md border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50" @click="closeModal">
+                  取消
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-gray-300"
+                  :disabled="selectedCount === 0 || reopening"
+                  @click="startRevision"
+                >
+                  <LucideLoader2 v-if="reopening" class="h-4 w-4 animate-spin" />
+                  確認開放
                 </button>
               </div>
             </div>
           </div>
-        </section>
-      </div>
-    </template>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>

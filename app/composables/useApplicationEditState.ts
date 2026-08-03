@@ -2,6 +2,8 @@ import { toValue, type MaybeRefOrGetter } from 'vue'
 import { EDITABLE_FORM_STEP_KEYS } from '~~/shared/constants/form-steps'
 
 interface ApplicationEditState {
+  status?: string | null
+  currentRevision?: number
   submittedAt?: string | null
   formReopenedAt?: string | null
   formLocked?: boolean

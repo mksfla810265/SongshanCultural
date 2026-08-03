@@ -71,14 +71,12 @@ export const FORM_ACCESS_PAGES: FormAccessPageDefinition[] = [
       { key: 'electricity.electrician', label: '電氣技師資料' },
       {
         key: 'electricity.estimates',
-        label: '各時段預估用電量（安培）',
+        label: '預計配置無熔絲開關規格(單位 安培)',
         description: '控制有電源設備場地的進場、活動及撤場預估安培欄位',
       },
       { key: 'electricity.twenty-four-hour', label: '24 小時用電' },
       { key: 'electricity.outdoor-power', label: '戶外用電' },
-      { key: 'electricity.purposes', label: '用電用途' },
-      { key: 'electricity.small-equipment', label: '少量電氣設備' },
-      { key: 'electricity.rules', label: '用電規則確認' },
+      { key: 'electricity.small-equipment', label: '自備器材規格清單' },
     ],
   },
   {

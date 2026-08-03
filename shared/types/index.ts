@@ -14,10 +14,10 @@ export type Role =
 export type ApplicationStatus =
   | 'draft'
   | 'submitted'
-  | 'in_review'
+  | 'reviewing'
   | 'approved'
   | 'rejected'
-  | 'completed'
+  | 'closed'
 
 /** Venue category */
 export type VenueCategory = 'indoor' | 'outdoor'
@@ -161,7 +161,8 @@ export interface BusinessVerifyRequest {
   venueIds: string[]
   venueNames?: string[]
   attachmentFileIds?: string[]
-  approved: boolean
+  /** @deprecated Final approval is controlled by operations. */
+  approved?: boolean
   approvedAt?: string
 }
 
@@ -170,5 +171,6 @@ export interface BusinessVerifyResponse {
   applicationId: string
   status: string
   message: string
-  approvedAt: string
+  approvedAt?: string | null
+  verifiedAt?: string
 }
