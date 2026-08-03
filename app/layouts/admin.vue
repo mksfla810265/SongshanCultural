@@ -116,7 +116,6 @@ const navGroups = computed<NavItem[]>(() => {
       children: [
         { label: '活動單位申請', icon: 'clipboard-check', to: '/admin/business/verify', resource: 'business' },
         { label: '場地實際使用時間表', icon: 'clock', to: '/admin/business/usage-times', resource: 'business' },
-        { label: '費用', icon: 'receipt', to: '/admin/business/fees', resource: 'business' },
       ],
     })
   }

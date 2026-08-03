@@ -26,7 +26,6 @@ const STATIC_PAGE_TITLES: Record<string, string> = {
   '/admin/electrical/venue-usage-confirmation': '場地使用確認',
   '/admin/business': '場地實際使用時間表',
   '/admin/business/accounts': '帳號管理',
-  '/admin/business/fees': '租燈和垃圾清運費用',
   '/admin/business/usage-times': '場地實際使用時間表',
   '/admin/business/verify': '活動單位申請核准',
   '/admin/daily': '每日活動',

@@ -7,6 +7,12 @@ interface ProtectedRoute {
 }
 
 const protectedRoutes: ProtectedRoute[] = [
+  { prefix: '/admin/operations/assignments', permission: 'operations:approve', areaLabel: '活動指派' },
+  { prefix: '/admin/operations/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
+  { prefix: '/admin/venue-ops/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
+  { prefix: '/admin/security/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
+  { prefix: '/admin/electrical/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
+  { prefix: '/admin/business/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
   { prefix: '/admin/operations', permission: 'operations:read', areaLabel: '維運作業' },
   { prefix: '/admin/venue-ops', permission: 'venue-ops:read', areaLabel: '場務作業' },
   { prefix: '/admin/security', permission: 'security:read', areaLabel: '保全作業' },

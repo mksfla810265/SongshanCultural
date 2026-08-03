@@ -30,11 +30,12 @@ const roleGroups = [
   { label: '場務', roles: ['venue_ops'] as Role[] },
   { label: '保全', roles: ['security'] as Role[] },
   { label: '機電', roles: ['electrical'] as Role[] },
-  { label: '業務', roles: ['business_staff'] as Role[] },
+  { label: '業務', roles: ['business_manager', 'business_staff'] as Role[] },
 ]
 
 const managerToStaff: Partial<Record<Role, Role>> = {
   operations_manager: 'operations_staff',
+  business_manager: 'business_staff',
 }
 
 const { data: staff, status, refresh } = useFetch<StaffUser[]>('/api/admin/staff')

@@ -13,22 +13,13 @@ async function handleSearch() {
   await refresh()
 }
 
-async function copyAsTemplate(applicationId: string) {
-  try {
-    const result = await $fetch(`/api/applications/${applicationId}/copy`, { method: 'POST' })
-    useNotificationStore().add('success', '複製成功', '已建立新的申請案')
-    navigateTo(`/apply/${(result as any).id}/basic-info`)
-  } catch {
-    useNotificationStore().add('error', '複製失敗', '請稍後再試')
-  }
-}
 </script>
 
 <template>
   <div>
     <div class="mb-6">
       <h1 class="text-2xl font-bold text-gray-900">活動單位資料查詢</h1>
-      <p class="mt-1 text-sm text-gray-500">查詢歷年申請資料，可複製常至園區舉辦活動單位內容</p>
+      <p class="mt-1 text-sm text-gray-500">查詢歷年申請資料。</p>
     </div>
 
     <!-- Search bar -->
@@ -78,20 +69,6 @@ async function copyAsTemplate(applicationId: string) {
               <span>·</span>
               <span>{{ app.venueName }}</span>
             </div>
-          </div>
-          <div class="flex gap-2">
-            <NuxtLink
-              :to="`/admin/venue-ops/${app.id}`"
-              class="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
-            >
-              查看
-            </NuxtLink>
-            <button
-              class="rounded-md bg-teal-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-teal-800"
-              @click="copyAsTemplate(app.id)"
-            >
-              複製為新申請
-            </button>
           </div>
         </div>
       </div>

@@ -122,27 +122,32 @@ X-Per-Page: 20
 | Role Key | 中文 | 說明 |
 |----------|------|------|
 | `applicant` | 活動單位 | 外部申請者 |
+| `operations_manager` | 維運管理人員 | 維運案件指派、審核與管理 |
+| `operations_staff` | 維運承辦人員 | 僅處理被指派案件 |
 | `venue_ops` | 場務 | 園區場務人員 |
 | `security` | 保全 | 園區保全人員 |
 | `electrical` | 機電 | 園區機電人員 |
-| `business` | 業務 | 園區業務人員 |
-| `case_closure` | 結案 | 結案審核人員 |
+| `business_manager` | 業務管理人員 | 業務案件與人員指派管理 |
+| `business_staff` | 業務承辦人員 | 園區業務人員 |
 | `admin` | 系統管理員 | 全權限 |
 
 ### 2.2 資源權限對應
 
 | Resource | 可讀角色 | 可寫角色 |
 |----------|---------|---------|
-| `applications` | applicant（自己的）, venue_ops, business, admin | applicant（自己的）, admin |
+| `applications` | applicant（自己的）、operations_manager、operations_staff（被指派的）、venue_ops（已進入維運案件）、business_manager、business_staff、admin | applicant（自己的）、admin |
+| `operations` | operations_manager、operations_staff、admin | operations_manager、operations_staff、admin |
 | `venue-ops` | venue_ops, admin | venue_ops, admin |
 | `security` | security, admin | security, admin |
 | `electrical` | electrical, admin | electrical, admin |
-| `business` | business, admin | business, admin |
-| `case-closure` | case_closure, business, admin | case_closure, admin |
-| `anomaly` | 全部內部角色 | 全部內部角色 |
-| `search` | business, admin | - |
+| `business` | business_manager、business_staff、admin | business_manager、business_staff、admin |
+| `case-closure` | operations_manager、operations_staff（被指派的）、admin | operations_manager、operations_staff（被指派的）、admin |
+| `anomaly` | 全部內部角色；operations_staff 與 venue_ops 另受案件範圍限制 | 同左 |
+| `search` | business_manager、business_staff、admin | - |
 | `daily` | 全部內部角色 | - |
 | `visitor-count` | 全部內部角色 | security, admin |
+
+所有需登入的 API 都會即時檢查 `is_active`；帳號停用後，既有 token 也會收到 `403`。
 
 ---
 
@@ -229,6 +234,8 @@ GET /auth/session
 
 **Error (401)**: token 無效或過期
 
+**Error (403)**: 帳號已停用
+
 ---
 
 ## 4. Applications API（申請案）
@@ -267,7 +274,7 @@ GET /applications
 ]
 ```
 
-> applicant 角色僅能看到自己的申請案；其他內部角色可看到所有。
+> applicant 僅能看到自己的申請案；業務與管理員可查看全部。維運承辦、場務等角色須改由各部門 API 取得授權案件，直接貼入未授權的申請案 ID 會回傳 `403`。
 
 ---
 
@@ -1000,7 +1007,6 @@ POST /admin/electrical/power-usage
 
 ```
 GET /admin/business/usage-times?venueId={venueId}
-GET /admin/business/fees?activityId={activityId}
 GET /admin/business/advertising?organizationName={name}
 POST /admin/business/advertising
 POST /admin/business/verify
@@ -1340,6 +1346,8 @@ POST /signature
 POST /email/send
 ```
 
+**權限**：內部角色與系統管理員；活動單位不可使用。
+
 **Request Body**
 ```json
 {
@@ -1358,6 +1366,8 @@ POST /email/send
 GET /export/{type}?{query}
 ```
 
+**權限**：內部角色與系統管理員。`applications` 僅限業務角色與系統管理員；`visitor-count` 開放全部內部角色。
+
 `{type}`: `applications`, `venue-ops`, `visitor-count`, `case-closure` 等
 
 回傳 CSV 或 PDF（依 query 參數 `format=csv|pdf`）。
@@ -1370,6 +1380,8 @@ Response Content-Type 應為 `text/csv` 或 `application/pdf`。
 ```
 POST /audit/log
 ```
+
+**權限**：僅系統管理員。
 
 由前端記錄使用者重要操作。
 
@@ -1495,7 +1507,6 @@ POST /audit/log
 
 ### Admin - Business
 - `GET /admin/business/usage-times`
-- `GET /admin/business/fees`
 - `GET|POST /admin/business/advertising`
 - `POST /admin/business/verify`
 

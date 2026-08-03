@@ -6,7 +6,21 @@ definePageMeta({
 const { user } = useAuth()
 const { can } = usePermission()
 
-const { data: todayActivities } = useFetch('/api/admin/venue-ops/today')
+interface DailyOverviewActivity {
+  id: string
+}
+
+interface DailyOverview {
+  date: string
+  venues: Record<string, DailyOverviewActivity[]>
+}
+
+const { data: todayOverview } = useFetch<DailyOverview>('/api/admin/daily')
+const todayActivityCount = computed(() => new Set(
+  Object.values(todayOverview.value?.venues || {})
+    .flat()
+    .map(activity => activity.id),
+).size)
 </script>
 
 <template>
@@ -27,7 +41,7 @@ const { data: todayActivities } = useFetch('/api/admin/venue-ops/today')
           <div>
             <p class="text-sm text-gray-500">今日活動</p>
             <p class="text-2xl font-bold text-gray-900">
-              {{ (todayActivities as any[])?.length || 0 }}
+              {{ todayActivityCount }}
             </p>
           </div>
         </div>

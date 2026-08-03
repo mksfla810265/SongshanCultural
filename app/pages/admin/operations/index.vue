@@ -87,6 +87,8 @@ const emailHistoryPendingDelete = ref<EmailHistoryRecord | null>(null)
 const emailHistoryDeleteError = ref('')
 const approvalPendingActivityId = ref('')
 const notificationStore = useNotificationStore()
+const { can } = usePermission()
+const canApproveActivities = computed(() => can('approve', 'operations'))
 
 const mailTemplatePreview = computed(() => {
   if (!mailTemplateModalActivity.value) return ''
@@ -666,6 +668,7 @@ async function copyMailTemplate() {
               </span>
               <div class="mt-2 flex flex-wrap justify-start gap-2 sm:justify-end">
                 <button
+                  v-if="canApproveActivities"
                   type="button"
                   class="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                   :class="activity.applicationStatus === 'approved'

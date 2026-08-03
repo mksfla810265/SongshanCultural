@@ -68,6 +68,7 @@ export const ACCOUNT_MANAGEMENT_ROLES: Role[] = [
   'venue_ops',
   'security',
   'electrical',
+  'business_manager',
   'business_staff',
 ]
 
@@ -181,12 +182,12 @@ export function isManagerRole(role?: Role | null): boolean {
 
 export const ROLE_HOME_ROUTES: Record<Role, string> = {
   applicant: '/apply',
-  operations_manager: '/admin/operations',
-  operations_staff: '/admin/operations',
-  venue_ops: '/admin/venue-ops',
-  security: '/admin/security',
-  electrical: '/admin/electrical',
-  business_manager: '/admin/business',
-  business_staff: '/admin/business',
+  operations_manager: '/admin',
+  operations_staff: '/admin',
+  venue_ops: '/admin',
+  security: '/admin',
+  electrical: '/admin',
+  business_manager: '/admin',
+  business_staff: '/admin',
   admin: '/admin',
 }
