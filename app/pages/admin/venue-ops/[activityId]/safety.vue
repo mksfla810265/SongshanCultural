@@ -196,7 +196,7 @@ async function handleSubmit() {
             <div v-if="hasFailures" class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4">
               <p class="mb-3 text-sm font-medium text-amber-800">
                 <LucideCalendar class="mr-1 inline h-4 w-4" />
-                複檢時間 (將同步至場務行事曆)
+                複檢時間
               </p>
               <div class="grid grid-cols-2 gap-3">
                 <div>

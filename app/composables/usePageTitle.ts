@@ -12,7 +12,6 @@ const STATIC_PAGE_TITLES: Record<string, string> = {
   '/admin/operations/case-closure': '結案作業',
   '/admin/venue-ops': '場務活動查詢',
   '/admin/venue-ops/accounts': '帳號管理',
-  '/admin/venue-ops/calendar': '檔期行事曆',
   '/admin/venue-ops/handover-items': '交接事項',
   '/admin/venue-ops/schedule': '場務排班',
   '/admin/security': '場地使用負責人員',
@@ -27,9 +26,8 @@ const STATIC_PAGE_TITLES: Record<string, string> = {
   '/admin/business': '場地實際使用時間表',
   '/admin/business/accounts': '帳號管理',
   '/admin/business/usage-times': '場地實際使用時間表',
-  '/admin/business/verify': '活動單位申請核准',
+  '/admin/business/verify': '活動單位申請與查詢',
   '/admin/daily': '每日活動',
-  '/admin/search': '活動單位資料查詢',
   '/admin/visitor-count': '人流統計',
 }
 

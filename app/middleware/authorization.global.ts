@@ -13,12 +13,12 @@ const protectedRoutes: ProtectedRoute[] = [
   { prefix: '/admin/security/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
   { prefix: '/admin/electrical/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
   { prefix: '/admin/business/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
+  { prefix: '/admin/business/verify', permission: 'activity-units:read', areaLabel: '活動單位申請與查詢' },
   { prefix: '/admin/operations', permission: 'operations:read', areaLabel: '維運作業' },
   { prefix: '/admin/venue-ops', permission: 'venue-ops:read', areaLabel: '場務作業' },
   { prefix: '/admin/security', permission: 'security:read', areaLabel: '保全作業' },
   { prefix: '/admin/electrical', permission: 'electrical:read', areaLabel: '機電作業' },
   { prefix: '/admin/business', permission: 'business:read', areaLabel: '業務作業' },
-  { prefix: '/admin/search', permission: 'search:read', areaLabel: '活動查詢' },
   { prefix: '/admin/visitor-count', permission: 'visitor-count:read', areaLabel: '人流統計' },
   { prefix: '/admin/daily', permission: 'daily:read', areaLabel: '每日作業' },
   { prefix: '/admin/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
@@ -33,7 +33,7 @@ export default defineNuxtRouteMiddleware((to) => {
     throw createError({
       statusCode: 403,
       statusMessage: '您無權限進入此頁面',
-      message: '目前帳號沒有「活動單位申請」的瀏覽權限。',
+      message: '目前帳號沒有「活動單位申請與查詢」的瀏覽權限。',
       fatal: true,
     })
   }

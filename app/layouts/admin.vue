@@ -74,7 +74,6 @@ const navGroups = computed<NavItem[]>(() => {
       children: [
         { label: '活動查詢', icon: 'search', to: '/admin/venue-ops', resource: 'venue-ops' },
         { label: '交接事項', icon: 'clipboard-check', to: '/admin/venue-ops/handover-items', resource: 'venue-ops' },
-        { label: '行事曆', icon: 'calendar', to: '/admin/venue-ops/calendar', resource: 'venue-ops' },
         ...managementChildren('/admin/venue-ops', 'venue-ops'),
       ],
     })
@@ -114,22 +113,22 @@ const navGroups = computed<NavItem[]>(() => {
       to: '/admin/business',
       resource: 'business',
       children: [
-        { label: '活動單位申請', icon: 'clipboard-check', to: '/admin/business/verify', resource: 'business' },
-        { label: '場地實際使用時間表', icon: 'clock', to: '/admin/business/usage-times', resource: 'business' },
+        { label: '場地實際使用時間表', icon: 'door-open', to: '/admin/business/usage-times', resource: 'business' },
       ],
+    })
+  }
+
+  if (can('read', 'activity-units')) {
+    items.push({
+      label: '活動單位申請與查詢',
+      icon: 'clipboard-check',
+      to: '/admin/business/verify',
+      resource: 'activity-units',
     })
   }
 
   if (userRoles.value.includes('admin')) {
     items.push({ label: '帳號管理', icon: 'users', to: '/admin/accounts', resource: 'admin' })
-  }
-
-  if (can('read', 'search')) {
-    items.push({ label: '活動查詢', icon: 'search', to: '/admin/search', resource: 'search' })
-  }
-
-  if (can('read', 'daily')) {
-    items.push({ label: '每日活動', icon: 'list', to: '/admin/daily', resource: 'daily' })
   }
 
   if (can('read', 'visitor-count')) {

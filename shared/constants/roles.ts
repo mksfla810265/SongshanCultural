@@ -79,8 +79,8 @@ export type Resource =
   | 'security'
   | 'electrical'
   | 'business'
+  | 'activity-units'
   | 'anomaly'
-  | 'search'
   | 'daily'
   | 'visitor-count'
   | 'admin'
@@ -114,6 +114,10 @@ export const PERMISSION_MAP: Record<PermissionKey, Role[]> = {
   'business:write': [...departmentRoleList('business'), 'admin'],
   'business:approve': ['admin'],
 
+  'activity-units:read': ['operations_manager', 'operations_staff', 'business_staff', 'admin'],
+  'activity-units:write': ['business_staff', 'admin'],
+  'activity-units:approve': ['business_staff', 'admin'],
+
   'anomaly:read': [
     ...departmentRoleList('operations'),
     ...departmentRoleList('venue_ops'),
@@ -131,10 +135,6 @@ export const PERMISSION_MAP: Record<PermissionKey, Role[]> = {
     'admin',
   ],
   'anomaly:approve': ['operations_manager', 'venue_ops', 'admin'],
-
-  'search:read': ['business_staff', 'admin'],
-  'search:write': ['admin'],
-  'search:approve': ['admin'],
 
   'daily:read': [
     ...departmentRoleList('operations'),

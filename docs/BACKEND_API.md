@@ -934,13 +934,6 @@ GET  /admin/venue-ops/schedule?startDate=...&endDate=...
 POST /admin/venue-ops/schedule
 ```
 
-#### 6.1.6 檔期行事曆
-
-```
-GET  /admin/venue-ops/calendar?year=2026&month=4
-POST /admin/venue-ops/calendar
-```
-
 ---
 
 ### 6.2 保全（security）
@@ -1005,26 +998,36 @@ POST /admin/electrical/power-usage
 ### 6.4 業務（business）
 
 ```
-GET /admin/business/usage-times?venueId={venueId}
+GET /admin/business/activities/{application}/door-access
 GET /admin/business/advertising?organizationName={name}
 POST /admin/business/advertising
 POST /admin/business/verify
 ```
 
-##### usage-times response
+##### door-access response（業務唯讀）
 ```json
 {
-  "venueId": "warehouse_1",
-  "activityName": "春季展覽",
-  "organizationName": "ABC 文創",
-  "activityPeriod": "2026-05-01 ~ 2026-05-15",
-  "schedule": [
+  "activity": {
+    "id": "2",
+    "activityName": "春季展覽",
+    "organizationName": "ABC 文創"
+  },
+  "venues": [
     {
-      "date": "2026-05-01",
-      "openTime": "08:00",
-      "closeTime": "22:00",
-      "purpose": "進場",
-      "anomaly": false
+      "venueId": "warehouse-1",
+      "venueName": "一號倉庫",
+      "periodStart": "2026-05-01",
+      "periodEnd": "2026-05-15",
+      "rows": [
+        {
+          "date": "2026-05-01",
+          "stageLabel": "進場",
+          "scheduledEntryTime": "08:00",
+          "scheduledExitTime": "22:00",
+          "actualEntryTime": "07:55",
+          "actualExitTime": "22:05"
+        }
+      ]
     }
   ]
 }
@@ -1199,31 +1202,6 @@ PUT  /admin/activities/{activityId}/anomalies/{anomalyId}/comments/{commentId}
 ```
 
 新增與編輯紀錄時 `subject` 必填，最多 255 字。查詢回應包含活動資料、異常紀錄建立者、照片、留言建立者、留言照片，以及各項內容的 `canEdit`。建立者可編輯自己的紀錄或留言，`admin` 可編輯全部內容。異常紀錄最多 6 張照片，留言最多 4 張照片；照片須先透過 `POST /upload` 上傳。
-
----
-
-### 6.7 活動單位查詢（search）
-
-```
-GET /admin/search?q={keyword}
-```
-
-依公司名稱或統一編號搜尋歷年申請。
-
-**Response (200)**
-```json
-[
-  {
-    "id": "app_001",
-    "activityName": "春季展覽",
-    "organizationName": "ABC 文創",
-    "unifiedBusinessNumber": "12345678",
-    "venueName": "一號倉庫",
-    "activityStartDate": "2026-05-01",
-    "activityEndDate": "2026-05-15"
-  }
-]
-```
 
 ---
 
@@ -1492,7 +1470,6 @@ POST /audit/log
 - `GET /admin/venue-ops/{activityId}/{section}`
 - `POST /admin/venue-ops/{activityId}/{section}`
 - `GET|POST /admin/venue-ops/schedule`
-- `GET|POST /admin/venue-ops/calendar`
 
 ### Admin - Security
 - `GET /admin/security/handover-schedule`
@@ -1505,9 +1482,10 @@ POST /audit/log
 - `GET|POST /admin/electrical/power-usage`
 
 ### Admin - Business
-- `GET /admin/business/usage-times`
+- `GET /admin/business/activities/{application}/door-access`
 - `GET|POST /admin/business/advertising`
 - `POST /admin/business/verify`
+- `DELETE /admin/activity-units/{application}`
 
 ### Admin - Case Closure
 - `GET /admin/case-closure`
@@ -1520,7 +1498,6 @@ POST /audit/log
 - `POST /admin/activities/{activityId}/anomalies/{anomalyId}/comments`
 
 ### Admin - Others
-- `GET /admin/search`
 - `GET /admin/daily`
 - `GET|POST /admin/visitor-count`
 

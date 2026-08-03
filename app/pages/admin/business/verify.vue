@@ -104,6 +104,8 @@ interface ApprovedApplicationItem {
 }
 
 const notificationStore = useNotificationStore()
+const { can } = usePermission()
+const canManageActivityUnits = computed(() => can('write', 'activity-units'))
 const submitting = ref(false)
 const showCreateForm = ref(false)
 const filtersExpanded = ref(true)
@@ -113,6 +115,8 @@ const repeatVenueId = ref<string | null>(null)
 const repeatDays = ref('7')
 const repeatDaysError = ref('')
 const repeatDaysInput = ref<HTMLInputElement | null>(null)
+const deleteTarget = ref<ApprovedApplicationItem | null>(null)
+const deleting = ref(false)
 
 const filters = reactive<VerifyFilter>({
   keyword: '',
@@ -147,6 +151,8 @@ const { data: approvedRaw, status: approvedStatus, refresh: refreshApprovedList 
 })
 
 const selectedVenues = computed(() => VENUES.filter((venue) => form.venueIds.includes(venue.id)))
+const selectedIndoorVenues = computed(() => selectedVenues.value.filter((venue) => venue.category === 'indoor'))
+const selectedOutdoorVenues = computed(() => selectedVenues.value.filter((venue) => venue.category === 'outdoor'))
 const repeatVenueName = computed(() => repeatVenueId.value ? getVenueName(repeatVenueId.value) : '')
 const canAddContact = computed(() => {
   const first = form.businessContacts[0]
@@ -181,6 +187,32 @@ function getApprovedTime(item: ApprovedApplicationItem) {
 
 function dateOnly(value?: string | null) {
   return value ? value.slice(0, 10) : ''
+}
+
+function displayText(value?: string | null) {
+  return value?.trim() || '—'
+}
+
+function formatDisplayDate(value?: string | null) {
+  const date = dateOnly(value)
+  return date ? date.replaceAll('-', '/') : '—'
+}
+
+function formatDateRange(range: DateRange) {
+  const start = formatDisplayDate(range.start)
+  const end = formatDisplayDate(range.end)
+  return start === end ? start : `${start}－${end}`
+}
+
+function formatFileSize(bytes?: number) {
+  if (!bytes) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+function isPdfAttachment(file: FileInfo) {
+  return file.mimeType === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
 }
 
 function toTimestamp(value?: string | null) {
@@ -822,6 +854,7 @@ function closeCreateForm() {
 }
 
 function openEmptyForm() {
+  if (!canManageActivityUnits.value) return
   resetForm()
   showCreateForm.value = true
 }
@@ -843,6 +876,8 @@ function resetForm() {
 }
 
 async function approveApplication() {
+  if (!canManageActivityUnits.value) return
+
   if (!canApprove.value) {
     notificationStore.add('warning', '無法送出', `請完成：${getValidationMessages().join('、')}`, 7000)
     return
@@ -898,13 +933,56 @@ async function approveApplication() {
     submitting.value = false
   }
 }
+
+function openDeleteConfirmation(application: ApprovedApplicationItem) {
+  if (!canManageActivityUnits.value) return
+  deleteTarget.value = application
+}
+
+function closeDeleteConfirmation() {
+  if (deleting.value) return
+  deleteTarget.value = null
+}
+
+async function deleteActivityUnit() {
+  if (!deleteTarget.value || !canManageActivityUnits.value) return
+
+  deleting.value = true
+  const applicationId = deleteTarget.value.id
+
+  try {
+    const response = await $fetch<{ message?: string }>(`/api/admin/activity-units/${applicationId}`, {
+      method: 'DELETE',
+    })
+
+    if (form.applicationId === applicationId) {
+      resetForm()
+      closeCreateForm()
+    }
+
+    deleteTarget.value = null
+    notificationStore.add('success', '活動單位已刪除', response.message ?? '活動單位與相關資料已完全刪除。')
+    await refreshApprovedList()
+  } catch (error: any) {
+    notificationStore.add(
+      'error',
+      '刪除失敗',
+      error?.data?.message ?? error?.message ?? '活動單位刪除失敗，請稍後再試。',
+      7000,
+    )
+  } finally {
+    deleting.value = false
+  }
+}
 </script>
 
 <template>
   <div class="min-w-0 space-y-6">
     <div class="min-w-0">
-      <h1 class="text-2xl font-bold text-gray-900">活動單位建檔</h1>
-      <p class="mt-1 text-sm text-gray-500">先篩選與瀏覽活動，再新增活動單位資料</p>
+      <h1 class="text-2xl font-bold text-gray-900">活動單位申請與查詢</h1>
+      <p class="mt-1 text-sm text-gray-500">
+        {{ canManageActivityUnits ? '查詢、新增及管理活動單位申請資料' : '查詢與檢視活動單位申請資料' }}
+      </p>
     </div>
 
     <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
@@ -1057,6 +1135,7 @@ async function approveApplication() {
               重新整理
             </button>
             <button
+              v-if="canManageActivityUnits"
               type="button"
               class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               @click="openEmptyForm"
@@ -1065,6 +1144,7 @@ async function approveApplication() {
               新增活動單位
             </button>
             <button
+              v-if="canManageActivityUnits"
               type="button"
               class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               :disabled="!showCreateForm"
@@ -1110,22 +1190,34 @@ async function approveApplication() {
                 {{ application.basicInfo?.organizationName || '-' }}
               </p>
             </div>
-            <button
-              type="button"
-              class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
-              @click="openCreateForm(application)"
-            >
-              <LucideSquarePen class="h-3.5 w-3.5" />
-              隤踵
-            </button>
+            <div class="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                @click="openCreateForm(application)"
+              >
+                <LucideSquarePen v-if="canManageActivityUnits" class="h-3.5 w-3.5" />
+                <LucideEye v-else class="h-3.5 w-3.5" />
+                {{ canManageActivityUnits ? '調整' : '查看' }}
+              </button>
+              <button
+                v-if="canManageActivityUnits"
+                type="button"
+                class="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50"
+                @click="openDeleteConfirmation(application)"
+              >
+                <LucideTrash2 class="h-3.5 w-3.5" />
+                刪除
+              </button>
+            </div>
           </div>
           <dl class="mt-3 grid gap-2 text-sm">
             <div>
-              <dt class="text-xs text-gray-500">?詨???</dt>
+              <dt class="text-xs text-gray-500">建檔時間</dt>
               <dd class="mt-0.5 break-words text-gray-700">{{ formatDateTime(getApprovedTime(application)) }}</dd>
             </div>
             <div>
-              <dt class="text-xs text-gray-500">瘣餃???</dt>
+              <dt class="text-xs text-gray-500">活動期間</dt>
               <dd class="mt-0.5 break-words text-gray-700">{{ formatPeriod(application) }}</dd>
             </div>
             <div>
@@ -1166,14 +1258,26 @@ async function approveApplication() {
                 {{ application.applicant?.account || '-' }}
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-right">
+                <div class="inline-flex items-center gap-2">
                 <button
                   type="button"
                   class="inline-flex items-center gap-1 rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
                   @click="openCreateForm(application)"
                 >
-                  <LucideSquarePen class="h-3.5 w-3.5" />
-                  調整
+                  <LucideSquarePen v-if="canManageActivityUnits" class="h-3.5 w-3.5" />
+                  <LucideEye v-else class="h-3.5 w-3.5" />
+                  {{ canManageActivityUnits ? '調整' : '查看' }}
                 </button>
+                <button
+                  v-if="canManageActivityUnits"
+                  type="button"
+                  class="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50"
+                  @click="openDeleteConfirmation(application)"
+                >
+                  <LucideTrash2 class="h-3.5 w-3.5" />
+                  刪除
+                </button>
+                </div>
               </td>
             </tr>
           </tbody>
@@ -1183,6 +1287,225 @@ async function approveApplication() {
 
     <Transition name="expand">
       <form v-if="showCreateForm" class="space-y-6" @submit.prevent="approveApplication">
+        <template v-if="!canManageActivityUnits">
+          <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div class="flex flex-col gap-3 border-b border-gray-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div class="flex min-w-0 items-center gap-3">
+                <span class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal-50 text-teal-700">
+                  <LucideClipboardCheck class="h-5 w-5" />
+                </span>
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-lg font-semibold text-gray-900">活動單位資料</h2>
+                    <span class="rounded-full bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700">唯讀</span>
+                  </div>
+                  <p class="mt-0.5 text-sm text-gray-500">檢視活動與申請單位的建檔資料</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:w-auto"
+                @click="closeCreateForm"
+              >
+                <LucideX class="h-4 w-4" />
+                收合
+              </button>
+            </div>
+
+            <dl class="grid gap-x-8 gap-y-6 px-5 py-6 sm:grid-cols-2 lg:px-6">
+              <div class="sm:col-span-2">
+                <dt class="text-sm font-medium text-gray-500">活動名稱</dt>
+                <dd class="mt-1 text-base font-semibold text-gray-900">{{ displayText(form.activityName) }}</dd>
+              </div>
+              <div>
+                <dt class="text-sm font-medium text-gray-500">申請單位／公司</dt>
+                <dd class="mt-1 break-words text-sm leading-6 text-gray-900">{{ displayText(form.organizationName) }}</dd>
+              </div>
+              <div>
+                <dt class="text-sm font-medium text-gray-500">統一編號</dt>
+                <dd class="mt-1 text-sm leading-6 text-gray-900">{{ displayText(form.businessNumber) }}</dd>
+              </div>
+              <div>
+                <dt class="text-sm font-medium text-gray-500">負責人</dt>
+                <dd class="mt-1 break-words text-sm leading-6 text-gray-900">{{ displayText(form.responsiblePerson) }}</dd>
+              </div>
+              <div>
+                <dt class="text-sm font-medium text-gray-500">活動說明</dt>
+                <dd class="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-gray-900">{{ displayText(form.activityFormat) }}</dd>
+              </div>
+            </dl>
+
+            <div class="border-t border-gray-100 px-5 py-5 lg:px-6">
+              <h3 class="text-sm font-semibold text-gray-900">租用範圍</h3>
+              <div v-if="selectedVenues.length === 0" class="mt-3 text-sm text-gray-400">未選擇場地</div>
+              <div v-else class="mt-4 grid gap-5 lg:grid-cols-2">
+                <div v-if="selectedIndoorVenues.length > 0">
+                  <p class="text-xs font-medium text-gray-500">室內場地</p>
+                  <div class="mt-2 flex flex-wrap gap-2">
+                    <span
+                      v-for="venue in selectedIndoorVenues"
+                      :key="venue.id"
+                      class="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1.5 text-sm font-medium text-teal-800"
+                    >
+                      <LucideMapPin class="h-3.5 w-3.5" />
+                      {{ venue.name }}
+                    </span>
+                  </div>
+                </div>
+                <div v-if="selectedOutdoorVenues.length > 0">
+                  <p class="text-xs font-medium text-gray-500">室外場地</p>
+                  <div class="mt-2 flex flex-wrap gap-2">
+                    <span
+                      v-for="venue in selectedOutdoorVenues"
+                      :key="venue.id"
+                      class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-800"
+                    >
+                      <LucideMapPin class="h-3.5 w-3.5" />
+                      {{ venue.name }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div class="flex items-center gap-3 border-b border-gray-100 px-5 py-4 lg:px-6">
+              <span class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-teal-50 text-teal-700">
+                <LucideCalendarDays class="h-4.5 w-4.5" />
+              </span>
+              <div>
+                <h2 class="font-semibold text-gray-900">申請時間</h2>
+                <p class="mt-0.5 text-xs text-gray-500">依租用場地列出進場、活動及撤場日期</p>
+              </div>
+            </div>
+
+            <div v-if="selectedVenues.length === 0" class="px-5 py-8 text-center text-sm text-gray-400">
+              尚無場地使用時間
+            </div>
+            <div v-else class="divide-y divide-gray-100">
+              <article v-for="venue in selectedVenues" :key="venue.id" class="px-5 py-5 lg:px-6">
+                <div class="flex items-center gap-2">
+                  <LucideMapPin class="h-4 w-4 text-teal-700" />
+                  <h3 class="font-semibold text-gray-900">{{ venue.name }}</h3>
+                </div>
+                <div class="mt-4 space-y-3">
+                  <div
+                    v-for="(dateEntry, dateIndex) in getVenueDates(venue.id)"
+                    :key="dateEntry.clientKey ?? `${venue.id}-${dateIndex}`"
+                    class="rounded-lg bg-gray-50 px-4 py-4"
+                  >
+                    <div class="flex items-center gap-2 text-xs font-medium text-gray-500">
+                      <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-teal-700 shadow-sm">
+                        {{ dateIndex + 1 }}
+                      </span>
+                      使用時段
+                    </div>
+                    <dl class="mt-3 grid gap-4 sm:grid-cols-3">
+                      <div>
+                        <dt class="text-xs text-gray-500">進場</dt>
+                        <dd class="mt-1 text-sm font-medium text-gray-900">{{ formatDateRange(dateEntry.moveIn) }}</dd>
+                      </div>
+                      <div>
+                        <dt class="text-xs text-gray-500">活動</dt>
+                        <dd class="mt-1 text-sm font-medium text-gray-900">{{ formatDateRange(dateEntry.activity) }}</dd>
+                      </div>
+                      <div>
+                        <dt class="text-xs text-gray-500">撤場</dt>
+                        <dd class="mt-1 text-sm font-medium text-gray-900">{{ formatDateRange(dateEntry.moveOut) }}</dd>
+                      </div>
+                    </dl>
+                    <div v-if="dateEntry.other" class="mt-3 border-t border-gray-200 pt-3">
+                      <p class="text-xs text-gray-500">其他說明</p>
+                      <p class="mt-1 whitespace-pre-wrap break-words text-sm text-gray-800">{{ dateEntry.other }}</p>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div class="flex items-center gap-3 border-b border-gray-100 px-5 py-4 lg:px-6">
+              <span class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-teal-50 text-teal-700">
+                <LucidePhone class="h-4.5 w-4.5" />
+              </span>
+              <div>
+                <h2 class="font-semibold text-gray-900">聯絡資訊</h2>
+                <p class="mt-0.5 text-xs text-gray-500">活動單位聯絡人與電話</p>
+              </div>
+            </div>
+            <div class="grid gap-3 p-5 sm:grid-cols-2 lg:px-6">
+              <article
+                v-for="(contact, index) in form.businessContacts.filter(isContactComplete)"
+                :key="`${contact.name}-${index}`"
+                class="flex items-center gap-3 rounded-lg bg-gray-50 px-4 py-3"
+              >
+                <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-gray-500 shadow-sm">
+                  <LucideUserRound class="h-4 w-4" />
+                </span>
+                <div class="min-w-0">
+                  <p class="break-words text-sm font-medium text-gray-900">{{ contact.name }}</p>
+                  <p class="mt-0.5 break-all text-sm text-gray-500">{{ contact.phone }}</p>
+                </div>
+              </article>
+              <p v-if="!form.businessContacts.some(isContactComplete)" class="text-sm text-gray-400">未提供聯絡資訊</p>
+            </div>
+          </section>
+
+          <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+            <div class="flex items-center gap-3 border-b border-gray-100 px-5 py-4 lg:px-6">
+              <span class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-teal-50 text-teal-700">
+                <LucidePaperclip class="h-4.5 w-4.5" />
+              </span>
+              <div>
+                <h2 class="font-semibold text-gray-900">附件</h2>
+                <p class="mt-0.5 text-xs text-gray-500">活動單位申請時提供的相關檔案</p>
+              </div>
+            </div>
+            <div v-if="form.attachmentFiles.length === 0" class="px-5 py-8 text-center text-sm text-gray-400">
+              未提供附件
+            </div>
+            <ul v-else class="divide-y divide-gray-100">
+              <li
+                v-for="file in form.attachmentFiles"
+                :key="file.id || file.name"
+                class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between lg:px-6"
+              >
+                <div class="flex min-w-0 items-center gap-3">
+                  <span class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gray-50 text-gray-500">
+                    <LucideFileText class="h-5 w-5" />
+                  </span>
+                  <div class="min-w-0">
+                    <p class="break-words text-sm font-medium text-gray-900">{{ file.name }}</p>
+                    <p v-if="formatFileSize(file.size)" class="mt-0.5 text-xs text-gray-400">{{ formatFileSize(file.size) }}</p>
+                  </div>
+                </div>
+                <div class="flex shrink-0 gap-2">
+                  <button
+                    v-if="isPdfAttachment(file)"
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                    @click="openPdfPreview(file)"
+                  >
+                    <LucideEye class="h-3.5 w-3.5" />
+                    預覽
+                  </button>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                    @click="downloadAttachment(file)"
+                  >
+                    <LucideDownload class="h-3.5 w-3.5" />
+                    下載
+                  </button>
+                </div>
+              </li>
+            </ul>
+          </section>
+        </template>
+
+        <fieldset v-else class="contents">
         <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
           <div class="mb-5 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex min-w-0 items-center gap-2">
@@ -1538,7 +1861,7 @@ async function approveApplication() {
           />
         </section>
 
-        <div class="flex flex-col-reverse gap-3 border-t border-gray-200 pt-6 sm:flex-row sm:justify-end">
+        <div v-if="canManageActivityUnits" class="flex flex-col-reverse gap-3 border-t border-gray-200 pt-6 sm:flex-row sm:justify-end">
           <button
             v-if="!isEditMode"
             type="button"
@@ -1558,8 +1881,65 @@ async function approveApplication() {
             {{ isEditMode ? '修改資料' : '建立活動單位' }}
           </button>
         </div>
+        </fieldset>
       </form>
     </Transition>
+
+    <Teleport to="body">
+      <Transition name="modal-fade">
+        <div
+          v-if="deleteTarget"
+          class="fixed inset-0 z-[80] flex items-center justify-center bg-gray-950/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-activity-unit-title"
+          @click.self="closeDeleteConfirmation"
+          @keydown.esc="closeDeleteConfirmation"
+        >
+          <div class="modal-panel w-full max-w-md overflow-hidden rounded-xl bg-white shadow-2xl">
+            <div class="flex items-center gap-3 border-b border-gray-100 px-5 py-4">
+              <span class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-50 text-red-600">
+                <LucideTrash2 class="h-5 w-5" />
+              </span>
+              <div class="min-w-0">
+                <h2 id="delete-activity-unit-title" class="text-lg font-semibold text-gray-900">刪除活動單位</h2>
+                <p class="truncate text-sm text-gray-500">
+                  {{ deleteTarget.basicInfo?.organizationName || deleteTarget.basicInfo?.activityName || `申請案 #${deleteTarget.id}` }}
+                </p>
+              </div>
+            </div>
+
+            <div class="space-y-3 px-5 py-5 text-sm leading-6 text-gray-600">
+              <p>刪除後，這筆活動單位申請的所有表單、場務紀錄、附件及簽章都會完全清除。</p>
+              <p class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 font-medium text-red-700">
+                此操作無法復原，確定要繼續嗎？
+              </p>
+            </div>
+
+            <div class="flex justify-end gap-2 border-t border-gray-100 bg-gray-50 px-5 py-4">
+              <button
+                type="button"
+                class="rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                :disabled="deleting"
+                @click="closeDeleteConfirmation"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                :disabled="deleting"
+                @click="deleteActivityUnit"
+              >
+                <LucideLoader2 v-if="deleting" class="h-4 w-4 animate-spin" />
+                <LucideTrash2 v-else class="h-4 w-4" />
+                確認刪除
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <Teleport to="body">
       <Transition name="modal-fade">
