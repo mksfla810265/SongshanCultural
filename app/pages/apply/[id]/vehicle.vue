@@ -19,7 +19,7 @@ const validationSchema = toTypedSchema(vehicleSchema)
 type LicensePlateEntry = VehicleForm['licensePlates'][number]
 
 function emptyLicensePlateEntry(): LicensePlateEntry {
-  return { plateNumber: '', name: '' }
+  return { plateNumber: '' }
 }
 
 function normalizeLicensePlates(value: unknown): LicensePlateEntry[] {
@@ -29,14 +29,13 @@ function normalizeLicensePlates(value: unknown): LicensePlateEntry[] {
 
   return value.map((item) => {
     if (typeof item === 'string') {
-      return { plateNumber: item, name: '' }
+      return { plateNumber: item }
     }
 
     if (item && typeof item === 'object') {
       const entry = item as Partial<LicensePlateEntry>
       return {
         plateNumber: entry.plateNumber ?? '',
-        name: entry.name ?? '',
       }
     }
 
@@ -75,6 +74,8 @@ const existingVehicle = existing.value as Partial<VehicleForm> | null
 const initialValues = {
   needsVehicleAccess: normalizeVehicleAccessSelection(existingVehicle),
   vehicleRules: normalizeVehicleRules(existingVehicle?.vehicleRules),
+  responsiblePerson: existingVehicle?.responsiblePerson ?? '',
+  contactPhone: existingVehicle?.contactPhone ?? '',
   licensePlates: normalizeLicensePlates(existingVehicle?.licensePlates),
 }
 
@@ -92,9 +93,10 @@ watch(
   () => ({
     needsVehicleAccess: values.needsVehicleAccess,
     vehicleRules: { ...(values.vehicleRules ?? {}) },
+    responsiblePerson: values.responsiblePerson ?? '',
+    contactPhone: values.contactPhone ?? '',
     licensePlates: (values.licensePlates ?? []).map(item => ({
       plateNumber: item?.plateNumber ?? '',
-      name: item?.name ?? '',
     })),
   }),
   (vehicleData) => {
@@ -108,6 +110,8 @@ watch(
 
 // Fields
 const needsVehicleAccess = useField<boolean>('needsVehicleAccess')
+const responsiblePerson = useField<string>('responsiblePerson')
+const contactPhone = useField<string>('contactPhone')
 
 const ruleUnloadingRouteHours = useField<boolean>('vehicleRules.unloadingRouteHours')
 const ruleDaytimeTemporaryZoneHours = useField<boolean>('vehicleRules.daytimeTemporaryZoneHours')
@@ -136,7 +140,7 @@ const vehicleNoticeItems = [
 const licensePlates = useField<LicensePlateEntry[]>('licensePlates')
 
 const canAddPlate = computed(() =>
-  (licensePlates.value.value ?? []).every(item => item.plateNumber.trim() && item.name.trim())
+  (licensePlates.value.value ?? []).every(item => item.plateNumber.trim())
 )
 
 // License plate management
@@ -147,7 +151,7 @@ function addPlate() {
     notificationStore.add(
       'warning',
       '無法新增車牌',
-      '請先填妥目前所有車牌與姓名組合，再新增下一組。',
+      '請先填妥目前所有車牌號碼，再新增下一筆。',
       5000,
     )
     return
@@ -166,21 +170,21 @@ function removePlate(index: number) {
   }
 }
 
-function updatePlate(index: number, field: keyof LicensePlateEntry, value: string) {
+function updatePlate(index: number, value: string) {
   if (formLocked.value) return
 
   const plates = [...(licensePlates.value.value ?? [])]
   plates[index] = {
     ...emptyLicensePlateEntry(),
     ...plates[index],
-    [field]: field === 'plateNumber' ? value.toUpperCase() : value,
+    plateNumber: value.toUpperCase(),
   }
   licensePlates.value.value = plates
 }
 
 // Auto-save
-async function saveFn(data: VehicleForm) {
-  await $fetch(`/api/applications/${applicationId}/vehicle`, {
+async function saveFn(data: VehicleForm, validateStep = false) {
+  await $fetch(`/api/applications/${applicationId}/vehicle${validateStep ? '?validate=1' : ''}`, {
     method: 'PUT',
     body: data,
   })
@@ -195,7 +199,7 @@ const completionPercent = computed(() => calculateVehicleCompletionPercent(value
 
 // Navigation
 const onSubmit = handleSubmit(async (formValues) => {
-  await saveFn(formValues)
+  await saveFn(formValues, true)
   navigateTo(`/apply/${applicationId}/outdoor`)
 })
 </script>
@@ -311,28 +315,41 @@ const onSubmit = handleSubmit(async (formValues) => {
           class="mt-6"
         >
           <div class="space-y-3">
+            <div class="grid gap-3 md:grid-cols-2">
+              <FormField label="車輛負責人員" name="responsiblePerson" required>
+                <input
+                  v-model="responsiblePerson.value.value"
+                  type="text"
+                  :disabled="formLocked"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500 disabled:cursor-not-allowed disabled:bg-gray-100"
+                  placeholder="請輸入負責人員姓名"
+                />
+              </FormField>
+
+              <FormField label="聯絡電話" name="contactPhone" required>
+                <input
+                  v-model="contactPhone.value.value"
+                  type="tel"
+                  :disabled="formLocked"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500 disabled:cursor-not-allowed disabled:bg-gray-100"
+                  placeholder="請輸入聯絡電話"
+                />
+              </FormField>
+            </div>
+
             <div
               v-for="(plate, index) in (licensePlates.value.value ?? [])"
               :key="index"
-              class="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
+              class="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]"
             >
               <FormField label="車牌號碼" :name="`licensePlates.${index}.plateNumber`" required>
                 <input
                   :value="plate.plateNumber"
                   type="text"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm uppercase tracking-wider focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                  :disabled="formLocked"
+                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm uppercase tracking-wider focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500 disabled:cursor-not-allowed disabled:bg-gray-100"
                   placeholder="例如：ABC-1234"
-                  @input="updatePlate(index, 'plateNumber', ($event.target as HTMLInputElement).value)"
-                />
-              </FormField>
-
-              <FormField label="姓名" :name="`licensePlates.${index}.name`" required>
-                <input
-                  :value="plate.name"
-                  type="text"
-                  class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  placeholder="請輸入姓名"
-                  @input="updatePlate(index, 'name', ($event.target as HTMLInputElement).value)"
+                  @input="updatePlate(index, ($event.target as HTMLInputElement).value)"
                 />
               </FormField>
 
@@ -353,7 +370,7 @@ const onSubmit = handleSubmit(async (formValues) => {
               @click="addPlate"
             >
               <LucidePlus class="h-4 w-4" />
-              新增車牌與姓名
+              新增車牌號碼
             </button>
           </div>
         </FormSection>

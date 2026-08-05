@@ -8,7 +8,6 @@ const optionalString = z.preprocess(
 
 const licensePlateSchema = z.object({
   plateNumber: optionalString.default(''),
-  name: optionalString.default(''),
 })
 
 const vehicleRulesSchema = z.object({
@@ -37,7 +36,9 @@ export const vehicleSchema = z.object({
     violationPenalty: false,
     vehicleManagementGuidelines: false,
   }),
-  licensePlates: z.array(licensePlateSchema).default([{ plateNumber: '', name: '' }]),
+  responsiblePerson: optionalString.default(''),
+  contactPhone: optionalString.default(''),
+  licensePlates: z.array(licensePlateSchema).default([{ plateNumber: '' }]),
 }).superRefine((value, ctx) => {
   if (value.needsVehicleAccess !== true) return
 
@@ -50,6 +51,22 @@ export const vehicleSchema = z.object({
       })
     }
   })
+
+  if (!value.responsiblePerson.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: '\u8acb\u586b\u5beb\u8eca\u8f1b\u8ca0\u8cac\u4eba\u54e1',
+      path: ['responsiblePerson'],
+    })
+  }
+
+  if (!value.contactPhone.trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: '\u8acb\u586b\u5beb\u806f\u7d61\u96fb\u8a71',
+      path: ['contactPhone'],
+    })
+  }
 
   if (!value.licensePlates.length) {
     ctx.addIssue({
@@ -69,13 +86,6 @@ export const vehicleSchema = z.object({
       })
     }
 
-    if (!item.name.trim()) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: '\u8acb\u586b\u5beb\u7533\u8acb\u4eba\u59d3\u540d',
-        path: ['licensePlates', index, 'name'],
-      })
-    }
   })
 })
 

@@ -12,9 +12,10 @@ export const vehicleRuleKeys = [
 export interface VehicleProgressInput {
   needsVehicleAccess?: boolean | null
   vehicleRules?: Partial<Record<typeof vehicleRuleKeys[number], boolean>> | null
+  responsiblePerson?: string | null
+  contactPhone?: string | null
   licensePlates?: Array<{
     plateNumber?: string | null
-    name?: string | null
   } | string | null> | null
 }
 
@@ -24,12 +25,11 @@ function hasText(value: unknown) {
 
 function normalizePlateEntry(item: VehicleProgressInput['licensePlates'][number]) {
   if (typeof item === 'string') {
-    return { plateNumber: item, name: '' }
+    return { plateNumber: item }
   }
 
   return {
     plateNumber: item?.plateNumber ?? '',
-    name: item?.name ?? '',
   }
 }
 
@@ -42,15 +42,15 @@ export function calculateVehicleCompletionPercent(data: VehicleProgressInput | n
   const rawPlates = Array.isArray(data.licensePlates) ? data.licensePlates : []
   const plates = rawPlates.length > 0
     ? rawPlates.map(normalizePlateEntry)
-    : [{ plateNumber: '', name: '' }]
+    : [{ plateNumber: '' }]
 
-  const total = 1 + vehicleRuleKeys.length + (plates.length * 2)
+  const total = 3 + vehicleRuleKeys.length + plates.length
   const completedRules = vehicleRuleKeys.filter(key => data.vehicleRules?.[key] === true).length
   const completedPlates = plates.reduce((count, item) => {
-    return count
-      + (hasText(item.plateNumber) ? 1 : 0)
-      + (hasText(item.name) ? 1 : 0)
+    return count + (hasText(item.plateNumber) ? 1 : 0)
   }, 0)
+  const completedContact = (hasText(data.responsiblePerson) ? 1 : 0)
+    + (hasText(data.contactPhone) ? 1 : 0)
 
-  return Math.round(((1 + completedRules + completedPlates) / total) * 100)
+  return Math.round(((1 + completedRules + completedContact + completedPlates) / total) * 100)
 }

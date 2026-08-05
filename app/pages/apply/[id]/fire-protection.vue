@@ -3,10 +3,7 @@ import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { fireProtectionSchema, type FireProtectionForm } from '~~/shared/schemas'
 import { getVenueById } from '~~/shared/constants/venues'
-import {
-  calculateFireProtectionCompletionPercent,
-  requiresFireProtectionTeam,
-} from '~~/shared/utils/fire-protection-progress'
+import { calculateFireProtectionCompletionPercent } from '~~/shared/utils/fire-protection-progress'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
 
 definePageMeta({ layout: 'applicant' })
@@ -19,16 +16,6 @@ const { data: existing } = await useFetch(`/api/applications/${applicationId}/fi
 const { data: basicInfo } = await useFetch(`/api/applications/${applicationId}/basic-info`)
 
 const validationSchema = toTypedSchema(fireProtectionSchema)
-
-const teamRoleDefinitions = [
-  { key: 'commander', label: '隊長' },
-  { key: 'viceCommander', label: '副隊長' },
-  { key: 'reporterLeader', label: '通報班長' },
-  { key: 'firefighterLeader', label: '滅火班長' },
-  { key: 'guideLeader', label: '引導班長' },
-] as const
-
-type TeamRoleKey = typeof teamRoleDefinitions[number]['key']
 
 interface DateRange {
   start?: string
@@ -50,27 +37,12 @@ interface ActivityPeriodDisplay {
   dayCount: number
 }
 
-function emptyTeamMember() {
-  return { name: '', phone: '' }
-}
-
 const defaultValues: FireProtectionForm = {
   activityName: '',
   activityLocation: '',
-  maxCapacity: undefined,
-  constructionCompany: '',
-  commander: emptyTeamMember(),
-  viceCommander: emptyTeamMember(),
-  reporterLeader: emptyTeamMember(),
-  firefighterLeader: emptyTeamMember(),
-  guideLeader: emptyTeamMember(),
-  emergencyContact: emptyTeamMember(),
-  hardwareManager: emptyTeamMember(),
   evacuationPlanFileId: '',
   fireExtinguisherPlacement: false,
   minFireExtinguishers: undefined,
-  personnelDeploymentFileId: '',
-  guideTeamConfirm: false,
 }
 
 function normalizeString(value: unknown) {
@@ -94,36 +66,16 @@ function normalizeNumber(value: unknown) {
   return value === '' || value === null ? undefined : value
 }
 
-function normalizeTeamMember(value: unknown) {
-  const source = value as { name?: unknown; phone?: unknown } | null
-  return {
-    name: normalizeString(source?.name),
-    phone: normalizeString(source?.phone),
-  }
-}
-
 function normalizeFireProtectionValues(input: unknown): FireProtectionForm {
   const source = input as Partial<FireProtectionForm> | null
 
   return {
     ...defaultValues,
-    ...(source ?? {}),
     activityName: normalizeString(source?.activityName),
     activityLocation: normalizeString(source?.activityLocation),
-    maxCapacity: normalizeNumber(source?.maxCapacity) as number | undefined,
-    constructionCompany: normalizeString(source?.constructionCompany),
-    commander: normalizeTeamMember(source?.commander),
-    viceCommander: normalizeTeamMember(source?.viceCommander),
-    reporterLeader: normalizeTeamMember(source?.reporterLeader),
-    firefighterLeader: normalizeTeamMember(source?.firefighterLeader),
-    guideLeader: normalizeTeamMember(source?.guideLeader),
-    emergencyContact: normalizeTeamMember(source?.emergencyContact),
-    hardwareManager: normalizeTeamMember(source?.hardwareManager),
     evacuationPlanFileId: normalizeString(source?.evacuationPlanFileId),
-    personnelDeploymentFileId: normalizeString(source?.personnelDeploymentFileId),
     fireExtinguisherPlacement: source?.fireExtinguisherPlacement === true,
     minFireExtinguishers: normalizeNumber(source?.minFireExtinguishers) as number | undefined,
-    guideTeamConfirm: source?.guideTeamConfirm === true,
   }
 }
 
@@ -132,26 +84,7 @@ const { handleSubmit, values } = useForm<FireProtectionForm>({
   initialValues: normalizeFireProtectionValues(existing.value),
 })
 
-const commanderName = useField<string>('commander.name')
-const commanderPhone = useField<string>('commander.phone')
-const viceCommanderName = useField<string>('viceCommander.name')
-const viceCommanderPhone = useField<string>('viceCommander.phone')
-const reporterLeaderName = useField<string>('reporterLeader.name')
-const reporterLeaderPhone = useField<string>('reporterLeader.phone')
-const firefighterLeaderName = useField<string>('firefighterLeader.name')
-const firefighterLeaderPhone = useField<string>('firefighterLeader.phone')
-const guideLeaderName = useField<string>('guideLeader.name')
-const guideLeaderPhone = useField<string>('guideLeader.phone')
 const evacuationPlanFileId = useField<string>('evacuationPlanFileId')
-const personnelDeploymentFileId = useField<string>('personnelDeploymentFileId')
-
-const teamRoles = [
-  { key: 'commander', label: '隊長', nameField: commanderName, phoneField: commanderPhone },
-  { key: 'viceCommander', label: '副隊長', nameField: viceCommanderName, phoneField: viceCommanderPhone },
-  { key: 'reporterLeader', label: '通報班長', nameField: reporterLeaderName, phoneField: reporterLeaderPhone },
-  { key: 'firefighterLeader', label: '滅火班長', nameField: firefighterLeaderName, phoneField: firefighterLeaderPhone },
-  { key: 'guideLeader', label: '引導班長', nameField: guideLeaderName, phoneField: guideLeaderPhone },
-] as const
 
 function getBasicInfoRecord() {
   return (basicInfo.value as Record<string, unknown> | null) ?? {}
@@ -256,30 +189,6 @@ const activityPeriods = computed<ActivityPeriodDisplay[]>(() => {
   }]
 })
 
-const maxActivityDayCount = computed(() => {
-  return Math.max(0, ...activityPeriods.value.map(period => period.dayCount))
-})
-
-const requiresFireTeam = computed(() => {
-  return requiresFireProtectionTeam(getBasicInfoRecord())
-})
-
-const activityStatusTitle = computed(() => {
-  if (requiresFireTeam.value) {
-    return `活動時段最長連續 ${maxActivityDayCount.value} 天`
-  }
-  if (activityPeriods.value.length > 0) {
-    return `活動期間未連續超過 7 天`
-  }
-  return '請先確認基本資料的活動期間'
-})
-
-const activityStatusMessage = computed(() => {
-  return requiresFireTeam.value
-    ? '需填寫消防編組人員，並上傳兩份檔案。'
-    : '不需填寫消防編組人員，僅需上傳一份檔案。'
-})
-
 watchEffect(() => {
   const info = basicInfo.value as Record<string, unknown> | null
   if (!info) return
@@ -296,43 +205,18 @@ watchEffect(() => {
   }
 })
 
-function cleanTeamMember(value: unknown) {
-  const member = normalizeTeamMember(value)
-  return {
-    name: member.name.trim(),
-    phone: member.phone.trim(),
-  }
-}
-
 function cleanFireProtectionPayload(data: FireProtectionForm): FireProtectionForm {
   return {
     activityName: displayActivityName.value === '-' ? '' : displayActivityName.value.trim(),
     activityLocation: displayActivityLocation.value === '-' ? '' : displayActivityLocation.value.trim(),
-    maxCapacity: normalizeNumber(data.maxCapacity) as number | undefined,
-    constructionCompany: normalizeString(data.constructionCompany).trim(),
-    commander: cleanTeamMember(data.commander),
-    viceCommander: cleanTeamMember(data.viceCommander),
-    reporterLeader: cleanTeamMember(data.reporterLeader),
-    firefighterLeader: cleanTeamMember(data.firefighterLeader),
-    guideLeader: cleanTeamMember(data.guideLeader),
-    emergencyContact: cleanTeamMember(data.emergencyContact),
-    hardwareManager: cleanTeamMember(data.hardwareManager),
     evacuationPlanFileId: normalizeString(data.evacuationPlanFileId),
-    personnelDeploymentFileId: requiresFireTeam.value ? normalizeString(data.personnelDeploymentFileId) : '',
     fireExtinguisherPlacement: data.fireExtinguisherPlacement === true,
     minFireExtinguishers: normalizeNumber(data.minFireExtinguishers) as number | undefined,
-    guideTeamConfirm: requiresFireTeam.value ? data.guideTeamConfirm === true : false,
   }
 }
 
 const fireProtectionProgressData = computed(() => ({
   evacuationPlanFileId: values.evacuationPlanFileId,
-  personnelDeploymentFileId: values.personnelDeploymentFileId,
-  commander: { ...values.commander },
-  viceCommander: { ...values.viceCommander },
-  reporterLeader: { ...values.reporterLeader },
-  firefighterLeader: { ...values.firefighterLeader },
-  guideLeader: { ...values.guideLeader },
 }))
 
 const liveStepperProgress = useState<Record<string, Record<string, unknown>>>(
@@ -352,10 +236,7 @@ watch(
 )
 
 const completionPercent = computed(() =>
-  calculateFireProtectionCompletionPercent(
-    fireProtectionProgressData.value,
-    requiresFireTeam.value,
-  ),
+  calculateFireProtectionCompletionPercent(fireProtectionProgressData.value),
 )
 
 function getValidationMessages(data: FireProtectionForm) {
@@ -364,26 +245,6 @@ function getValidationMessages(data: FireProtectionForm) {
 
   if (!payload.evacuationPlanFileId) {
     messages.push('請上傳消防防護計畫檔案。')
-  }
-
-  if (requiresFireTeam.value) {
-    if (!payload.personnelDeploymentFileId) {
-      messages.push('請上傳消防編組人員配置圖。')
-    }
-
-    const missingRoles = teamRoleDefinitions
-      .map((role) => {
-        const member = payload[role.key as TeamRoleKey]
-        const missing: string[] = []
-        if (!member.name) missing.push('姓名')
-        if (!member.phone) missing.push('手機號碼')
-        return missing.length > 0 ? `${role.label}${missing.join('、')}` : ''
-      })
-      .filter(Boolean)
-
-    if (missingRoles.length > 0) {
-      messages.push(`消防編組人員請補齊：${missingRoles.join('、')}。`)
-    }
   }
 
   return [...new Set(messages)]
@@ -518,7 +379,7 @@ const onSubmit = handleSubmit(
             {{ completionPercent }}%
           </span>
         </h1>
-        <p class="mt-1 text-sm text-gray-500">依活動期間上傳消防文件與編組資料。</p>
+        <p class="mt-1 text-sm text-gray-500">請上傳活動的消防防護計畫檔案。</p>
       </div>
       <div class="flex items-center gap-3">
         <span v-if="isSaving" class="text-xs text-gray-400">儲存中...</span>
@@ -576,22 +437,21 @@ const onSubmit = handleSubmit(
             <p v-else class="mt-1 text-sm font-semibold text-gray-900">-</p>
           </div>
 
-          <div
-            class="rounded-lg border px-4 py-3 sm:col-span-2"
-            :class="requiresFireTeam ? 'border-amber-200 bg-amber-50' : 'border-teal-200 bg-teal-50'"
-          >
-            <p class="text-sm font-medium" :class="requiresFireTeam ? 'text-amber-800' : 'text-teal-800'">
-              {{ activityStatusTitle }}
-            </p>
-            <p class="mt-1 text-xs" :class="requiresFireTeam ? 'text-amber-700' : 'text-teal-700'">
-              {{ activityStatusMessage }}
-            </p>
-          </div>
         </div>
       </FormSection>
 
       <FormSection title="消防文件上傳" :collapsible="false">
         <FormField label="消防防護計畫檔案" name="evacuationPlanFileId" access-key="fire-protection.evacuation-plan" required>
+          <template #action>
+            <a
+              href="/templates/fire-protection-plan-template.docx"
+              download="消防防護計畫範本.docx"
+              class="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-teal-700 underline decoration-teal-300 underline-offset-4 transition-colors hover:text-teal-800 hover:decoration-teal-500"
+            >
+              <LucideDownload class="h-4 w-4" />
+              下載〈消防防護計畫範本〉
+            </a>
+          </template>
           <FileUpload
             v-model="evacuationPlanFileId.value.value"
             :application-id="applicationId"
@@ -603,62 +463,6 @@ const onSubmit = handleSubmit(
           />
         </FormField>
 
-        <FormField
-          v-if="requiresFireTeam"
-          access-key="fire-protection.personnel-deployment"
-          label="消防編組人員配置圖"
-          name="personnelDeploymentFileId"
-          required
-        >
-          <FileUpload
-            v-model="personnelDeploymentFileId.value.value"
-            :application-id="applicationId"
-            accept=".pdf,.jpg,.jpeg,.png"
-            :max-size="10 * 1024 * 1024"
-            label="上傳消防編組人員配置圖"
-            @preview="openPdfPreview"
-            @download="downloadUploadedFile"
-          />
-        </FormField>
-      </FormSection>
-
-      <FormSection
-        v-if="requiresFireTeam"
-        title="消防編組人員"
-        access-key="fire-protection.fire-team"
-        description="活動期間連續超過 7 天，以下消防編組人員皆為必填。"
-        :collapsible="false"
-      >
-        <div class="overflow-x-auto">
-          <table class="w-full text-sm">
-            <thead>
-              <tr class="border-b border-gray-200">
-                <th class="w-32 px-3 py-2 text-left font-medium text-gray-600">職位</th>
-                <th class="min-w-40 px-3 py-2 text-left font-medium text-gray-600">姓名 <span class="text-error">*</span></th>
-                <th class="min-w-44 px-3 py-2 text-left font-medium text-gray-600">手機號碼 <span class="text-error">*</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="role in teamRoles" :key="role.key" class="border-b border-gray-100">
-                <td class="px-3 py-3 font-medium text-gray-700">{{ role.label }}</td>
-                <td class="px-3 py-2">
-                  <input
-                    v-model="role.nameField.value.value"
-                    type="text"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  />
-                </td>
-                <td class="px-3 py-2">
-                  <input
-                    v-model="role.phoneField.value.value"
-                    type="tel"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
       </FormSection>
 
     </form>

@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import { getVenueById } from '~~/shared/constants/venues'
 import { isAvailableFireIsolationDateTime } from '~~/shared/utils/fire-isolation-progress'
-import {
-  fireProtectionTeamRoleKeys,
-  requiresFireProtectionTeam,
-} from '~~/shared/utils/fire-protection-progress'
 import { isHalfHourDateTime } from '~~/shared/utils/inspection-progress'
 import { vehicleRuleKeys } from '~~/shared/utils/vehicle-progress'
 import {
@@ -168,8 +164,6 @@ const hasOutdoorVenue = computed(() => selectedVenueIds.value.some(
 const hasOutdoorInstallations = computed(() =>
   application.value?.outdoor?.hasOutdoorInstallations === 'yes',
 )
-const requiresFireTeam = computed(() => requiresFireProtectionTeam(basicInfo.value))
-
 const electricityCapabilities = computed(() => {
   const venues = venuePowerData.value?.venues ?? []
   const hasLargeConnector = (venue: ElectricityVenueCapability) =>
@@ -392,13 +386,16 @@ function formatLicensePlates(value: unknown) {
   return value.map((plate, index) => {
     if (typeof plate === 'string') return `${index + 1}. ${plate}`
     if (!isRecord(plate)) return ''
-    return `${index + 1}. ${String(plate.plateNumber ?? '—')}｜${String(plate.name ?? '—')}`
+    return `${index + 1}. ${String(plate.plateNumber ?? '—')}`
   }).filter(Boolean).join('\n')
 }
 
 function completeLicensePlates(value: unknown) {
   if (!Array.isArray(value) || value.length === 0) return false
-  return value.every(plate => isRecord(plate) && hasText(plate.plateNumber) && hasText(plate.name))
+  return value.every(plate =>
+    (typeof plate === 'string' && hasText(plate))
+    || (isRecord(plate) && hasText(plate.plateNumber)),
+  )
 }
 
 function formatLabeledRecord(value: unknown, labels: Record<string, string>) {
@@ -416,15 +413,6 @@ function formatFireReasons(value: unknown) {
     smokeAndFlash: '煙霧或閃光特效',
     other: '其他原因',
   })
-}
-
-function formatFireTeamMember(value: unknown) {
-  if (!isRecord(value)) return ''
-  return `${String(value.name ?? '—')}｜${String(value.phone ?? '—')}`
-}
-
-function completeFireTeamMember(value: unknown) {
-  return isRecord(value) && hasText(value.name) && hasText(value.phone)
 }
 
 function sectionContext(sectionKey: keyof ApplicationPayload): PreviewFieldContext {
@@ -476,14 +464,6 @@ function requiredWhen(path: string, expected: unknown) {
 
 function visibleWhen(path: string, expected: unknown) {
   return (context: PreviewFieldContext) => getValueByPath(context.sectionData, path) === expected
-}
-
-const fireTeamRoleLabels: Record<string, string> = {
-  commander: '總指揮',
-  viceCommander: '副總指揮',
-  reporterLeader: '通報班班長',
-  firefighterLeader: '滅火班班長',
-  guideLeader: '避難引導班班長',
 }
 
 const venueSafetyChecklistLabels: Record<string, string> = {
@@ -644,7 +624,9 @@ const sectionDefinitions: PreviewSectionDefinition[] = [
     fields: [
       { key: 'needsVehicleAccess', label: '是否需要車輛進出園區', kind: 'choice', required: true },
       { key: 'vehicleRules', label: '車輛進出規定確認', required: requiredWhen('needsVehicleAccess', true), visible: visibleWhen('needsVehicleAccess', true), complete: completeVehicleRules, format: formatVehicleRules, fullWidth: true },
-      { key: 'licensePlates', label: '車牌資料（車牌號碼｜申請人姓名）', required: requiredWhen('needsVehicleAccess', true), visible: visibleWhen('needsVehicleAccess', true), complete: completeLicensePlates, format: formatLicensePlates, fullWidth: true },
+      { key: 'responsiblePerson', label: '車輛負責人員', required: requiredWhen('needsVehicleAccess', true), visible: visibleWhen('needsVehicleAccess', true) },
+      { key: 'contactPhone', label: '聯絡電話', required: requiredWhen('needsVehicleAccess', true), visible: visibleWhen('needsVehicleAccess', true) },
+      { key: 'licensePlates', label: '車牌號碼', required: requiredWhen('needsVehicleAccess', true), visible: visibleWhen('needsVehicleAccess', true), complete: completeLicensePlates, format: formatLicensePlates, fullWidth: true },
     ],
   },
   {
@@ -654,18 +636,7 @@ const sectionDefinitions: PreviewSectionDefinition[] = [
     fields: [
       { key: 'activityName', label: '活動名稱' },
       { key: 'activityLocation', label: '活動地點' },
-      { key: 'maxCapacity', label: '容留人數上限' },
-      { key: 'constructionCompany', label: '施工廠商' },
       { key: 'evacuationPlanFileId', label: '消防防護計畫檔案', kind: 'file', required: true },
-      { key: 'personnelDeploymentFileId', label: '消防編組人員配置圖', kind: 'file', required: () => requiresFireTeam.value, visible: () => requiresFireTeam.value },
-      ...fireProtectionTeamRoleKeys.map(key => ({
-        key,
-        label: fireTeamRoleLabels[key],
-        required: () => requiresFireTeam.value,
-        visible: () => requiresFireTeam.value,
-        complete: completeFireTeamMember,
-        format: formatFireTeamMember,
-      })),
     ],
   },
   {

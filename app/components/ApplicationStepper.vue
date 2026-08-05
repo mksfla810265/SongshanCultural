@@ -18,10 +18,7 @@ import { calculateActivityFlowCompletionPercent } from '~~/shared/utils/activity
 import { calculateBasicInfoCompletionPercent } from '~~/shared/utils/basic-info-progress'
 import { calculateElectricityCompletionPercent } from '~~/shared/utils/electricity-progress'
 import { calculateFireIsolationCompletionPercent } from '~~/shared/utils/fire-isolation-progress'
-import {
-  calculateFireProtectionCompletionPercent,
-  requiresFireProtectionTeam,
-} from '~~/shared/utils/fire-protection-progress'
+import { calculateFireProtectionCompletionPercent } from '~~/shared/utils/fire-protection-progress'
 import { calculateInspectionCompletionPercent } from '~~/shared/utils/inspection-progress'
 import { calculateInsuranceCompletionPercent } from '~~/shared/utils/insurance-progress'
 import { calculatePersonnelCompletionPercent } from '~~/shared/utils/personnel-progress'
@@ -217,7 +214,6 @@ function calculateCompletionPercent(
   data: Record<string, unknown> | undefined,
   venueIds: string[],
   hasOutdoor: boolean,
-  requiresFireTeam: boolean,
 ) {
   if (!data || Object.keys(data).length === 0) return 0
   if (key === 'activity-flow') return calculateActivityFlowCompletionPercent(data)
@@ -225,7 +221,7 @@ function calculateCompletionPercent(
   if (key === 'electricity') return calculateElectricityCompletionPercent(data)
   if (key === 'fire-isolation') return calculateFireIsolationCompletionPercent(data)
   if (key === 'fire-protection') {
-    return calculateFireProtectionCompletionPercent(data, requiresFireTeam)
+    return calculateFireProtectionCompletionPercent(data)
   }
   if (key === 'inspection') {
     return calculateInspectionCompletionPercent(data, { hasOutdoor })
@@ -258,7 +254,6 @@ const stepProgress = computed<Record<string, number>>(() => {
     ? basicInfo.venueIds.filter((venueId): venueId is string => typeof venueId === 'string')
     : []
   const hasOutdoor = sectionData.value.outdoor?.hasOutdoorInstallations === 'yes'
-  const requiresFireTeam = requiresFireProtectionTeam(basicInfo)
 
   return Object.fromEntries(
     Object.entries(progressSchemas).map(([key, schema]) => [
@@ -269,7 +264,6 @@ const stepProgress = computed<Record<string, number>>(() => {
         sectionData.value[key],
         venueIds,
         hasOutdoor,
-        requiresFireTeam,
       ),
     ]),
   )

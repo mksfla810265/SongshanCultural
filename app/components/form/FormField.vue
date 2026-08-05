@@ -48,18 +48,22 @@ function blockReadonlyInteraction(event: Event) {
     @dragover.capture="blockReadonlyInteraction"
     @drop.capture="blockReadonlyInteraction"
   >
-    <label
-      v-if="label"
-      :for="name"
-      class="block text-sm font-medium text-neutral-700"
-    >
-      {{ label }}
-      <span v-if="required" class="text-error">*</span>
-      <span v-if="accessLocked" class="ml-2 inline-flex items-center gap-1 text-xs font-normal text-amber-700">
-        <LucideLock class="size-3" />
-        已鎖定
-      </span>
-    </label>
+    <div v-if="label || $slots.action" class="flex items-start justify-between gap-3">
+      <label
+        v-if="label"
+        :for="name"
+        class="block text-sm font-medium text-neutral-700"
+      >
+        {{ label }}
+        <span v-if="required" class="text-error">*</span>
+        <span v-if="accessLocked" class="ml-2 inline-flex items-center gap-1 text-xs font-normal text-amber-700">
+          <LucideLock class="size-3" />
+          已鎖定
+        </span>
+      </label>
+
+      <slot name="action" />
+    </div>
 
     <slot />
 

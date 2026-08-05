@@ -84,8 +84,6 @@ export const FORM_ACCESS_PAGES: FormAccessPageDefinition[] = [
     label: '消防防護',
     blocks: [
       { key: 'fire-protection.evacuation-plan', label: '消防防護計畫檔案' },
-      { key: 'fire-protection.personnel-deployment', label: '消防編組人員配置檔案' },
-      { key: 'fire-protection.fire-team', label: '消防編組人員' },
     ],
   },
   {
@@ -107,7 +105,7 @@ export const FORM_ACCESS_PAGES: FormAccessPageDefinition[] = [
     blocks: [
       { key: 'vehicle.demand', label: '車輛進出需求' },
       { key: 'vehicle.rules', label: '車輛進場規範' },
-      { key: 'vehicle.license-plates', label: '車牌號碼' },
+      { key: 'vehicle.license-plates', label: '車輛聯絡及車牌資料' },
     ],
   },
   {

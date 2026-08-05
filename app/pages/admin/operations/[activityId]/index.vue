@@ -48,16 +48,16 @@ interface ActivityDetail {
     phone?: string | null
   } | null
   vehicle?: {
+    responsiblePerson?: string | null
+    contactPhone?: string | null
     licensePlates?: Array<string | {
       plateNumber?: string
-      name?: string
     }>
     updatedAt?: string | null
   }
   vehicleUpdatedAt?: string | null
   licensePlates?: Array<string | {
     plateNumber?: string
-    name?: string
   }>
   coordinationMeeting?: CoordinationMeeting
   caseProgress?: ActivityCaseProgress
@@ -66,10 +66,11 @@ interface ActivityDetail {
 
 type LicensePlateSource = Array<string | {
   plateNumber?: string
-  name?: string
 }>
 
 interface VehicleSection {
+  responsiblePerson?: string | null
+  contactPhone?: string | null
   licensePlates?: LicensePlateSource
   updatedAt?: string | null
   updated_at?: string | null
@@ -145,6 +146,30 @@ const personnelRows = computed(() => {
 })
 
 const licensePlateRows = computed(() => normalizeLicensePlates(getLicensePlateSource()))
+
+const vehicleContact = computed(() => {
+  const vehiclePayload = vehicleSection.value
+  const vehicleData = vehiclePayload?.data
+
+  return {
+    responsiblePerson: (
+      activity.value?.vehicle?.responsiblePerson
+      ?? vehiclePayload?.responsiblePerson
+      ?? vehiclePayload?.vehicle?.responsiblePerson
+      ?? vehicleData?.responsiblePerson
+      ?? vehicleData?.vehicle?.responsiblePerson
+      ?? ''
+    ).trim(),
+    contactPhone: (
+      activity.value?.vehicle?.contactPhone
+      ?? vehiclePayload?.contactPhone
+      ?? vehiclePayload?.vehicle?.contactPhone
+      ?? vehicleData?.contactPhone
+      ?? vehicleData?.vehicle?.contactPhone
+      ?? ''
+    ).trim(),
+  }
+})
 
 const hasLicensePlates = computed(() => licensePlateRows.value.length > 0)
 
@@ -256,6 +281,15 @@ async function downloadLicensePlates() {
   ]
   const workbook = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(workbook, worksheet, 'license_plates')
+  const contactWorksheet = XLSX.utils.aoa_to_sheet([
+    ['responsible_person', vehicleContact.value.responsiblePerson],
+    ['contact_phone', vehicleContact.value.contactPhone],
+  ])
+  contactWorksheet['!cols'] = [
+    { wch: 22 },
+    { wch: 24 },
+  ]
+  XLSX.utils.book_append_sheet(workbook, contactWorksheet, 'contact_info')
   const data = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' })
   const blob = new Blob([data], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -555,6 +589,10 @@ async function saveMeetingTime() {
             <p class="mt-1 text-sm text-gray-500">
               {{ hasLicensePlates ? `共 ${licensePlateRows.length} 筆車牌資料` : '尚無已填寫車牌資料' }}
             </p>
+            <div v-if="hasLicensePlates" class="mt-2 space-y-0.5 text-xs text-gray-500">
+              <p>車輛負責人員：{{ vehicleContact.responsiblePerson || '-' }}</p>
+              <p>聯絡電話：{{ vehicleContact.contactPhone || '-' }}</p>
+            </div>
             <p v-if="hasLicensePlates && licensePlateUpdatedAt" class="mt-1 text-xs text-gray-400">
               最後更新：{{ licensePlateUpdatedAtText }}
             </p>

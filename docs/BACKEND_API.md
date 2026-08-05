@@ -600,9 +600,10 @@ POST /applications/{id}/copy
     violationPenalty: boolean
     vehicleManagementGuidelines: boolean
   }
+  responsiblePerson: string
+  contactPhone: string
   licensePlates: Array<{
     plateNumber: string
-    name: string
   }>
 }
 ```
@@ -613,20 +614,9 @@ POST /applications/{id}/copy
 {
   activityName?: string
   activityLocation?: string
-  maxCapacity: number
-  constructionCompany?: string
-  commander: { name: string; phone: string }
-  viceCommander: { name: string; phone: string }
-  reporterLeader: { name: string; phone: string }
-  firefighterLeader: { name: string; phone: string }
-  guideLeader: { name: string; phone: string }
-  emergencyContact: { name: string; phone: string }
-  hardwareManager: { name: string; phone: string }
   evacuationPlanFileId?: string
   fireExtinguisherPlacement: boolean  // 必須 true
   minFireExtinguishers?: number
-  personnelDeploymentFileId?: string
-  guideTeamConfirm: boolean
 }
 ```
 
