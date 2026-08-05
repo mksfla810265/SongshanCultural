@@ -25,11 +25,6 @@ interface AssignedActivity {
   applicationStatus?: string
   activityName?: string
   organizationName?: string
-  account?: string
-  loginAccount?: string
-  password?: string
-  temporaryPassword?: string
-  initialPassword?: string
   applicant?: {
     name?: string
     account?: string
@@ -70,12 +65,22 @@ interface EmailHistoryRecord {
   }
 }
 
+interface ApplicantCredentialsResponse {
+  success: boolean
+  credentials: {
+    account: string
+    password: string
+  }
+}
+
 const selectedOrganizationNames = ref<string[]>([])
 const copiedTemplateActivityId = ref('')
 const mailTemplateModalActivity = ref<AssignedActivity | null>(null)
-const mailTemplateAccountInput = ref('')
-const mailTemplatePasswordInput = ref('')
-const mailTemplateSaving = ref(false)
+const mailTemplateAccountValue = ref('')
+const mailTemplatePasswordValue = ref('')
+const mailTemplateCredentialsLoading = ref(false)
+const mailTemplateResetting = ref(false)
+const mailTemplateCopying = ref(false)
 const mailTemplateError = ref('')
 const emailHistoryModalActivity = ref<AssignedActivity | null>(null)
 const emailHistoryRecords = ref<EmailHistoryRecord[]>([])
@@ -94,16 +99,26 @@ const mailTemplatePreview = computed(() => {
   if (!mailTemplateModalActivity.value) return ''
   return buildMailTemplate(
     mailTemplateModalActivity.value,
-    mailTemplateAccountInput.value,
-    mailTemplatePasswordInput.value,
+    mailTemplateAccountValue.value,
+    mailTemplatePasswordValue.value,
   )
 })
 
 const hasMailTemplateCredential = computed(() =>
-  Boolean(mailTemplateAccountInput.value.trim() && mailTemplatePasswordInput.value.trim()),
+  Boolean(mailTemplateAccountValue.value.trim() && mailTemplatePasswordValue.value.trim()),
 )
 
-const canCopyMailTemplate = computed(() => hasMailTemplateCredential.value && !mailTemplateSaving.value)
+const mailTemplateBusy = computed(() => mailTemplateResetting.value || mailTemplateCopying.value)
+const canResetApplicantPassword = computed(() =>
+  Boolean(mailTemplateModalActivity.value)
+  && !mailTemplateCredentialsLoading.value
+  && !mailTemplateBusy.value,
+)
+const canCopyMailTemplate = computed(() =>
+  hasMailTemplateCredential.value
+  && !mailTemplateCredentialsLoading.value
+  && !mailTemplateBusy.value,
+)
 
 const { data: rawActivities, status, error, refresh: refreshActivities } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
   default: () => [],
@@ -282,67 +297,11 @@ async function toggleActivityApproval(activity: AssignedActivity) {
   }
 }
 
-function normalizedKey(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9]/g, '')
-}
-
-function findStringByKeys(source: unknown, keys: string[], seen = new Set<unknown>()): string {
-  if (!source || typeof source !== 'object') return ''
-  if (seen.has(source)) return ''
-  seen.add(source)
-
-  const normalizedKeys = new Set(keys.map(normalizedKey))
-  const record = source as Record<string, unknown>
-
-  for (const [key, value] of Object.entries(record)) {
-    if (normalizedKeys.has(normalizedKey(key)) && typeof value === 'string' && value.trim()) {
-      return value.trim()
-    }
-  }
-
-  for (const value of Object.values(record)) {
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        const matched = findStringByKeys(item, keys, seen)
-        if (matched) return matched
-      }
-      continue
-    }
-
-    const matched = findStringByKeys(value, keys, seen)
-    if (matched) return matched
-  }
-
-  return ''
-}
-
 function mailTemplateAccount(activity: AssignedActivity) {
-  return findStringByKeys(activity, [
-    'loginAccount',
-    'login_account',
-    'account',
-  ])
+  return activity.applicant?.account?.trim() ?? ''
 }
 
-function mailTemplatePassword(activity: AssignedActivity) {
-  return findStringByKeys(activity, [
-    'temporaryPassword',
-    'temporary_password',
-    'tempPassword',
-    'temp_password',
-    'initialPassword',
-    'initial_password',
-    'defaultPassword',
-    'default_password',
-    'generatedPassword',
-    'generated_password',
-    'plainPassword',
-    'plain_password',
-    'password',
-  ])
-}
-
-function buildMailTemplate(activity: AssignedActivity, accountValue = mailTemplateAccount(activity), passwordValue = mailTemplatePassword(activity)) {
+function buildMailTemplate(activity: AssignedActivity, accountValue = mailTemplateAccount(activity), passwordValue = '') {
   const organizationName = activity.organizationName?.trim() || '活動單位'
   const account = accountValue.trim()
   const password = passwordValue.trim()
@@ -378,22 +337,43 @@ function fallbackCopyText(text: string) {
   document.body.removeChild(textarea)
 }
 
-function openMailTemplateModal(activity: AssignedActivity) {
+async function openMailTemplateModal(activity: AssignedActivity) {
   if (import.meta.server) return
 
   mailTemplateModalActivity.value = activity
-  mailTemplateAccountInput.value = mailTemplateAccount(activity)
-  mailTemplatePasswordInput.value = mailTemplatePassword(activity)
+  mailTemplateAccountValue.value = mailTemplateAccount(activity)
+  mailTemplatePasswordValue.value = ''
   mailTemplateError.value = ''
   copiedTemplateActivityId.value = ''
+  mailTemplateCredentialsLoading.value = true
+
+  try {
+    const response = await $fetch<ApplicantCredentialsResponse>(
+      `/api/admin/venue-ops/activities/${activity.id}/applicant-password`,
+    )
+
+    if (mailTemplateModalActivity.value?.id !== activity.id) return
+
+    mailTemplateAccountValue.value = response.credentials.account
+    mailTemplatePasswordValue.value = response.credentials.password
+  } catch {
+    if (mailTemplateModalActivity.value?.id !== activity.id) return
+
+    mailTemplateError.value = '目前無法載入活動單位帳密，請稍後再試。'
+  } finally {
+    if (mailTemplateModalActivity.value?.id === activity.id) {
+      mailTemplateCredentialsLoading.value = false
+    }
+  }
 }
 
 function closeMailTemplateModal(force = false) {
-  if (mailTemplateSaving.value && !force) return
+  if (mailTemplateBusy.value && !force) return
 
   mailTemplateModalActivity.value = null
-  mailTemplateAccountInput.value = ''
-  mailTemplatePasswordInput.value = ''
+  mailTemplateAccountValue.value = ''
+  mailTemplatePasswordValue.value = ''
+  mailTemplateCredentialsLoading.value = false
   mailTemplateError.value = ''
 }
 
@@ -514,51 +494,60 @@ async function confirmDeleteEmailHistory() {
   }
 }
 
-async function copyMailTemplate() {
-  if (import.meta.server || !mailTemplateModalActivity.value || mailTemplateSaving.value) return
-
-  const account = mailTemplateAccountInput.value.trim()
-  const password = mailTemplatePasswordInput.value.trim()
-
-  if (!account || !password) {
-    mailTemplateError.value = '請輸入活動單位帳號與密碼。'
-    return
-  }
+async function resetApplicantPassword() {
+  if (import.meta.server || !canResetApplicantPassword.value || !mailTemplateModalActivity.value) return
 
   const activity = mailTemplateModalActivity.value
-  const template = buildMailTemplate(activity, account, password)
-
-  mailTemplateSaving.value = true
+  mailTemplateResetting.value = true
   mailTemplateError.value = ''
 
   try {
-    await $fetch(`/api/admin/venue-ops/activities/${activity.id}/applicant-password`, {
-      method: 'POST',
-      body: {
-        account,
-        password,
+    const response = await $fetch<ApplicantCredentialsResponse>(
+      `/api/admin/venue-ops/activities/${activity.id}/applicant-password`,
+      {
+        method: 'POST',
       },
-    })
+    )
 
+    if (mailTemplateModalActivity.value?.id !== activity.id) return
+
+    mailTemplateAccountValue.value = response.credentials.account
+    mailTemplatePasswordValue.value = response.credentials.password
+    notificationStore.add('success', '密碼已重置', '信件預覽已更新為最新密碼。', 2500)
+    await refreshActivities()
+  } catch {
+    mailTemplateError.value = '目前無法重置活動單位密碼，請稍後再試。'
+    notificationStore.add('error', '重置失敗', mailTemplateError.value)
+  } finally {
+    mailTemplateResetting.value = false
+  }
+}
+
+async function copyMailTemplate() {
+  if (import.meta.server || !canCopyMailTemplate.value || !mailTemplateModalActivity.value) return
+
+  const activity = mailTemplateModalActivity.value
+  mailTemplateCopying.value = true
+  mailTemplateError.value = ''
+
+  try {
     if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(template)
+      await navigator.clipboard.writeText(mailTemplatePreview.value)
     } else {
-      fallbackCopyText(template)
+      fallbackCopyText(mailTemplatePreview.value)
     }
 
-    mailTemplatePasswordInput.value = password
     copiedTemplateActivityId.value = activity.id
-    await refreshActivities()
-    notificationStore.add('success', '信件模板已複製', '活動單位帳號密碼已同步更新，可直接貼到 email 內文。', 2500)
+    notificationStore.add('success', '信件模板已複製', '可直接貼到 email 內文。', 2500)
     closeMailTemplateModal(true)
     window.setTimeout(() => {
       copiedTemplateActivityId.value = ''
     }, 2500)
   } catch (error: any) {
-    mailTemplateError.value = error?.data?.message || error?.message || '同步帳密或複製模板失敗，請稍後再試。'
-    notificationStore.add('error', '同步失敗', mailTemplateError.value)
+    mailTemplateError.value = error?.data?.message || error?.message || '複製信件模板失敗，請稍後再試。'
+    notificationStore.add('error', '複製失敗', mailTemplateError.value)
   } finally {
-    mailTemplateSaving.value = false
+    mailTemplateCopying.value = false
   }
 }
 
@@ -753,7 +742,7 @@ async function copyMailTemplate() {
           class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-6"
           @click.self="closeMailTemplateModal"
         >
-          <div class="modal-panel max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-lg bg-white shadow-2xl ring-1 ring-black/5">
+          <div class="modal-panel max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white shadow-2xl ring-1 ring-black/5">
             <div class="border-b border-gray-100 px-6 py-5">
               <div class="flex items-start justify-between gap-4">
                 <div>
@@ -778,63 +767,34 @@ async function copyMailTemplate() {
               </div>
             </div>
 
-            <div class="grid gap-0 lg:grid-cols-[22rem_1fr]">
-              <div class="border-b border-gray-100 bg-gray-50/80 px-6 py-5 lg:border-b-0 lg:border-r">
-                <div class="space-y-4">
+            <div class="px-6 py-5">
+              <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+                <div class="flex items-center justify-between border-b border-gray-100 bg-white px-4 py-3">
                   <div>
-                    <label class="mb-1.5 block text-sm font-medium text-gray-700">帳號</label>
-                    <div class="relative">
-                      <LucideUserRound class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                      <input
-                        v-model="mailTemplateAccountInput"
-                        type="text"
-                        class="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-9 pr-3 text-sm text-gray-900 shadow-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                        placeholder="請輸入帳號"
-                      >
-                    </div>
+                    <p class="text-sm font-semibold text-gray-900">信件預覽</p>
                   </div>
-
-                  <div>
-                    <label class="mb-1.5 block text-sm font-medium text-gray-700">密碼</label>
-                    <div class="relative">
-                      <LucideKeyRound class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-                      <input
-                        v-model="mailTemplatePasswordInput"
-                        type="text"
-                        class="w-full rounded-md border border-gray-300 bg-white py-2.5 pl-9 pr-3 text-sm text-gray-900 shadow-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                        placeholder="請輸入密碼"
-                      >
-                    </div>
-                  </div>
-
-                  <div class="rounded-md border px-3 py-2.5 text-sm" :class="hasMailTemplateCredential ? 'border-teal-100 bg-teal-50 text-teal-800' : 'border-amber-100 bg-amber-50 text-amber-800'">
-                    <div class="flex items-start gap-2">
-                      <LucideCheckCircle2 v-if="hasMailTemplateCredential" class="mt-0.5 h-4 w-4 shrink-0" />
-                      <LucideAlertCircle v-else class="mt-0.5 h-4 w-4 shrink-0" />
-                      <p>{{ hasMailTemplateCredential ? '帳號密碼已填寫，複製前會同步更新活動單位帳密。' : '請補上帳號與密碼後再複製。' }}</p>
-                    </div>
-                  </div>
-
-                  <p v-if="mailTemplateError" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                    {{ mailTemplateError }}
-                  </p>
                 </div>
+                <textarea
+                  :value="mailTemplatePreview"
+                  :aria-busy="mailTemplateCredentialsLoading"
+                  readonly
+                  rows="12"
+                  class="block w-full resize-none border-0 bg-slate-50 px-4 py-4 text-sm leading-7 text-gray-800 focus:outline-none focus:ring-0"
+                />
               </div>
 
-              <div class="px-6 py-5">
-                <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
-                  <div class="flex items-center justify-between border-b border-gray-100 bg-white px-4 py-3">
-                    <div>
-                      <p class="text-sm font-semibold text-gray-900">信件預覽</p>
-                    </div>
-                  </div>
-                  <textarea
-                    :value="mailTemplatePreview"
-                    readonly
-                    rows="12"
-                    class="block w-full resize-none border-0 bg-slate-50 px-4 py-4 text-sm leading-7 text-gray-800 focus:outline-none focus:ring-0"
-                  />
+              <div class="mt-3 space-y-2">
+                <div v-if="mailTemplateCredentialsLoading" class="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
+                  <LucideLoader2 class="h-4 w-4 animate-spin" />
+                  正在載入帳號密碼
                 </div>
+                <div v-else-if="!hasMailTemplateCredential && !mailTemplateError" class="flex items-start gap-2 rounded-md border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  <LucideAlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+                  <p>目前沒有可顯示的帳號密碼，請先重置密碼。</p>
+                </div>
+                <p v-if="mailTemplateError" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  {{ mailTemplateError }}
+                </p>
               </div>
             </div>
 
@@ -842,10 +802,20 @@ async function copyMailTemplate() {
               <button
                 type="button"
                 class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-                :disabled="mailTemplateSaving"
+                :disabled="mailTemplateBusy"
                 @click="closeMailTemplateModal"
               >
                 取消
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center justify-center gap-2 rounded-md border border-amber-300 bg-white px-4 py-2 text-sm font-medium text-amber-800 shadow-sm hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="!canResetApplicantPassword"
+                @click="resetApplicantPassword"
+              >
+                <LucideLoader2 v-if="mailTemplateResetting" class="h-4 w-4 animate-spin" />
+                <LucideRefreshCw v-else class="h-4 w-4" />
+                {{ mailTemplateResetting ? '重置中' : '重置密碼' }}
               </button>
               <button
                 type="button"
@@ -853,9 +823,9 @@ async function copyMailTemplate() {
                 :disabled="!canCopyMailTemplate"
                 @click="copyMailTemplate"
               >
-                <LucideLoader2 v-if="mailTemplateSaving" class="h-4 w-4 animate-spin" />
+                <LucideLoader2 v-if="mailTemplateCopying" class="h-4 w-4 animate-spin" />
                 <LucideCopy v-else class="h-4 w-4" />
-                {{ mailTemplateSaving ? '同步中' : '同步帳密並複製模板' }}
+                {{ mailTemplateCopying ? '複製中' : '複製模板' }}
               </button>
             </div>
           </div>
