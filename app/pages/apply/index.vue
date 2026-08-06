@@ -3,23 +3,17 @@ definePageMeta({
   layout: 'applicant',
 })
 
-interface ApplicationSummary {
-  id: string
-  basicInfo?: {
-    activityName?: string | null
-  } | null
-}
-
-const { user } = useAuth()
 const {
   data: applications,
   status,
   error,
   refresh,
-} = useFetch<ApplicationSummary[]>('/api/applications')
+} = useApplicantApplications()
 
 const application = computed(() => applications.value?.[0] ?? null)
-const applicantName = computed(() => user.value?.name?.trim() || '申請人')
+const organizationName = computed(
+  () => application.value?.basicInfo?.organizationName?.trim() || '申請單位',
+)
 const activityName = computed(
   () => application.value?.basicInfo?.activityName?.trim() || '活動名稱尚未設定',
 )
@@ -66,7 +60,7 @@ const activityName = computed(
 
       <div class="relative">
         <h1 class="mt-6 text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">
-          {{ applicantName }}
+          {{ organizationName }}
         </h1>
         <p class="mt-5 text-base text-gray-500">
           以下是您申請的活動

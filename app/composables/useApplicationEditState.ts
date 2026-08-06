@@ -3,6 +3,9 @@ import { EDITABLE_FORM_STEP_KEYS } from '~~/shared/constants/form-steps'
 
 interface ApplicationEditState {
   status?: string | null
+  basicInfo?: {
+    organizationName?: string | null
+  } | null
   currentRevision?: number
   submittedAt?: string | null
   formReopenedAt?: string | null

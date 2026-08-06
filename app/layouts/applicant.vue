@@ -7,6 +7,20 @@ const applicationId = computed(() => route.params.id as string | undefined)
 const isApplyLandingPage = computed(() => route.path.replace(/\/+$/, '') === '/apply')
 const showApplicationSidebar = computed(() => !isApplyLandingPage.value)
 const editState = useApplicationEditState(applicationId)
+const { data: applications } = useApplicantApplications()
+const currentApplication = computed(() => {
+  const id = applicationId.value
+  if (!id) return applications.value?.[0] ?? null
+
+  return applications.value?.find(application => application.id === id) ?? null
+})
+const navbarOrganizationName = computed(() => {
+  const detailName = editState.data.value?.basicInfo?.organizationName?.trim()
+  if (detailName) return detailName
+
+  const summaryName = currentApplication.value?.basicInfo?.organizationName?.trim()
+  return summaryName || user.value?.name?.trim() || ''
+})
 const currentSection = computed(() => route.path.split('/').filter(Boolean).at(-1) ?? null)
 const sectionLocked = computed(() => editState.isSectionLocked(currentSection.value))
 
@@ -59,8 +73,12 @@ function blockReadonlyInteraction(event: Event) {
           </NuxtLink>
         </div>
         <div class="flex items-center gap-4">
-          <span v-if="user" class="text-sm text-gray-600">
-            {{ user.name }}
+          <span
+            v-if="navbarOrganizationName"
+            class="max-w-40 truncate text-right text-sm text-gray-600 sm:max-w-xs"
+            :title="navbarOrganizationName"
+          >
+            {{ navbarOrganizationName }}
           </span>
           <button
             class="rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100"
