@@ -61,6 +61,7 @@ interface ActivityDetail {
   }>
   coordinationMeeting?: CoordinationMeeting
   caseProgress?: ActivityCaseProgress
+  fireProtectionPlanExempt?: boolean
   attachments?: ActivityAttachment[]
 }
 
@@ -541,6 +542,17 @@ async function saveMeetingTime() {
               <h3 class="text-sm font-semibold text-gray-900">附件</h3>
             </div>
 
+            <div
+              v-if="activity.fireProtectionPlanExempt"
+              class="mb-3 flex items-start gap-2 rounded-md border border-teal-200 bg-teal-50 px-3 py-2 text-teal-800"
+            >
+              <LucideCircleCheck class="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <p class="text-sm font-medium">本申請案所有場地活動期間皆未滿七日</p>
+                <p class="mt-0.5 text-xs text-teal-700">消防防護計畫檔案免上傳。</p>
+              </div>
+            </div>
+
             <div v-if="activity.attachments?.length" class="grid gap-2">
               <div
                 v-for="attachment in activity.attachments"
@@ -570,7 +582,7 @@ async function saveMeetingTime() {
               </div>
             </div>
 
-            <p v-else class="text-sm text-gray-500">尚無附件</p>
+            <p v-else-if="!activity.fireProtectionPlanExempt" class="text-sm text-gray-500">尚無附件</p>
           </div>
         </div>
       </section>

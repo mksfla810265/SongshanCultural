@@ -4,7 +4,7 @@ import UnitSignatureSet from '~/components/form/UnitSignatureSet.vue'
 
 type DocumentType = 'advisory' | 'contract'
 type ModalStep = 'type' | 'form'
-type ViolationSignatureKey = 'reinspectionPerson' | 'representative' | 'operationsInitialReviewer'
+type ViolationSignatureKey = 'reinspectionPerson' | 'representative'
 type ViolationSignatures = Record<ViolationSignatureKey, string>
 type ViolationSignatureSaved = Record<ViolationSignatureKey, boolean>
 type ViolationSignatureSavedAt = Record<ViolationSignatureKey, string | null>
@@ -40,7 +40,6 @@ interface ViolationRecord {
   description: string | null
   reinspectionPerson: string | null
   representative: string | null
-  operationsInitialReviewer: string | null
   signatures?: Partial<ViolationSignatures> | null
   signatureSaved?: Partial<ViolationSignatureSaved> | null
   signatureSavedAt?: Partial<ViolationSignatureSavedAt> | null
@@ -92,12 +91,10 @@ const printCopies = [
 const signatureKeys: ViolationSignatureKey[] = [
   'reinspectionPerson',
   'representative',
-  'operationsInitialReviewer',
 ]
 const signatureUnits = [
   { key: 'reinspectionPerson', label: '複查人員' },
   { key: 'representative', label: '履約單位代表人' },
-  { key: 'operationsInitialReviewer', label: '維運管理組 初核' },
 ]
 
 const activityEndpoint = computed(() => props.activityApiPath || `/api/admin/venue-ops/activities/${props.activityId}`)
@@ -135,7 +132,7 @@ const sections = computed(() => [
   {
     type: 'advisory' as const,
     title: '勸導單',
-    description: '依場地作業管理要點通知改善並完成三方簽名。',
+    description: '依場地作業管理要點通知改善並完成雙方簽名。',
     emptyText: '目前沒有勸導單。',
     records: advisoryRecords.value,
   },
@@ -219,7 +216,6 @@ function blankSignatures(): ViolationSignatures {
   return {
     reinspectionPerson: '',
     representative: '',
-    operationsInitialReviewer: '',
   }
 }
 
@@ -227,7 +223,6 @@ function blankSignatureSaved(): ViolationSignatureSaved {
   return {
     reinspectionPerson: false,
     representative: false,
-    operationsInitialReviewer: false,
   }
 }
 
@@ -235,7 +230,6 @@ function blankSignatureSavedAt(): ViolationSignatureSavedAt {
   return {
     reinspectionPerson: null,
     representative: null,
-    operationsInitialReviewer: null,
   }
 }
 
@@ -245,7 +239,6 @@ function normalizeSignatures(value?: Partial<ViolationSignatures> | null): Viola
   return {
     reinspectionPerson: source.reinspectionPerson || '',
     representative: source.representative || '',
-    operationsInitialReviewer: source.operationsInitialReviewer || '',
   }
 }
 
@@ -255,7 +248,6 @@ function normalizeSignatureSaved(value?: Partial<ViolationSignatureSaved> | null
   return {
     reinspectionPerson: Boolean(source.reinspectionPerson),
     representative: Boolean(source.representative),
-    operationsInitialReviewer: Boolean(source.operationsInitialReviewer),
   }
 }
 
@@ -265,7 +257,6 @@ function normalizeSignatureSavedAt(value?: Partial<ViolationSignatureSavedAt> | 
   return {
     reinspectionPerson: source.reinspectionPerson || null,
     representative: source.representative || null,
-    operationsInitialReviewer: source.operationsInitialReviewer || null,
   }
 }
 
@@ -812,7 +803,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
 
                       <section class="mt-4 space-y-3 border-t border-amber-100 pt-4">
                         <h4 class="text-sm font-semibold text-gray-900">複查與簽核人員</h4>
-                        <p v-if="!props.readOnly" class="text-xs text-gray-500">三份簽名需個別儲存，儲存後不可清除或重簽。</p>
+                        <p v-if="!props.readOnly" class="text-xs text-gray-500">兩份簽名需個別儲存，儲存後不可清除或重簽。</p>
                         <UnitSignatureSet
                           :model-value="signatureDraft(record)"
                           :units="signatureUnits"
@@ -923,7 +914,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                   <LucideMessageSquareWarning class="h-6 w-6" />
                 </div>
                 <h3 class="mt-4 text-lg font-bold text-gray-900">直接新增勸導單</h3>
-                <p class="mt-2 text-sm leading-6 text-gray-600">填寫改善期限與違規項目，建立後由三方完成簽名。</p>
+                <p class="mt-2 text-sm leading-6 text-gray-600">填寫改善期限與違規項目，建立後由雙方完成簽名。</p>
                 <span class="mt-4 inline-flex items-center gap-1 text-sm font-medium text-amber-700">
                   建立勸導單 <LucideArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
                 </span>
@@ -1190,6 +1181,12 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
           >
             <p v-if="copyIndex === 0" class="advisory-event-number">◎事件編號：{{ recordNumber(record) }}</p>
             <table class="advisory-table">
+              <colgroup>
+                <col class="advisory-label-column" />
+                <col span="2" class="advisory-content-column" />
+                <col class="advisory-label-column" />
+                <col span="2" class="advisory-content-column" />
+              </colgroup>
               <tbody>
                 <tr>
                   <th colspan="6" class="advisory-title">松山文創園區【場域管理檢查勸導單】<small>（{{ copy.label }}）</small></th>
@@ -1220,22 +1217,17 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                   <td colspan="4" class="advisory-description"><strong>說明：</strong>{{ record.description || '' }}</td>
                 </tr>
                 <tr>
-                  <th>複查人員</th>
-                  <th colspan="2">履約單位代表人</th>
-                  <th colspan="3">維運管理組 初核</th>
+                  <th colspan="3">複查人員</th>
+                  <th colspan="3">履約單位代表人</th>
                 </tr>
                 <tr class="advisory-signature-row">
-                  <td>
+                  <td colspan="3">
                     <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" alt="複查人員簽名" />
                     <span v-else>{{ legacySignerName(record, 'reinspectionPerson') }}</span>
                   </td>
-                  <td colspan="2">
+                  <td colspan="3">
                     <img v-if="signatureValue(record, 'representative')" :src="signatureValue(record, 'representative')" alt="履約單位代表人簽名" />
                     <span v-else>{{ legacySignerName(record, 'representative') }}</span>
-                  </td>
-                  <td colspan="3">
-                    <img v-if="signatureValue(record, 'operationsInitialReviewer')" :src="signatureValue(record, 'operationsInitialReviewer')" alt="維運管理組初核簽名" />
-                    <span v-else>{{ legacySignerName(record, 'operationsInitialReviewer') }}</span>
                   </td>
                 </tr>
               </tbody>
@@ -1312,9 +1304,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                     <th>部門主管決行</th>
                   </tr>
                   <tr class="contract-audit-signatures">
-                    <td>
-                      <img v-if="signatureValue(record, 'operationsInitialReviewer')" :src="signatureValue(record, 'operationsInitialReviewer')" alt="管理單位承辦人簽名" />
-                    </td>
+                    <td />
                     <td />
                     <td />
                     <td />
@@ -1442,6 +1432,14 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
     line-height: 1.25;
   }
 
+  .advisory-label-column {
+    width: 12%;
+  }
+
+  .advisory-content-column {
+    width: 19%;
+  }
+
   .advisory-table th,
   .advisory-table td {
     border: 1px solid #111;
@@ -1450,7 +1448,6 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
   }
 
   .advisory-table th {
-    width: 12%;
     text-align: center;
     font-weight: 700;
   }

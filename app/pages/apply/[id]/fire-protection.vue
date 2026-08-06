@@ -3,7 +3,10 @@ import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { fireProtectionSchema, type FireProtectionForm } from '~~/shared/schemas'
 import { getVenueById } from '~~/shared/constants/venues'
-import { calculateFireProtectionCompletionPercent } from '~~/shared/utils/fire-protection-progress'
+import {
+  calculateFireProtectionCompletionPercent,
+  isFireProtectionPlanExempt,
+} from '~~/shared/utils/fire-protection-progress'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
 
 definePageMeta({ layout: 'applicant' })
@@ -189,6 +192,10 @@ const activityPeriods = computed<ActivityPeriodDisplay[]>(() => {
   }]
 })
 
+const fireProtectionPlanExempt = computed(() =>
+  isFireProtectionPlanExempt(getBasicInfoRecord()),
+)
+
 watchEffect(() => {
   const info = basicInfo.value as Record<string, unknown> | null
   if (!info) return
@@ -236,14 +243,17 @@ watch(
 )
 
 const completionPercent = computed(() =>
-  calculateFireProtectionCompletionPercent(fireProtectionProgressData.value),
+  calculateFireProtectionCompletionPercent(
+    fireProtectionProgressData.value,
+    fireProtectionPlanExempt.value,
+  ),
 )
 
 function getValidationMessages(data: FireProtectionForm) {
   const payload = cleanFireProtectionPayload(data)
   const messages: string[] = []
 
-  if (!payload.evacuationPlanFileId) {
+  if (!fireProtectionPlanExempt.value && !payload.evacuationPlanFileId) {
     messages.push('請上傳消防防護計畫檔案。')
   }
 
@@ -329,8 +339,8 @@ async function downloadUploadedFile(file: FileInfo) {
   }
 }
 
-async function saveFn(data: FireProtectionForm) {
-  await $fetch(`/api/applications/${applicationId}/fire-protection`, {
+async function saveFn(data: FireProtectionForm, validateStep = false) {
+  await $fetch(`/api/applications/${applicationId}/fire-protection${validateStep ? '?validate=1' : ''}`, {
     method: 'PUT',
     body: cleanFireProtectionPayload(data),
   })
@@ -350,7 +360,7 @@ const onSubmit = handleSubmit(
     }
 
     try {
-      await saveFn(formValues)
+      await saveFn(formValues, true)
       await navigateTo(`/apply/${applicationId}/fire-isolation`)
     } catch (error) {
       console.error('[fire-protection] submit failed:', error)
@@ -379,7 +389,9 @@ const onSubmit = handleSubmit(
             {{ completionPercent }}%
           </span>
         </h1>
-        <p class="mt-1 text-sm text-gray-500">請上傳活動的消防防護計畫檔案。</p>
+        <p class="mt-1 text-sm text-gray-500">
+          {{ fireProtectionPlanExempt ? '所有場地活動期間皆未滿七日，不須上傳消防防護計畫檔案。' : '請上傳活動的消防防護計畫檔案。' }}
+        </p>
       </div>
       <div class="flex items-center gap-3">
         <span v-if="isSaving" class="text-xs text-gray-400">儲存中...</span>
@@ -441,7 +453,18 @@ const onSubmit = handleSubmit(
       </FormSection>
 
       <FormSection title="消防文件上傳" :collapsible="false">
-        <FormField label="消防防護計畫檔案" name="evacuationPlanFileId" access-key="fire-protection.evacuation-plan" required>
+        <div
+          v-if="fireProtectionPlanExempt"
+          class="flex items-start gap-3 rounded-lg border border-teal-200 bg-teal-50 px-4 py-3 text-teal-800"
+          role="status"
+        >
+          <LucideCircleCheck class="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <p class="text-sm font-semibold">本申請案所有場地活動期間皆未滿七日，無需上傳相關文件</p>
+          </div>
+        </div>
+
+        <FormField v-else label="消防防護計畫檔案" name="evacuationPlanFileId" access-key="fire-protection.evacuation-plan" required>
           <template #action>
             <a
               href="/templates/fire-protection-plan-template.docx"

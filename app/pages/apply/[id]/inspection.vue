@@ -3,7 +3,6 @@ import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
 import { createInspectionSchema, type InspectionForm } from '~~/shared/schemas'
-import { calculateInspectionCompletionPercent } from '~~/shared/utils/inspection-progress'
 
 definePageMeta({ layout: 'applicant' })
 
@@ -23,10 +22,7 @@ const hasAdSlot = computed(() => {
   return false
 })
 
-const validationSchema = toTypedSchema(createInspectionSchema({
-  requiresOutdoorHandover: hasOutdoor.value,
-  requiresAdSchedule: hasAdSlot.value,
-}))
+const validationSchema = toTypedSchema(createInspectionSchema())
 
 const emptyInspectionValues: InspectionForm = {
   venueHandoverTime: '',
@@ -159,13 +155,6 @@ const { isDirty, isSaving, lastSavedAt, saveNow } = useAutoSave({
   saveFn,
 })
 
-const completionPercent = computed(() =>
-  calculateInspectionCompletionPercent(inspectionProgressData.value, {
-    hasOutdoor: hasOutdoor.value,
-    hasAdSlot: hasAdSlot.value,
-  }),
-)
-
 const inspectionNoticeItems = [
   '此表由單位先行預估，實際時間以技術會議約定為主。',
   '如欲更改時間請先與維運承辦確認。',
@@ -186,10 +175,9 @@ const onSubmit = handleSubmit(async (formValues) => {
         <h1 class="flex items-center gap-3 text-2xl font-bold text-gray-900">
           園區檢核時間
           <span
-            class="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
-            :class="completionPercent >= 100 ? 'bg-success/10 text-success' : 'bg-secondary-100 text-secondary-700'"
+            class="inline-flex items-center rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-500"
           >
-            {{ completionPercent }}%
+            非必填
           </span>
         </h1>
         <p class="mt-1 text-sm text-gray-500">設定進場、檢查及撤場時間</p>
@@ -212,10 +200,9 @@ const onSubmit = handleSubmit(async (formValues) => {
       <!-- 進場階段 -->
       <FormSection title="進場階段" access-key="inspection.move-in">
         <div class="grid grid-cols-1 gap-x-5 gap-y-4 lg:grid-cols-2">
-          <FormField label="場地點交時間" name="venueHandoverTime" required help-text="最早上午 8 時">
+          <FormField label="場地點交時間" name="venueHandoverTime" help-text="最早上午 8 時">
             <FormDateTimeInput
               v-model="venueHandoverTime.value.value"
-              required
             />
           </FormField>
 
@@ -223,41 +210,35 @@ const onSubmit = handleSubmit(async (formValues) => {
             v-if="hasOutdoor"
             label="戶外裝置位置點交時間"
             name="outdoorHandoverTime"
-            help-text="有戶外裝置時需填寫"
-            required
+            help-text="有戶外裝置時可填寫"
           >
             <FormDateTimeInput
               v-model="outdoorHandoverTime.value.value"
-              required
             />
           </FormField>
 
-          <FormField label="領取設備時間" name="equipmentPickupTime" required>
+          <FormField label="領取設備時間" name="equipmentPickupTime">
             <FormDateTimeInput
               v-model="equipmentPickupTime.value.value"
-              required
             />
           </FormField>
 
-          <FormField label="接電時間" name="powerConnectionTime" required help-text="最早上午 10 時">
+          <FormField label="接電時間" name="powerConnectionTime" help-text="最早上午 10 時">
             <FormDateTimeInput
               v-model="powerConnectionTime.value.value"
-              required
             />
           </FormField>
 
-          <FormField label="接網路時間" name="networkConnectionTime" required help-text="最早上午 10 時">
+          <FormField label="接網路時間" name="networkConnectionTime" help-text="最早上午 10 時">
             <FormDateTimeInput
               v-model="networkConnectionTime.value.value"
-              required
             />
           </FormField>
 
           <template v-if="hasAdSlot">
-            <FormField label="上刊時間" name="adPublishTime" required help-text="有付費宣傳版位時需填寫">
+            <FormField label="上刊時間" name="adPublishTime" help-text="有付費宣傳版位時可填寫">
               <FormDateTimeInput
                 v-model="adPublishTime.value.value"
-                required
               />
             </FormField>
 
@@ -275,10 +256,9 @@ const onSubmit = handleSubmit(async (formValues) => {
 
       <!-- 活動期間 -->
       <FormSection title="活動期間" access-key="inspection.event">
-        <FormField label="場地安檢時間" name="safetyInspectionTime" required help-text="消防安全和動線檢核，約需 30 分鐘">
+        <FormField label="場地安檢時間" name="safetyInspectionTime" help-text="消防安全和動線檢核，約需 30 分鐘">
           <FormDateTimeInput
             v-model="safetyInspectionTime.value.value"
-            required
           />
         </FormField>
       </FormSection>
@@ -286,25 +266,22 @@ const onSubmit = handleSubmit(async (formValues) => {
       <!-- 撤場階段 -->
       <FormSection title="撤場階段" access-key="inspection.move-out">
         <div class="grid grid-cols-1 gap-x-5 gap-y-4 lg:grid-cols-2">
-          <FormField label="斷網路時間" name="networkDisconnectTime" required>
+          <FormField label="斷網路時間" name="networkDisconnectTime">
             <FormDateTimeInput
               v-model="networkDisconnectTime.value.value"
-              required
             />
           </FormField>
 
-          <FormField label="斷電時間" name="powerDisconnectTime" required help-text="斷電不影響場燈和空調">
+          <FormField label="斷電時間" name="powerDisconnectTime" help-text="斷電不影響場燈和空調">
             <FormDateTimeInput
               v-model="powerDisconnectTime.value.value"
-              required
             />
           </FormField>
 
           <template v-if="hasAdSlot">
-            <FormField label="下刊時間" name="adUnpublishTime" required>
+            <FormField label="下刊時間" name="adUnpublishTime">
               <FormDateTimeInput
                 v-model="adUnpublishTime.value.value"
-                required
               />
             </FormField>
 
@@ -318,17 +295,15 @@ const onSubmit = handleSubmit(async (formValues) => {
             </FormField>
           </template>
 
-          <FormField label="歸還設備時間" name="equipmentReturnTime" required>
+          <FormField label="歸還設備時間" name="equipmentReturnTime">
             <FormDateTimeInput
               v-model="equipmentReturnTime.value.value"
-              required
             />
           </FormField>
 
-          <FormField label="場地點回時間" name="venueReturnTime" required help-text="最晚 22 時">
+          <FormField label="場地點回時間" name="venueReturnTime" help-text="最晚 22 時">
             <FormDateTimeInput
               v-model="venueReturnTime.value.value"
-              required
             />
           </FormField>
         </div>

@@ -69,7 +69,11 @@ function formatDateTime(value: string | null | undefined) {
 <template>
   <div
     class="grid items-start gap-4"
-    :class="units.length === 4 ? 'md:grid-cols-2 xl:grid-cols-4' : 'md:grid-cols-2 xl:grid-cols-3'"
+    :class="units.length === 2
+      ? 'md:grid-cols-2'
+      : units.length === 4
+        ? 'md:grid-cols-2 xl:grid-cols-4'
+        : 'md:grid-cols-2 xl:grid-cols-3'"
   >
     <div
       v-for="unit in units"

@@ -105,7 +105,7 @@ export const FORM_STEPS: FormStep[] = [
     key: 'inspection',
     label: '場地檢查',
     path: '/apply/inspection',
-    required: true,
+    required: false,
   },
   {
     key: 'faq',

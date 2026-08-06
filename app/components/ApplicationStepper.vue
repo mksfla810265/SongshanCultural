@@ -18,7 +18,10 @@ import { calculateActivityFlowCompletionPercent } from '~~/shared/utils/activity
 import { calculateBasicInfoCompletionPercent } from '~~/shared/utils/basic-info-progress'
 import { calculateElectricityCompletionPercent } from '~~/shared/utils/electricity-progress'
 import { calculateFireIsolationCompletionPercent } from '~~/shared/utils/fire-isolation-progress'
-import { calculateFireProtectionCompletionPercent } from '~~/shared/utils/fire-protection-progress'
+import {
+  calculateFireProtectionCompletionPercent,
+  isFireProtectionPlanExempt,
+} from '~~/shared/utils/fire-protection-progress'
 import { calculateInspectionCompletionPercent } from '~~/shared/utils/inspection-progress'
 import { calculateInsuranceCompletionPercent } from '~~/shared/utils/insurance-progress'
 import { calculatePersonnelCompletionPercent } from '~~/shared/utils/personnel-progress'
@@ -212,19 +215,23 @@ function calculateCompletionPercent(
   key: string,
   schema: ZodObject<ZodRawShape>,
   data: Record<string, unknown> | undefined,
+  basicInfo: Record<string, unknown>,
   venueIds: string[],
   hasOutdoor: boolean,
 ) {
+  if (key === 'fire-protection') {
+    return calculateFireProtectionCompletionPercent(
+      data,
+      isFireProtectionPlanExempt(basicInfo),
+    )
+  }
   if (!data || Object.keys(data).length === 0) return 0
   if (key === 'activity-flow') return calculateActivityFlowCompletionPercent(data)
   if (key === 'basic-info') return calculateBasicInfoCompletionPercent(data)
   if (key === 'electricity') return calculateElectricityCompletionPercent(data)
   if (key === 'fire-isolation') return calculateFireIsolationCompletionPercent(data)
-  if (key === 'fire-protection') {
-    return calculateFireProtectionCompletionPercent(data)
-  }
   if (key === 'inspection') {
-    return calculateInspectionCompletionPercent(data, { hasOutdoor })
+    return calculateInspectionCompletionPercent()
   }
   if (key === 'insurance') return calculateInsuranceCompletionPercent(data)
   if (key === 'personnel') return calculatePersonnelCompletionPercent(data)
@@ -262,6 +269,7 @@ const stepProgress = computed<Record<string, number>>(() => {
         key,
         schema,
         sectionData.value[key],
+        basicInfo ?? {},
         venueIds,
         hasOutdoor,
       ),
@@ -412,6 +420,13 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
           class="h-3.5 w-3.5 shrink-0 text-gray-400"
           aria-label="此項目目前已鎖定"
         />
+
+        <span
+          v-else-if="step.key === 'inspection'"
+          class="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500"
+        >
+          非必填
+        </span>
 
         <span
           v-else-if="shouldShowProgress(step.key)"

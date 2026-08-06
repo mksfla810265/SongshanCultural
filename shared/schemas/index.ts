@@ -12,5 +12,4 @@ export {
   createInspectionSchema,
   inspectionSchema,
   type InspectionForm,
-  type InspectionSchemaOptions,
 } from './inspection.schema'

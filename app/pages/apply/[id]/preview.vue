@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { getVenueById } from '~~/shared/constants/venues'
 import { isAvailableFireIsolationDateTime } from '~~/shared/utils/fire-isolation-progress'
-import { isHalfHourDateTime } from '~~/shared/utils/inspection-progress'
+import { isFireProtectionPlanExempt } from '~~/shared/utils/fire-protection-progress'
 import { vehicleRuleKeys } from '~~/shared/utils/vehicle-progress'
 import {
   requiresVenueLayoutSafetyChecklist,
@@ -636,7 +636,13 @@ const sectionDefinitions: PreviewSectionDefinition[] = [
     fields: [
       { key: 'activityName', label: '活動名稱' },
       { key: 'activityLocation', label: '活動地點' },
-      { key: 'evacuationPlanFileId', label: '消防防護計畫檔案', kind: 'file', required: true },
+      {
+        key: 'evacuationPlanFileId',
+        label: '消防防護計畫檔案',
+        kind: 'file',
+        required: () => !isFireProtectionPlanExempt(basicInfo.value),
+        visible: () => !isFireProtectionPlanExempt(basicInfo.value),
+      },
     ],
   },
   {
@@ -680,16 +686,16 @@ const sectionDefinitions: PreviewSectionDefinition[] = [
     path: 'inspection',
     label: '場地檢查',
     fields: [
-      { key: 'venueHandoverTime', label: '場地點交時間', kind: 'dateTime', required: true, complete: isHalfHourDateTime },
-      { key: 'outdoorHandoverTime', label: '戶外裝置位置點交時間', kind: 'dateTime', required: () => hasOutdoorInstallations.value, visible: () => hasOutdoorInstallations.value, complete: isHalfHourDateTime },
-      { key: 'equipmentPickupTime', label: '領取設備時間', kind: 'dateTime', required: true, complete: isHalfHourDateTime },
-      { key: 'powerConnectionTime', label: '接電時間', kind: 'dateTime', required: true, complete: isHalfHourDateTime },
-      { key: 'networkConnectionTime', label: '接網路時間', kind: 'dateTime', required: true, complete: isHalfHourDateTime },
-      { key: 'safetyInspectionTime', label: '場地安檢時間', kind: 'dateTime', required: true, complete: isHalfHourDateTime },
-      { key: 'networkDisconnectTime', label: '斷網路時間', kind: 'dateTime', required: true, complete: isHalfHourDateTime },
-      { key: 'powerDisconnectTime', label: '斷電時間', kind: 'dateTime', required: true, complete: isHalfHourDateTime },
-      { key: 'equipmentReturnTime', label: '歸還設備時間', kind: 'dateTime', required: true, complete: isHalfHourDateTime },
-      { key: 'venueReturnTime', label: '場地點回時間', kind: 'dateTime', required: true, complete: isHalfHourDateTime },
+      { key: 'venueHandoverTime', label: '場地點交時間', kind: 'dateTime' },
+      { key: 'outdoorHandoverTime', label: '戶外裝置位置點交時間', kind: 'dateTime', visible: () => hasOutdoorInstallations.value },
+      { key: 'equipmentPickupTime', label: '領取設備時間', kind: 'dateTime' },
+      { key: 'powerConnectionTime', label: '接電時間', kind: 'dateTime' },
+      { key: 'networkConnectionTime', label: '接網路時間', kind: 'dateTime' },
+      { key: 'safetyInspectionTime', label: '場地安檢時間', kind: 'dateTime' },
+      { key: 'networkDisconnectTime', label: '斷網路時間', kind: 'dateTime' },
+      { key: 'powerDisconnectTime', label: '斷電時間', kind: 'dateTime' },
+      { key: 'equipmentReturnTime', label: '歸還設備時間', kind: 'dateTime' },
+      { key: 'venueReturnTime', label: '場地點回時間', kind: 'dateTime' },
     ],
   },
 ]
