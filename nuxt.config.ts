@@ -25,8 +25,8 @@ export default defineNuxtConfig({
     apiBaseUrl: process.env.API_BASE_URL || 'http://localhost:8080',
     sessionSecret: process.env.SESSION_SECRET || 'dev-secret-change-in-production',
     public: {
-      appName: '松山文創園區場務管理系統',
-      idleTimeoutMs: 86400000,
+      appName: '松山文創園區場地管理系統',
+      idleTimeoutMs: 300000, // 5 minutes
     },
   },
 
