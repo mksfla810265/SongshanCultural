@@ -2,6 +2,7 @@
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 
 type SignatureKey = 'applicant' | 'operations' | 'venueOps'
+type HandoverMode = 'handover' | 'return'
 
 interface EquipmentItem {
   id: string
@@ -28,6 +29,14 @@ interface HandoverVenue {
     cleanupConfirmed?: boolean
     otherNotes?: string | null
     timestamp?: string | null
+    equipmentHandoverSheet?: {
+      completed?: boolean
+      items?: EquipmentItem[]
+      signatures?: Partial<Record<SignatureKey, string>>
+      signatureSaved?: Partial<Record<SignatureKey, boolean>>
+      signatureSavedAt?: Partial<Record<SignatureKey, string | null>>
+    } | null
+    signatures?: Partial<Record<SignatureKey, string>>
   } | null
   equipmentHandoverSheet?: {
     completed?: boolean
@@ -94,11 +103,14 @@ const returnNotes = ref<Record<string, string>>({})
 const signatures = ref<Record<string, Record<SignatureKey, string>>>({})
 const signatureSaved = ref<Record<string, Record<SignatureKey, boolean>>>({})
 const signatureSavedAt = ref<Record<string, Record<SignatureKey, string | null>>>({})
+const returnSignatures = ref<Record<string, Record<SignatureKey, string>>>({})
+const returnSignatureSaved = ref<Record<string, Record<SignatureKey, boolean>>>({})
+const returnSignatureSavedAt = ref<Record<string, Record<SignatureKey, string | null>>>({})
 const submittingVenueId = ref<string | null>(null)
 const submittingReturnVenueId = ref<string | null>(null)
 const savingSignature = ref<string | null>(null)
-const pendingSignature = ref<{ venueId: string, key: SignatureKey } | null>(null)
-const signatureSuccess = ref<{ venueId: string, key: SignatureKey } | null>(null)
+const pendingSignature = ref<{ mode: HandoverMode, venueId: string, key: SignatureKey } | null>(null)
+const signatureSuccess = ref<{ mode: HandoverMode, venueId: string, key: SignatureKey } | null>(null)
 const saveError = ref('')
 const saveSuccess = ref('')
 
@@ -124,6 +136,15 @@ watch(
         nextSignatures,
         !!venue.equipmentHandoverSheet?.completed,
       )
+      const nextReturnSignatures = normalizeSignatures({
+        ...venue.returnRecord?.equipmentHandoverSheet?.signatures,
+        ...venue.returnRecord?.signatures,
+      })
+      const nextReturnSaved = normalizeSignatureSaved(
+        venue.returnRecord?.equipmentHandoverSheet?.signatureSaved,
+        nextReturnSignatures,
+        !!venue.returnRecord?.cleanupConfirmed,
+      )
 
       expanded.value[venueId] ??= venue.hasEquipment
       confirmed.value[venueId] = !!venue.handover?.venueItemsConfirmed
@@ -138,6 +159,14 @@ watch(
         venue.handover?.timestamp,
         !!venue.equipmentHandoverSheet?.completed,
       )
+      returnSignatures.value[venueId] = nextReturnSignatures
+      returnSignatureSaved.value[venueId] = nextReturnSaved
+      returnSignatureSavedAt.value[venueId] = normalizeSignatureSavedAt(
+        venue.returnRecord?.equipmentHandoverSheet?.signatureSavedAt,
+        nextReturnSignatures,
+        venue.returnRecord?.timestamp,
+        !!venue.returnRecord?.cleanupConfirmed,
+      )
     }
   },
   { immediate: true },
@@ -151,7 +180,10 @@ const signatureSuccessLabel = computed(() =>
 )
 const signatureSuccessSavedAt = computed(() => {
   if (!signatureSuccess.value) return null
-  return signatureSavedAt.value[signatureSuccess.value.venueId]?.[signatureSuccess.value.key] ?? null
+  const savedAt = signatureSuccess.value.mode === 'return'
+    ? returnSignatureSavedAt.value
+    : signatureSavedAt.value
+  return savedAt[signatureSuccess.value.venueId]?.[signatureSuccess.value.key] ?? null
 })
 
 function mergeVenues(payload?: HandoverPayload | null, activityDetail?: ActivityDetail | null) {
@@ -345,12 +377,17 @@ function saveDisabledReason(venue: NormalizedVenue) {
 
 function canSaveReturn(venue: NormalizedVenue) {
   if (isReturnCompleted(venue)) return false
-  return isHandoverCompleted(venue) && !!cleanupConfirmed.value[venue.venueId]
+  return isHandoverCompleted(venue)
+    && areAllSignaturesSaved(returnSignatureSaved.value[venue.venueId] || blankSignatureSaved())
+    && !!cleanupConfirmed.value[venue.venueId]
 }
 
 function returnDisabledReason(venue: NormalizedVenue) {
   if (isReturnCompleted(venue) || canSaveReturn(venue)) return ''
   if (!isHandoverCompleted(venue)) return '請先完成場地設備點交。'
+  if (!areAllSignaturesSaved(returnSignatureSaved.value[venue.venueId] || blankSignatureSaved())) {
+    return '請先在點回三方簽名區逐一按「儲存」，完成簽名上傳。'
+  }
   if (!cleanupConfirmed.value[venue.venueId]) return '請先勾選「完成場地點回確認」。'
   return ''
 }
@@ -359,9 +396,20 @@ function areAllSignaturesSaved(source: Record<SignatureKey, boolean>) {
   return !!source.applicant && !!source.operations && !!source.venueOps
 }
 
-function saveSignature(venueId: string, key: SignatureKey) {
-  if (signatureSaved.value[venueId]?.[key] || !signatures.value[venueId]?.[key]) return
-  pendingSignature.value = { venueId, key }
+function hasAllReturnSignatures(venueId: string) {
+  return areAllSignaturesSaved(returnSignatureSaved.value[venueId] || blankSignatureSaved())
+}
+
+function activeSavingKey(mode: HandoverMode, venueId: string) {
+  const prefix = `${mode}:${venueId}:`
+  return savingSignature.value?.startsWith(prefix) ? savingSignature.value.slice(prefix.length) : null
+}
+
+function saveSignature(mode: HandoverMode, venueId: string, key: SignatureKey) {
+  const currentSignatures = mode === 'return' ? returnSignatures.value : signatures.value
+  const currentSaved = mode === 'return' ? returnSignatureSaved.value : signatureSaved.value
+  if (currentSaved[venueId]?.[key] || !currentSignatures[venueId]?.[key]) return
+  pendingSignature.value = { mode, venueId, key }
 }
 
 function closeSignatureConfirm() {
@@ -374,38 +422,51 @@ async function confirmSaveSignature() {
   if (!pending) return
 
   const venue = venues.value.find(item => item.venueId === pending.venueId)
-  if (!venue || signatureSaved.value[pending.venueId]?.[pending.key] || !signatures.value[pending.venueId]?.[pending.key]) {
+  const currentSignatures = pending.mode === 'return' ? returnSignatures.value : signatures.value
+  const currentSaved = pending.mode === 'return' ? returnSignatureSaved.value : signatureSaved.value
+  const currentSavedAt = pending.mode === 'return' ? returnSignatureSavedAt.value : signatureSavedAt.value
+  if (!venue || currentSaved[pending.venueId]?.[pending.key] || !currentSignatures[pending.venueId]?.[pending.key]) {
     pendingSignature.value = null
     return
   }
 
-  savingSignature.value = `${pending.venueId}:${pending.key}`
+  savingSignature.value = `${pending.mode}:${pending.venueId}:${pending.key}`
   saveError.value = ''
   const savedAt = new Date().toISOString()
 
   const nextSaved = {
-    ...(signatureSaved.value[pending.venueId] || blankSignatureSaved()),
+    ...(currentSaved[pending.venueId] || blankSignatureSaved()),
     [pending.key]: true,
   }
   const nextSavedAt = {
-    ...(signatureSavedAt.value[pending.venueId] || blankSignatureSavedAt()),
+    ...(currentSavedAt[pending.venueId] || blankSignatureSavedAt()),
     [pending.key]: savedAt,
   }
 
   try {
-    await persistVenue(venue, {
-      signatureSaved: nextSaved,
-      signatureSavedAt: nextSavedAt,
-      completed: false,
-    })
-    signatureSaved.value[pending.venueId] = nextSaved
-    signatureSavedAt.value[pending.venueId] = nextSavedAt
+    if (pending.mode === 'return') {
+      await persistVenueReturn(venue, {
+        signatureSaved: nextSaved,
+        signatureSavedAt: nextSavedAt,
+        completed: false,
+      })
+    }
+    else {
+      await persistVenue(venue, {
+        signatureSaved: nextSaved,
+        signatureSavedAt: nextSavedAt,
+        completed: false,
+      })
+    }
+    currentSaved[pending.venueId] = nextSaved
+    currentSavedAt[pending.venueId] = nextSavedAt
     pendingSignature.value = null
     signatureSuccess.value = pending
     await refresh()
   }
   catch (err: any) {
-    saveError.value = err?.data?.message || err?.message || `${signatureLabel(pending.key)}簽名儲存失敗`
+    const stage = pending.mode === 'return' ? '點回' : '點交'
+    saveError.value = err?.data?.message || err?.message || `${stage}${signatureLabel(pending.key)}簽名儲存失敗`
   }
   finally {
     savingSignature.value = null
@@ -450,7 +511,7 @@ async function saveVenueReturn(venue: NormalizedVenue) {
   saveSuccess.value = ''
 
   try {
-    await persistVenueReturn(venue)
+    await persistVenueReturn(venue, { completed: true })
     saveSuccess.value = `${venue.venueName} 場地點回已完成`
     await refresh()
   }
@@ -498,7 +559,19 @@ async function persistVenue(
   })
 }
 
-async function persistVenueReturn(venue: NormalizedVenue) {
+async function persistVenueReturn(
+  venue: NormalizedVenue,
+  overrides: {
+    completed?: boolean
+    signatureSaved?: Record<SignatureKey, boolean>
+    signatureSavedAt?: Record<SignatureKey, string | null>
+  } = {},
+) {
+  const completed = overrides.completed ?? !!cleanupConfirmed.value[venue.venueId]
+  const venueSignatures = returnSignatures.value[venue.venueId] || blankSignatures()
+  const venueSignatureSaved = overrides.signatureSaved || returnSignatureSaved.value[venue.venueId] || blankSignatureSaved()
+  const venueSignatureSavedAt = overrides.signatureSavedAt || returnSignatureSavedAt.value[venue.venueId] || blankSignatureSavedAt()
+
   return await $fetch(props.apiPath, {
     method: 'POST',
     body: {
@@ -506,9 +579,17 @@ async function persistVenueReturn(venue: NormalizedVenue) {
         venueId: venue.venueId,
         venueName: venue.venueName,
         mode: 'return',
-        cleanupConfirmed: !!cleanupConfirmed.value[venue.venueId],
+        cleanupConfirmed: completed,
         otherNotes: returnNotes.value[venue.venueId] || '',
         timestamp: new Date().toISOString(),
+        equipmentHandoverSheet: {
+          version: 1,
+          completed,
+          items: venue.equipment,
+          signatures: venueSignatures,
+          signatureSaved: venueSignatureSaved,
+          signatureSavedAt: venueSignatureSavedAt,
+        },
       }],
     },
   })
@@ -606,11 +687,8 @@ function formatDateTime(value: string | null | undefined) {
               <span class="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-medium text-gray-600">
                 {{ venue.equipment.length }} 筆設備
               </span>
-              <span
-                v-if="venue.requiresSignatures"
-                class="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700"
-              >
-                需三方簽名
+              <span class="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
+                點回需三方簽名
               </span>
             </div>
           </div>
@@ -712,8 +790,8 @@ function formatDateTime(value: string | null | undefined) {
               :units="signatureUnits"
               :saved-signatures="signatureSaved[venue.venueId]"
               :saved-at="signatureSavedAt[venue.venueId]"
-              :saving-key="savingSignature?.startsWith(`${venue.venueId}:`) ? savingSignature.split(':')[1] : null"
-              @save-signature="saveSignature(venue.venueId, $event)"
+              :saving-key="activeSavingKey('handover', venue.venueId)"
+              @save-signature="saveSignature('handover', venue.venueId, $event)"
             />
           </div>
 
@@ -777,21 +855,44 @@ function formatDateTime(value: string | null | undefined) {
                 場地點回
               </h3>
               <p class="mt-1 text-xs text-gray-500">
-                撤場後確認清潔、設備功能與損毀異常狀況。
+                撤場後確認清潔、設備功能與損毀異常狀況，並完成三方點回簽名。
               </p>
+            </div>
+
+            <div class="space-y-3">
+              <div>
+                <h3 class="text-sm font-semibold text-gray-900">
+                  點回簽名
+                </h3>
+                <p class="mt-1 text-xs text-gray-500">
+                  活動單位、維運單位及場務單位皆須逐一儲存簽名，完成後才能進行最終確認。
+                </p>
+              </div>
+              <UnitSignatureSet
+                v-model="returnSignatures[venue.venueId]"
+                :units="signatureUnits"
+                :disabled="isReturnCompleted(venue)"
+                :saved-signatures="returnSignatureSaved[venue.venueId]"
+                :saved-at="returnSignatureSavedAt[venue.venueId]"
+                :saving-key="activeSavingKey('return', venue.venueId)"
+                @save-signature="saveSignature('return', venue.venueId, $event)"
+              />
             </div>
 
             <label
               :for="`return-confirmed-${venue.venueId}`"
               class="flex cursor-pointer items-start gap-3 rounded-lg border px-4 py-3 transition-colors"
-              :class="cleanupConfirmed[venue.venueId] ? 'border-teal-200 bg-teal-50/50' : 'border-amber-200 bg-amber-50/50 hover:bg-amber-50'"
+              :class="[
+                cleanupConfirmed[venue.venueId] ? 'border-teal-200 bg-teal-50/50' : 'border-amber-200 bg-amber-50/50 hover:bg-amber-50',
+                !isReturnCompleted(venue) && !hasAllReturnSignatures(venue.venueId) ? 'cursor-not-allowed opacity-60' : '',
+              ]"
             >
               <input
                 :id="`return-confirmed-${venue.venueId}`"
                 v-model="cleanupConfirmed[venue.venueId]"
                 type="checkbox"
                 class="mt-0.5 size-5 shrink-0 cursor-pointer rounded border-amber-300 text-teal-700 focus:ring-2 focus:ring-teal-500"
-                :disabled="isReturnCompleted(venue)"
+                :disabled="isReturnCompleted(venue) || !hasAllReturnSignatures(venue.venueId)"
               />
               <span class="min-w-0">
                 <span class="block text-sm font-semibold text-gray-900">
@@ -799,7 +900,7 @@ function formatDateTime(value: string | null | undefined) {
                   <span class="text-red-600">*</span>
                 </span>
                 <span class="mt-1 block text-xs text-gray-600">
-                  場地已完成清潔，設備功能正常，無損毀異常狀況
+                  三方點回簽名皆已儲存，且場地已完成清潔、設備功能正常，無損毀異常狀況
                 </span>
               </span>
             </label>

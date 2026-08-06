@@ -40,7 +40,7 @@ const ACTIVITY_SECTION_TITLES: Record<string, string> = {
   handover: '場地設備點交／點回',
   meeting: '協調會議紀錄',
   power: '接拆電',
-  safety: '安檢',
+  safety: '安全檢查',
   violation: '違規紀錄',
 }
 

@@ -601,16 +601,45 @@ async function retryLoad() {
   await Promise.all([refreshActivity(), refreshRecords()])
 }
 
+async function waitForPrintAssets() {
+  await nextTick()
+  await document.fonts?.ready
+
+  const images = Array.from(
+    document.querySelectorAll<HTMLImageElement>('#violation-print-area img'),
+  )
+
+  await Promise.all(images.map(async (image) => {
+    if (!image.complete) {
+      await new Promise<void>((resolve) => {
+        image.addEventListener('load', () => resolve(), { once: true })
+        image.addEventListener('error', () => resolve(), { once: true })
+      })
+    }
+
+    try {
+      await image.decode()
+    }
+    catch {
+      // The load/error listeners above already provide the print fallback.
+    }
+  }))
+
+  await new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+  })
+}
+
 async function printRecord(record: ViolationRecord) {
   printSelection.value = { scope: 'single', recordId: recordId(record) }
-  await nextTick()
+  await waitForPrintAssets()
   window.print()
 }
 
 async function printAll() {
   if (!hasRecords.value) return
   printSelection.value = { scope: 'all' }
-  await nextTick()
+  await waitForPrintAssets()
   window.print()
 }
 
@@ -1394,6 +1423,8 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
     position: static;
     display: block !important;
     width: 100%;
+    margin: 0;
+    padding: 0;
     color: #111;
     background: #fff;
     font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif;
@@ -1402,6 +1433,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
 
   .violation-print-record + .violation-print-record {
     break-before: page;
+    page-break-before: always;
   }
 
   .advisory-print-document {
@@ -1516,14 +1548,19 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
   .contract-print-document {
     position: relative;
     box-sizing: border-box;
-    height: 281.3mm;
-    break-after: page;
+    width: 100%;
+    max-width: 184.6mm;
+    min-height: 276mm;
+    margin: 0 auto;
+    break-inside: avoid-page;
     page: contract-sheet;
+    page-break-inside: avoid;
     font-family: DFKai-SB, BiauKai, "標楷體", serif;
   }
 
-  .violation-print-record:last-child .contract-print-document:last-child {
-    break-after: auto;
+  .contract-print-document + .contract-print-document {
+    break-before: page;
+    page-break-before: always;
   }
 
   .contract-brand {

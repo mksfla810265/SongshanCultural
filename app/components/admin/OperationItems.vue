@@ -14,7 +14,7 @@ const { can } = usePermission()
 const sections = computed(() => [
   { key: 'handover', label: '點交點回紀錄', icon: 'ClipboardCheck', description: '活動交接與現場確認紀錄' },
   { key: 'power', label: '接拆電', icon: 'Zap', description: '接電、拆電與用電確認' },
-  { key: 'safety', label: '公安檢查', icon: 'ShieldCheck', description: '公安與安全檢查紀錄' },
+  { key: 'safety', label: '安全檢查', icon: 'ShieldCheck', description: '初檢、待改善項目與複檢紀錄' },
   { key: 'equipment', label: '借用單', icon: 'Package', description: '設備借用、歸還與簽名紀錄' },
   { key: 'charges', label: '收費項目', icon: 'Receipt', description: '垃圾袋購買、退回與收費紀錄' },
   { key: 'violation', label: '違規紀錄', icon: 'AlertTriangle', description: '違規事項與處理紀錄' },
