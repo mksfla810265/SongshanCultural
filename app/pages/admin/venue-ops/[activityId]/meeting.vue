@@ -148,7 +148,7 @@ async function handleSubmit() {
     await refreshMeetingRecords()
   }
   catch (error: any) {
-    submitError.value = error?.data?.message || error?.message || '儲存協調會議紀錄失敗'
+    submitError.value = error?.data?.message || error?.message || '儲存技術會議紀錄失敗'
   }
   finally {
     submitting.value = false
@@ -171,7 +171,7 @@ async function handleSubmit() {
           <LucideArrowLeft class="h-4 w-4" />
           返回活動詳情
         </NuxtLink>
-        <h1 class="text-2xl font-bold text-gray-900">協調會議紀錄</h1>
+        <h1 class="text-2xl font-bold text-gray-900">技術會議紀錄</h1>
         <p v-if="activity" class="mt-1 text-sm text-gray-500">
           {{ activity.activityName || '-' }} · {{ activity.organizationName || '-' }}
         </p>
@@ -330,7 +330,7 @@ async function handleSubmit() {
           {{ submitError }}
         </p>
         <p v-else-if="submitted" class="rounded-md border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-700">
-          已儲存協調會議紀錄
+          已儲存技術會議紀錄
         </p>
 
         <button

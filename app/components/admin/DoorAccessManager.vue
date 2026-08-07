@@ -1069,7 +1069,7 @@ onBeforeUnmount(() => {
           <div class="door-access-print-meta">
             <p>◎活動／展覽／演出名稱：{{ activity.activityName || '' }}</p>
             <p>◎申請單位：{{ activity.organizationName || '' }}</p>
-            <div><p>◎申請期間：{{ venuePeriod(venue) }}</p><p>技術協調會議：{{ formatDateTime(activity.coordinationMeetingAt) }}</p></div>
+            <div><p>◎申請期間：{{ venuePeriod(venue) }}</p><p>技術會議：{{ formatDateTime(activity.coordinationMeetingAt) }}</p></div>
             <p>◎申請場地：{{ venue.venueName }}</p>
           </div>
 

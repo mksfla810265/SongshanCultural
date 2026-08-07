@@ -387,7 +387,7 @@ async function saveMeetingTime() {
     closeMeetingModal(true)
     await refreshActivity()
   } catch (error: any) {
-    meetingError.value = error?.data?.message || error?.message || '儲存協調會議時間失敗'
+    meetingError.value = error?.data?.message || error?.message || '儲存技術會議時間失敗'
   } finally {
     meetingSaving.value = false
   }
@@ -509,7 +509,7 @@ async function saveMeetingTime() {
           <div>
             <div class="mb-3 flex items-center gap-2">
               <LucideCalendarClock class="h-4 w-4 text-teal-700" />
-              <h3 class="text-sm font-semibold text-gray-900">協調會議時間</h3>
+              <h3 class="text-sm font-semibold text-gray-900">技術會議時間</h3>
             </div>
 
             <div class="flex w-full flex-col gap-3 rounded-md border border-gray-200 bg-gray-50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between lg:flex-col lg:items-start xl:flex-row xl:items-center">
@@ -630,7 +630,7 @@ async function saveMeetingTime() {
             <div class="border-b border-gray-100 px-5 py-4">
               <div class="flex items-start justify-between gap-4">
                 <div>
-                  <h2 class="text-lg font-semibold text-gray-900">設定協調會議時間</h2>
+                  <h2 class="text-lg font-semibold text-gray-900">設定技術會議時間</h2>
                   <p class="mt-1 text-sm text-gray-500">{{ activity?.activityName || '未命名活動' }}</p>
                 </div>
                 <button

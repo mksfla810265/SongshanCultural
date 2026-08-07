@@ -766,7 +766,7 @@ POST /admin/venue-ops/{activityId}/{section}
 | `equipment` | 設備租借 |
 | `charges` | 收費項目（目前僅垃圾袋） |
 | `violation` | 違規紀錄（勸導單／履約單） |
-| `meeting` | 協調會議紀錄 |
+| `meeting` | 技術會議紀錄 |
 
 ##### handover (點交點回)
 ```json
@@ -902,7 +902,7 @@ POST /admin/venue-ops/{activityId}/violation
 
 `penaltyAmount` 必須是大於 0 的整數。`GET` 依建立時間由新到舊回傳所有獨立單據；`documentType` 為 `advisory` 或 `contract`，兩種單據分別使用 `advisoryNumber` 或 `contractNumber`。
 
-##### meeting (協調會議紀錄)
+##### meeting (技術會議紀錄)
 ```json
 {
   "meetingTime": "2026-04-20T14:00:00+08:00",

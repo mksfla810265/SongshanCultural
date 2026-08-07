@@ -404,7 +404,7 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
         <LucideCircleAlert
           v-if="step.key === 'coordination' && hasPendingCoordinationSignature"
           class="h-4 w-4 shrink-0 text-red-600"
-          aria-label="有協調會議文件待簽署送出"
+          aria-label="有技術會議文件待簽署送出"
         />
 
         <span

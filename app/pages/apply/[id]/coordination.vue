@@ -125,7 +125,7 @@ async function submitSignedFile() {
 <template>
   <div class="space-y-6">
     <div>
-      <h1 class="text-2xl font-bold text-gray-900">協調會議紀錄</h1>
+      <h1 class="text-2xl font-bold text-gray-900">技術會議紀錄</h1>
       <p class="mt-1 text-sm text-gray-500">下載維運提供的會議紀錄，簽署並掃描為 PDF 後上傳送出</p>
     </div>
 
@@ -139,7 +139,7 @@ async function submitSignedFile() {
           <LucideCalendarClock class="h-6 w-6" />
         </div>
         <div class="min-w-0 flex-1">
-          <p class="text-sm text-gray-500">協調會議時間</p>
+          <p class="text-sm text-gray-500">技術會議時間</p>
           <p v-if="coordination?.meetingAt" class="mt-1 text-xl font-semibold text-gray-900">
             {{ formatDateTime(coordination.meetingAt) }}
           </p>
@@ -158,7 +158,7 @@ async function submitSignedFile() {
       v-if="status !== 'pending' && !coordination?.meetings.length"
       class="border-y border-gray-200 py-12 text-center text-sm text-gray-500"
     >
-      尚無需要處理的協調會議紀錄
+      尚無需要處理的技術會議紀錄
     </div>
 
     <div v-else-if="status !== 'pending'" class="space-y-4">

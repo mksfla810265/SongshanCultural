@@ -151,7 +151,7 @@ async function createMeeting() {
           <LucideArrowLeft class="h-4 w-4" />
           返回活動詳情
         </NuxtLink>
-        <h1 class="text-2xl font-bold text-gray-900">協調會議紀錄</h1>
+        <h1 class="text-2xl font-bold text-gray-900">技術會議紀錄</h1>
         <p class="mt-1 text-sm text-gray-500">
           {{ activity?.activityName || '-' }} · {{ activity?.organizationName || '-' }}
         </p>
@@ -162,7 +162,7 @@ async function createMeeting() {
         :disabled="!meetingData?.canCreate || !configuredMeetingAt || isPreviousMeetingTime"
         class="inline-flex items-center justify-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
         :title="!configuredMeetingAt
-          ? '請先於活動詳情設定協調會議時間'
+          ? '請先於活動詳情設定技術會議時間'
           : isPreviousMeetingTime
             ? '請先設定不同於前次會議的時間'
           : meetingData?.canCreate
@@ -188,7 +188,7 @@ async function createMeeting() {
       class="flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
     >
       <LucideCalendarClock class="mt-0.5 h-4 w-4 shrink-0" />
-      請先返回活動詳情設定協調會議時間，設定完成後才可新增會議及上傳檔案。
+      請先返回活動詳情設定技術會議時間，設定完成後才可新增會議及上傳檔案。
     </div>
 
     <div
@@ -207,7 +207,7 @@ async function createMeeting() {
       v-else-if="!meetingData?.meetings.length"
       class="border-y border-gray-200 py-12 text-center text-sm text-gray-500"
     >
-      尚無協調會議紀錄
+      尚無技術會議紀錄
     </div>
 
     <div v-else class="space-y-4">

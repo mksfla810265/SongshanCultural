@@ -30,7 +30,7 @@ export const FORM_STEPS: FormStep[] = [
   },
   {
     key: 'coordination',
-    label: '協調時間',
+    label: '技術會議時間',
     path: '/apply/coordination',
     required: false,
   },

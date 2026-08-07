@@ -26,7 +26,7 @@ const sections = computed(() => [
     : []),
   ...(props.basePath === '/admin/operations'
     ? [
-        { key: 'meeting', label: '協調會議', icon: 'MessageSquare', description: '協調會議紀錄與簽署檔案' },
+        { key: 'meeting', label: '技術會議', icon: 'MessageSquare', description: '技術會議紀錄與簽署檔案' },
         { key: 'form-access', label: '表單開放管理', icon: 'ListChecks', description: '逐頁開放或鎖定活動單位表單' },
       ]
     : []),

@@ -1048,9 +1048,9 @@ async function submitApplication() {
         >
           <LucideCircleAlert class="mt-0.5 h-4 w-4 shrink-0" />
           <div>
-            <p>尚有協調會議紀錄未完成簽署，暫時無法送出申請。</p>
+            <p>尚有技術會議紀錄未完成簽署，暫時無法送出申請。</p>
             <NuxtLink :to="`/apply/${applicationId}/coordination`" class="mt-1 inline-block font-medium underline">
-              前往協調會議紀錄
+              前往技術會議紀錄
             </NuxtLink>
           </div>
         </div>
