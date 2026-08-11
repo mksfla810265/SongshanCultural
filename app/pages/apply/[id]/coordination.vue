@@ -12,6 +12,7 @@ interface FilePayload {
 interface MeetingRecord {
   id: string
   meetingAt?: string | null
+  submissionDueAt?: string | null
   operationsFile: FilePayload
   applicantSignedFile?: FilePayload | null
   createdAt: string
@@ -20,7 +21,9 @@ interface MeetingRecord {
 }
 
 interface CoordinationMeetingResponse {
+  sequence?: number | null
   meetingAt?: string | null
+  submissionDueAt?: string | null
   setAt?: string | null
   setBy?: {
     id: string
@@ -139,11 +142,26 @@ async function submitSignedFile() {
           <LucideCalendarClock class="h-6 w-6" />
         </div>
         <div class="min-w-0 flex-1">
-          <p class="text-sm text-gray-500">技術會議時間</p>
-          <p v-if="coordination?.meetingAt" class="mt-1 text-xl font-semibold text-gray-900">
-            {{ formatDateTime(coordination.meetingAt) }}
+          <p v-if="coordination?.sequence" class="mb-3 text-sm font-semibold text-teal-700">
+            第 {{ coordination.sequence }} 次技術會議
           </p>
-          <p v-else class="mt-1 text-base font-medium text-gray-700">尚未公告</p>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div>
+              <p class="text-sm text-gray-500">技術會議時間</p>
+              <p v-if="coordination?.meetingAt" class="mt-1 text-xl font-semibold text-gray-900">
+                {{ formatDateTime(coordination.meetingAt) }}
+              </p>
+              <p v-else class="mt-1 text-base font-medium text-gray-700">尚未公告</p>
+            </div>
+
+            <div class="border-t border-gray-200 pt-4 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
+              <p class="text-sm font-medium text-red-600">繳件時間</p>
+              <p v-if="coordination?.submissionDueAt" class="mt-1 text-xl font-semibold text-red-700">
+                {{ formatDateTime(coordination.submissionDueAt) }}
+              </p>
+              <p v-else class="mt-1 text-base font-medium text-gray-700">尚未公告</p>
+            </div>
+          </div>
 
           <p v-if="coordination?.setBy?.name || coordination?.setAt" class="mt-3 text-sm text-gray-500">
             <span v-if="coordination?.setBy?.name">由 {{ coordination.setBy.name }} 設定</span>
@@ -182,6 +200,9 @@ async function submitSignedFile() {
               </span>
             </div>
             <p class="mt-1 text-sm text-gray-500">會議時間：{{ formatDateTime(meeting.meetingAt) }}</p>
+            <p v-if="meeting.submissionDueAt" class="mt-1 text-sm font-medium text-red-600">
+              繳件時間：{{ formatDateTime(meeting.submissionDueAt) }}
+            </p>
           </div>
           <a
             :href="`/api/files/${meeting.operationsFile.id}/download`"
@@ -254,12 +275,5 @@ async function submitSignedFile() {
       </article>
     </div>
 
-    <div
-      v-if="latestNeedsSignature"
-      class="flex items-start gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-    >
-      <LucideCircleAlert class="mt-0.5 h-4 w-4 shrink-0" />
-      最新一筆會議紀錄尚未完成簽署，在完成前無法送出整份申請資料。
-    </div>
   </div>
 </template>

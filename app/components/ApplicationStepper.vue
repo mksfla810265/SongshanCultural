@@ -128,7 +128,7 @@ const { data: progressPayload } = useAsyncData(
         requiresSelfSuppliedEquipmentSelection,
         supportsSelfSuppliedEquipment,
       },
-      hasPendingCoordinationSignature:
+      hasPendingCoordinationUpload:
         coordinationMeeting.meetings?.some(meeting => meeting.status === 'awaiting_signature') ?? false,
       violationCount: violations.length,
     }
@@ -141,7 +141,7 @@ const { data: progressPayload } = useAsyncData(
         requiresSelfSuppliedEquipmentSelection: false,
         supportsSelfSuppliedEquipment: false,
       },
-      hasPendingCoordinationSignature: false,
+      hasPendingCoordinationUpload: false,
       violationCount: 0,
     }),
   },
@@ -199,8 +199,8 @@ const currentStepKey = computed(() => {
   return segments[segments.length - 1] || 'basic-info'
 })
 const currentStepLocked = computed(() => editState.isSectionLocked(currentStepKey.value))
-const hasPendingCoordinationSignature = computed(() =>
-  progressPayload.value?.hasPendingCoordinationSignature ?? false,
+const hasPendingCoordinationUpload = computed(() =>
+  progressPayload.value?.hasPendingCoordinationUpload ?? false,
 )
 const violationCount = computed(() => progressPayload.value?.violationCount ?? 0)
 
@@ -402,9 +402,9 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
         <span class="min-w-0 flex-1 truncate">{{ step.label }}</span>
 
         <LucideCircleAlert
-          v-if="step.key === 'coordination' && hasPendingCoordinationSignature"
+          v-if="step.key === 'coordination' && hasPendingCoordinationUpload"
           class="h-4 w-4 shrink-0 text-red-600"
-          aria-label="有技術會議文件待簽署送出"
+          aria-label="有技術會議紀錄待上傳"
         />
 
         <span

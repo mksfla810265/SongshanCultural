@@ -13,6 +13,7 @@ interface FilePayload {
 interface MeetingRecord {
   id: string
   meetingAt?: string | null
+  submissionDueAt?: string | null
   operationsFile: FilePayload
   applicantSignedFile?: FilePayload | null
   createdBy?: { id: string; name: string } | null
@@ -231,6 +232,9 @@ async function createMeeting() {
             </div>
             <p class="mt-1 text-sm text-gray-500">
               會議時間：{{ formatDateTime(meeting.meetingAt) }}
+            </p>
+            <p v-if="meeting.submissionDueAt" class="mt-1 text-sm text-gray-500">
+              繳件時間：{{ formatDateTime(meeting.submissionDueAt) }}
             </p>
             <p class="mt-1 text-xs text-gray-400">
               建立於 {{ formatDateTime(meeting.createdAt) }}<span v-if="meeting.createdBy?.name">，建立人 {{ meeting.createdBy.name }}</span>

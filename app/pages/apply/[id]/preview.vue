@@ -103,9 +103,6 @@ const notificationStore = useNotificationStore()
 const { data: application, status: fetchStatus, refresh: refreshApplication } = await useFetch<ApplicationPayload>(
   computed(() => `/api/applications/${applicationId.value}`),
 )
-const { data: coordination } = await useFetch<{ meetings?: Array<{ status: string }> }>(
-  computed(() => `/api/applications/${applicationId.value}/coordination-meeting`),
-)
 const { data: venuePowerData } = await useFetch<ElectricityVenueCapabilitiesResponse>(
   computed(() => `/api/applications/${applicationId.value}/venue-power-supplies`),
   { default: () => ({ venues: [] }) },
@@ -147,10 +144,6 @@ const applicationStatusClasses = computed(() => {
   }
   return { dot: 'bg-orange-500', text: 'text-orange-700' }
 })
-const hasPendingMeeting = computed(() =>
-  coordination.value?.meetings?.some(meeting => meeting.status !== 'completed') ?? false,
-)
-
 const basicInfo = computed(() => application.value?.basicInfo ?? {})
 const selectedVenueIds = computed(() => {
   const venueIds = basicInfo.value.venueIds
@@ -723,7 +716,7 @@ const previewSections = computed<PreviewSection[]>(() => {
 
 const incompleteSections = computed(() => previewSections.value.filter(section => !section.complete))
 const allSectionsComplete = computed(() => previewSections.value.length > 0 && incompleteSections.value.length === 0)
-const canSubmit = computed(() => allSectionsComplete.value && !hasPendingMeeting.value && !formLocked.value)
+const canSubmit = computed(() => allSectionsComplete.value && !formLocked.value)
 
 function isSectionLocked(path: string) {
   const sectionLock = application.value?.sectionLocks?.[path]
@@ -1040,20 +1033,6 @@ async function submitApplication() {
             「送出申請」按鈕會在基本資料至場地檢查全部完成後顯示。
           </p>
         </template>
-
-        <div
-          v-if="hasPendingMeeting"
-          class="flex items-start gap-3 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-          :class="{ 'mt-4': !allSectionsComplete }"
-        >
-          <LucideCircleAlert class="mt-0.5 h-4 w-4 shrink-0" />
-          <div>
-            <p>尚有技術會議紀錄未完成簽署，暫時無法送出申請。</p>
-            <NuxtLink :to="`/apply/${applicationId}/coordination`" class="mt-1 inline-block font-medium underline">
-              前往技術會議紀錄
-            </NuxtLink>
-          </div>
-        </div>
 
         <template v-if="canSubmit">
           <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
