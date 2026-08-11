@@ -27,7 +27,22 @@ const { data: savedRecords, status: recordsStatus, error: recordsError } = useFe
   default: () => [],
 })
 
-const records = computed(() => Array.isArray(savedRecords.value) ? savedRecords.value : [])
+const records = computed(() => {
+  if (!Array.isArray(savedRecords.value)) return []
+
+  return [...savedRecords.value].sort((left, right) => {
+    const leftTime = left.timestamp ? Date.parse(left.timestamp) : Number.POSITIVE_INFINITY
+    const rightTime = right.timestamp ? Date.parse(right.timestamp) : Number.POSITIVE_INFINITY
+    const normalizedLeftTime = Number.isNaN(leftTime) ? Number.POSITIVE_INFINITY : leftTime
+    const normalizedRightTime = Number.isNaN(rightTime) ? Number.POSITIVE_INFINITY : rightTime
+
+    if (normalizedLeftTime !== normalizedRightTime) {
+      return normalizedLeftTime - normalizedRightTime
+    }
+
+    return left.id.localeCompare(right.id, undefined, { numeric: true })
+  })
+})
 const modalAction = ref<ChargeAction | null>(null)
 const quantity = ref(1)
 const saving = ref(false)
@@ -217,7 +232,7 @@ function formatDateTime(value: string | null) {
       <div class="mt-4 rounded-lg border border-gray-200 bg-white shadow-sm">
         <div class="flex items-center gap-2 border-b border-gray-100 px-5 py-4">
           <LucideHistory class="h-5 w-5 text-teal-600" />
-          <h2 class="font-semibold text-gray-900">操作紀錄</h2>
+          <h2 class="font-semibold text-gray-900">收費記錄</h2>
         </div>
 
         <div class="overflow-x-auto">

@@ -9,6 +9,7 @@ const props = withDefaults(
     modelValue?: Record<string, string>
     units?: SignatureUnit[]
     disabled?: boolean
+    blocked?: boolean
     savedSignatures?: Record<string, boolean>
     savedAt?: Record<string, string | null>
     savingKey?: string | null
@@ -21,6 +22,7 @@ const props = withDefaults(
       { key: 'venueOps', label: '場務單位' },
     ],
     disabled: false,
+    blocked: false,
     savedSignatures: () => ({}),
     savedAt: () => ({}),
     savingKey: null,
@@ -30,6 +32,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:modelValue': [value: Record<string, string>]
   'save-signature': [key: string]
+  'blocked': []
 }>()
 
 function isSaved(key: string) {
@@ -37,7 +40,7 @@ function isSaved(key: string) {
 }
 
 function isSignatureDisabled(key: string) {
-  return props.disabled || isSaved(key) || (!!props.savingKey && props.savingKey !== key)
+  return props.disabled || props.blocked || isSaved(key) || (!!props.savingKey && props.savingKey !== key)
 }
 
 function updateSignature(key: string, value: string) {
@@ -78,8 +81,15 @@ function formatDateTime(value: string | null | undefined) {
     <div
       v-for="unit in units"
       :key="unit.key"
-      class="h-fit self-start rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+      class="relative h-fit self-start rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
     >
+      <button
+        v-if="blocked && !isSaved(unit.key) && !disabled"
+        type="button"
+        class="absolute inset-0 z-10 cursor-not-allowed rounded-xl"
+        :aria-label="`${unit.label}簽名目前無法使用`"
+        @click="emit('blocked')"
+      />
       <SignaturePad
         :model-value="modelValue[unit.key] || ''"
         :label="`${unit.label}簽名`"

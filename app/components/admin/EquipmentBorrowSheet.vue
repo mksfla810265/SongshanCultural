@@ -11,6 +11,7 @@ type EquipmentOperation = {
   sequence: number
   action: EquipmentAction
   items: EquipmentLineItem[]
+  quantityConfirmed: boolean
   operatedAt: string
   operatorId?: string | null
   operatorName: string
@@ -51,9 +52,12 @@ const equipmentOptions = [
 const operations = ref<EquipmentOperation[]>([])
 const signatures = ref<Record<string, string>>({
   applicant: '',
-  operations: '',
   venueOps: '',
 })
+const signatureUnits = [
+  { key: 'applicant', label: '活動單位' },
+  { key: 'venueOps', label: '場務單位' },
+]
 const signatureSaved = ref<Record<string, boolean>>(blankSignatureSaved())
 const signatureSavedAt = ref<Record<string, string | null>>(blankSignatureSavedAt())
 const returnCompleted = ref(false)
@@ -67,11 +71,13 @@ const modalAction = ref<EquipmentAction | null>(null)
 const selectedItems = ref<Record<string, boolean>>({})
 const draftQuantities = ref<Record<string, number>>({})
 const savingAction = ref(false)
+const savingConfirmationId = ref<string | null>(null)
 const savingCompletion = ref(false)
 const savingSignature = ref<string | null>(null)
 const saveError = ref('')
 const pendingSignatureKey = ref<string | null>(null)
 const signatureSuccessKey = ref<string | null>(null)
+const quantityConfirmationWarning = ref(false)
 
 const isLoading = computed(() => (
   activityStatus.value === 'pending' || equipmentStatus.value === 'pending'
@@ -108,13 +114,18 @@ const summaryRows = computed(() => allItemNames.value.map((name) => {
 const hasOutstandingItems = computed(() => summaryRows.value.some(row => row.outstanding > 0))
 const hasAnyBorrowedItems = computed(() => summaryRows.value.some(row => row.borrowed > 0))
 const isBalanced = computed(() => hasAnyBorrowedItems.value && summaryRows.value.every(row => row.outstanding === 0))
-const canOperateEquipment = computed(() => !returnCompleted.value)
+const allOperationsQuantityConfirmed = computed(() => (
+  operations.value.length > 0
+  && operations.value.every(operation => operation.quantityConfirmed)
+))
+const hasSavedSignature = computed(() => signatureUnits.some(unit => signatureSaved.value[unit.key]))
+const canOperateEquipment = computed(() => !returnCompleted.value && !hasSavedSignature.value)
 const canCompleteReturn = computed(() => (
   isBalanced.value
   && !returnCompleted.value
+  && allOperationsQuantityConfirmed.value
   && areAllSignaturesSaved(signatureSaved.value)
   && !!signatures.value.applicant
-  && !!signatures.value.operations
   && !!signatures.value.venueOps
 ))
 
@@ -160,7 +171,10 @@ function hydrateFromSavedData() {
     const nextSignatures = normalizeSignatures(sheet.signatures)
     const nextSignatureSaved = normalizeSignatureSaved(sheet.signatureSaved, nextSignatures, !!sheet.returnCompleted)
     const nextSignatureSavedAt = normalizeSignatureSavedAt(sheet.signatureSavedAt, nextSignatures, sheet.returnCompletedAt, !!sheet.returnCompleted)
-    operations.value = normalizeOperations(sheet.operations)
+    operations.value = normalizeOperations(
+      sheet.operations,
+      signatureUnits.some(unit => !!nextSignatures[unit.key]),
+    )
     signatures.value = nextSignatures
     signatureSaved.value = nextSignatureSaved
     signatureSavedAt.value = nextSignatureSavedAt
@@ -182,6 +196,7 @@ function hydrateFromSavedData() {
       items: oldEquipment,
       operatedAt: new Date().toISOString(),
       operatorName: '系統匯入',
+      quantityConfirmed: false,
     }]
   }
 }
@@ -231,7 +246,7 @@ function findOldEquipment(): EquipmentLineItem[] {
     .filter((item: EquipmentLineItem) => item.name && item.quantity > 0)
 }
 
-function normalizeOperations(source: any[]): EquipmentOperation[] {
+function normalizeOperations(source: any[], legacyQuantityConfirmed = false): EquipmentOperation[] {
   return source.map((operation, index) => ({
     id: operation.id || createOperationId(),
     sequence: Number(operation.sequence) || index + 1,
@@ -248,6 +263,7 @@ function normalizeOperations(source: any[]): EquipmentOperation[] {
     operatorId: operation.operatorId ?? null,
     operatorName: operation.operatorName || '未記錄',
     operatorRole: operation.operatorRole ?? null,
+    quantityConfirmed: operation.quantityConfirmed === true || legacyQuantityConfirmed,
   })).filter(operation => operation.items.length > 0)
 }
 
@@ -334,6 +350,7 @@ async function submitModal() {
       operatorId: authStore.userId,
       operatorName: operatorName.value,
       operatorRole: authStore.role,
+      quantityConfirmed: false,
     },
   ]
   const nextSignatures = returnCompleted.value ? blankSignatures() : signatures.value
@@ -350,6 +367,37 @@ async function submitModal() {
   }
   finally {
     savingAction.value = false
+  }
+}
+
+async function setQuantityConfirmed(operationId: string, checked: boolean) {
+  if (returnCompleted.value || hasSavedSignature.value || savingConfirmationId.value) return
+
+  const nextOperations = operations.value.map(operation => (
+    operation.id === operationId
+      ? { ...operation, quantityConfirmed: checked }
+      : operation
+  ))
+
+  savingConfirmationId.value = operationId
+  saveError.value = ''
+
+  try {
+    applySavedSheet(await saveSheet(
+      nextOperations,
+      signatures.value,
+      signatureSaved.value,
+      signatureSavedAt.value,
+      false,
+      null,
+    ))
+  }
+  catch (err) {
+    console.error('Failed to save equipment quantity confirmation:', err)
+    saveError.value = '數量確認狀態儲存失敗，請稍後再試。'
+  }
+  finally {
+    savingConfirmationId.value = null
   }
 }
 
@@ -386,6 +434,10 @@ async function completeReturn() {
 }
 
 async function saveSignature(key: string) {
+  if (!allOperationsQuantityConfirmed.value) {
+    quantityConfirmationWarning.value = true
+    return
+  }
   if (returnCompleted.value || signatureSaved.value[key] || !signatures.value[key]) return
   pendingSignatureKey.value = key
 }
@@ -495,7 +547,10 @@ async function saveSheet(
 
 function applySavedSheet(sheet: EquipmentBorrowSheet) {
   const nextSignatures = normalizeSignatures(sheet.signatures)
-  operations.value = normalizeOperations(sheet.operations)
+  operations.value = normalizeOperations(
+    sheet.operations,
+    signatureUnits.some(unit => !!nextSignatures[unit.key]),
+  )
   signatures.value = nextSignatures
   signatureSaved.value = normalizeSignatureSaved(sheet.signatureSaved, nextSignatures, !!sheet.returnCompleted)
   signatureSavedAt.value = normalizeSignatureSavedAt(sheet.signatureSavedAt, nextSignatures, sheet.returnCompletedAt, !!sheet.returnCompleted)
@@ -517,7 +572,10 @@ async function persistRecoveredSignatureTimestamps(
 
   try {
     applySavedSheet(await saveSheet(
-      normalizeOperations(sheet.operations),
+      normalizeOperations(
+        sheet.operations,
+        signatureUnits.some(unit => !!nextSignatures[unit.key]),
+      ),
       nextSignatures,
       nextSignatureSaved,
       nextSignatureSavedAt,
@@ -536,7 +594,6 @@ function hasMissingSignatureTimestamp(
 ) {
   return Boolean(
     (currentSignatures.applicant && !source?.applicant)
-    || (currentSignatures.operations && !source?.operations)
     || (currentSignatures.venueOps && !source?.venueOps),
   )
 }
@@ -563,7 +620,6 @@ function buildOutstandingEquipment(source: EquipmentOperation[]) {
 function blankSignatures() {
   return {
     applicant: '',
-    operations: '',
     venueOps: '',
   }
 }
@@ -571,7 +627,6 @@ function blankSignatures() {
 function normalizeSignatures(source: Record<string, string> | undefined) {
   return {
     applicant: source?.applicant || '',
-    operations: source?.operations || '',
     venueOps: source?.venueOps || '',
   }
 }
@@ -579,7 +634,6 @@ function normalizeSignatures(source: Record<string, string> | undefined) {
 function blankSignatureSaved() {
   return {
     applicant: false,
-    operations: false,
     venueOps: false,
   }
 }
@@ -587,7 +641,6 @@ function blankSignatureSaved() {
 function blankSignatureSavedAt() {
   return {
     applicant: null,
-    operations: null,
     venueOps: null,
   }
 }
@@ -600,14 +653,12 @@ function normalizeSignatureSaved(
   if (completed) {
     return {
       applicant: true,
-      operations: true,
       venueOps: true,
     }
   }
 
   return {
     applicant: !!source?.applicant || !!currentSignatures.applicant,
-    operations: !!source?.operations || !!currentSignatures.operations,
     venueOps: !!source?.venueOps || !!currentSignatures.venueOps,
   }
 }
@@ -623,26 +674,23 @@ function normalizeSignatureSavedAt(
   if (completed) {
     return {
       applicant: source?.applicant || (currentSignatures.applicant ? fallbackAt : null),
-      operations: source?.operations || (currentSignatures.operations ? fallbackAt : null),
       venueOps: source?.venueOps || (currentSignatures.venueOps ? fallbackAt : null),
     }
   }
 
   return {
     applicant: source?.applicant || (currentSignatures.applicant ? fallbackAt : null),
-    operations: source?.operations || (currentSignatures.operations ? fallbackAt : null),
     venueOps: source?.venueOps || (currentSignatures.venueOps ? fallbackAt : null),
   }
 }
 
 function areAllSignaturesSaved(source: Record<string, boolean>) {
-  return !!source.applicant && !!source.operations && !!source.venueOps
+  return !!source.applicant && !!source.venueOps
 }
 
 function signatureLabel(key: string) {
   const labels: Record<string, string> = {
     applicant: '活動單位',
-    operations: '維運單位',
     venueOps: '場務單位',
   }
   return labels[key] || '此欄位'
@@ -729,7 +777,7 @@ function formatDateTime(value: string | null | undefined) {
           </div>
 
           <div class="overflow-x-auto">
-            <table class="w-full min-w-[760px] text-sm">
+            <table class="w-full min-w-[920px] text-sm">
               <thead>
                 <tr class="bg-gray-50 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
                   <th class="px-5 py-3">次序</th>
@@ -737,6 +785,7 @@ function formatDateTime(value: string | null | undefined) {
                   <th class="px-5 py-3">內容</th>
                   <th class="px-5 py-3">操作者</th>
                   <th class="px-5 py-3">操作時間</th>
+                  <th class="px-5 py-3">數量確認</th>
                 </tr>
               </thead>
               <tbody>
@@ -773,9 +822,25 @@ function formatDateTime(value: string | null | undefined) {
                   <td class="px-5 py-4 text-gray-600">
                     {{ formatDateTime(operation.operatedAt) }}
                   </td>
+                  <td class="px-5 py-4">
+                    <label class="inline-flex items-center gap-2 text-sm text-gray-700">
+                      <input
+                        type="checkbox"
+                        :checked="operation.quantityConfirmed"
+                        :disabled="returnCompleted || hasSavedSignature || !!savingConfirmationId"
+                        class="h-4 w-4 rounded border-gray-300 text-teal-600 focus:ring-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
+                        @change="setQuantityConfirmed(operation.id, ($event.target as HTMLInputElement).checked)"
+                      />
+                      <span>已與單位確認數量無誤</span>
+                      <LucideLoader2
+                        v-if="savingConfirmationId === operation.id"
+                        class="h-4 w-4 animate-spin text-teal-600"
+                      />
+                    </label>
+                  </td>
                 </tr>
                 <tr v-if="operations.length === 0">
-                  <td colspan="5" class="px-5 py-10 text-center text-sm text-gray-400">
+                  <td colspan="6" class="px-5 py-10 text-center text-sm text-gray-400">
                     尚無借用或歸還紀錄
                   </td>
                 </tr>
@@ -794,12 +859,21 @@ function formatDateTime(value: string | null | undefined) {
             借用與歸還數量尚未相符，需全數歸還後才能進行歸還簽名。
           </div>
           <div v-else class="space-y-4">
+            <div
+              v-if="!allOperationsQuantityConfirmed"
+              class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
+            >
+              請先勾選每筆借用或歸還紀錄的「已與單位確認數量無誤」，才能進行簽名。
+            </div>
             <UnitSignatureSet
               v-model="signatures"
               :disabled="returnCompleted"
+              :blocked="!allOperationsQuantityConfirmed"
+              :units="signatureUnits"
               :saved-signatures="signatureSaved"
               :saved-at="signatureSavedAt"
               :saving-key="savingSignature"
+              @blocked="quantityConfirmationWarning = true"
               @save-signature="saveSignature"
             />
             <button
@@ -989,6 +1063,35 @@ function formatDateTime(value: string | null | undefined) {
           >
             <LucideLoader2 v-if="savingAction" class="h-4 w-4 animate-spin" />
             {{ modalSubmitLabel }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="quantityConfirmationWarning"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="quantity-confirmation-warning-title"
+      @keydown.esc="quantityConfirmationWarning = false"
+    >
+      <div class="w-full max-w-md rounded-lg bg-white shadow-xl">
+        <div class="border-b border-gray-100 px-5 py-4">
+          <h2 id="quantity-confirmation-warning-title" class="text-lg font-semibold text-gray-900">
+            尚未完成數量確認
+          </h2>
+        </div>
+        <div class="px-5 py-4 text-sm leading-6 text-gray-700">
+          請先勾選每筆借用或歸還紀錄的「已與單位確認數量無誤」，完成後才能點選簽名。
+        </div>
+        <div class="flex justify-end border-t border-gray-100 px-5 py-4">
+          <button
+            type="button"
+            class="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800"
+            @click="quantityConfirmationWarning = false"
+          >
+            確定
           </button>
         </div>
       </div>
