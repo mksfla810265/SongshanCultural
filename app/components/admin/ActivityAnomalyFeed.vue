@@ -91,7 +91,7 @@ const createSubmitting = ref(false)
 const createError = ref('')
 const createForm = reactive({
   occurredOn: props.date || dayjs().format('YYYY-MM-DD'),
-  occurredTime: dayjs().format('HH:mm'),
+  occurredTime: currentFiveMinuteTime(),
   subject: '',
   location: '',
   description: '',
@@ -110,7 +110,7 @@ watch(photoPreview, async (preview) => {
   await nextTick()
   photoPreviewDialog.value?.focus()
 })
-const allMinuteOptions = Array.from({ length: 60 }, (_, index) => index)
+const fiveMinuteOptions = Array.from({ length: 12 }, (_, index) => index * 5)
 const occurredDateTime = computed({
   get: () => createForm.occurredOn && createForm.occurredTime
     ? `${createForm.occurredOn}T${createForm.occurredTime}`
@@ -151,9 +151,14 @@ function closePhotoPreview() {
   photoPreview.value = null
 }
 
+function currentFiveMinuteTime() {
+  const now = dayjs()
+  return now.minute(Math.floor(now.minute() / 5) * 5).format('HH:mm')
+}
+
 function resetCreateForm() {
   createForm.occurredOn = props.date || dayjs().format('YYYY-MM-DD')
-  createForm.occurredTime = dayjs().format('HH:mm')
+  createForm.occurredTime = currentFiveMinuteTime()
   createForm.subject = ''
   createForm.location = ''
   createForm.description = ''
@@ -460,6 +465,11 @@ function formatCreatedAt(value: string | null) {
   }).format(date)
 }
 
+function printRecords() {
+  if (import.meta.server || !data.value?.records.length) return
+  window.print()
+}
+
 onBeforeUnmount(() => {
   releasePhotos(createForm.photos)
   Object.values(commentDrafts).forEach(draft => releasePhotos(draft.photos))
@@ -485,15 +495,26 @@ onBeforeUnmount(() => {
         </p>
       </div>
 
-      <button
-        v-if="canContribute"
-        type="button"
-        class="inline-flex items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-teal-800"
-        @click="openCreateModal"
-      >
-        <LucidePlus class="h-4 w-4" />
-        新增異常紀錄
-      </button>
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <button
+          v-if="data?.records.length"
+          type="button"
+          class="inline-flex items-center justify-center gap-2 rounded-lg border border-teal-700 bg-white px-4 py-2 text-sm font-medium text-teal-700 shadow-sm hover:bg-teal-50"
+          @click="printRecords"
+        >
+          <LucidePrinter class="h-4 w-4" />
+          列印異常紀錄
+        </button>
+        <button
+          v-if="canContribute"
+          type="button"
+          class="inline-flex items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-teal-800"
+          @click="openCreateModal"
+        >
+          <LucidePlus class="h-4 w-4" />
+          新增異常紀錄
+        </button>
+      </div>
     </div>
 
     <div v-if="status === 'pending'" class="flex justify-center py-16">
@@ -837,6 +858,48 @@ onBeforeUnmount(() => {
     </div>
 
     <Teleport to="body">
+      <div v-if="data?.records.length" id="activity-anomaly-print-area" aria-hidden="true">
+        <header class="activity-anomaly-print-header">
+          <h1>活動異常紀錄</h1>
+          <dl>
+            <div><dt>活動名稱</dt><dd>{{ data.activity.name || '—' }}</dd></div>
+            <div><dt>申請單位</dt><dd>{{ data.activity.organizationName || '—' }}</dd></div>
+            <div><dt>紀錄筆數</dt><dd>{{ data.records.length }} 筆</dd></div>
+          </dl>
+        </header>
+
+        <article v-for="(record, recordIndex) in data.records" :key="`print-${record.id}`" class="activity-anomaly-print-record">
+          <div class="activity-anomaly-print-record-heading">
+            <h2>{{ recordIndex + 1 }}. {{ record.subject }}</h2>
+            <span>{{ record.occurredOn.replaceAll('-', '/') }} {{ record.occurredTime }}</span>
+          </div>
+          <dl class="activity-anomaly-print-meta">
+            <div><dt>發生場地</dt><dd>{{ record.location }}</dd></div>
+            <div><dt>建立人員</dt><dd>{{ record.creator.name }}</dd></div>
+            <div><dt>建立時間</dt><dd>{{ formatCreatedAt(record.createdAt) || '—' }}</dd></div>
+          </dl>
+          <section class="activity-anomaly-print-description">
+            <h3>異常說明</h3>
+            <p>{{ record.description }}</p>
+          </section>
+
+          <div v-if="record.photoFileIds.length" class="activity-anomaly-print-photos">
+            <img v-for="fileId in record.photoFileIds" :key="fileId" :src="photoUrl(fileId)" alt="活動異常照片" />
+          </div>
+
+          <section v-if="record.comments.length" class="activity-anomaly-print-history">
+            <h3>歷程記錄（{{ record.comments.length }}）</h3>
+            <article v-for="comment in record.comments" :key="comment.id">
+              <div><strong>{{ comment.creator.name }}</strong><span>{{ formatCreatedAt(comment.createdAt) }}</span></div>
+              <p v-if="comment.message">{{ comment.message }}</p>
+              <div v-if="comment.photoFileIds.length" class="activity-anomaly-print-photos activity-anomaly-print-comment-photos">
+                <img v-for="fileId in comment.photoFileIds" :key="fileId" :src="photoUrl(fileId)" alt="異常處理歷程照片" />
+              </div>
+            </article>
+          </section>
+        </article>
+      </div>
+
       <Transition name="modal-fade">
         <div
           v-if="isCreateOpen"
@@ -883,7 +946,7 @@ onBeforeUnmount(() => {
                 <span class="mb-1 block text-sm font-medium text-gray-700">發生日期與時間</span>
                 <FormDateTimeInput
                   v-model="occurredDateTime"
-                  :allowed-minutes="allMinuteOptions"
+                  :allowed-minutes="fiveMinuteOptions"
                   required
                   class="w-full"
                 />
@@ -1044,3 +1107,148 @@ onBeforeUnmount(() => {
     </Teleport>
   </div>
 </template>
+
+<style>
+#activity-anomaly-print-area {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body > * {
+    display: none !important;
+  }
+
+  body > #activity-anomaly-print-area {
+    display: block !important;
+    color: #111;
+    font-family: Arial, "Noto Sans TC", sans-serif;
+    font-size: 10pt;
+    print-color-adjust: exact;
+  }
+
+  .activity-anomaly-print-header {
+    margin-bottom: 7mm;
+    border-bottom: 0.5mm solid #0f766e;
+    padding-bottom: 4mm;
+  }
+
+  .activity-anomaly-print-header h1 {
+    margin: 0 0 4mm;
+    text-align: center;
+    font-size: 19pt;
+  }
+
+  .activity-anomaly-print-header dl,
+  .activity-anomaly-print-meta {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3mm;
+    margin: 0;
+  }
+
+  .activity-anomaly-print-header dl div,
+  .activity-anomaly-print-meta div {
+    display: flex;
+    gap: 2mm;
+  }
+
+  .activity-anomaly-print-header dt,
+  .activity-anomaly-print-meta dt {
+    flex: none;
+    color: #555;
+    font-weight: 700;
+  }
+
+  .activity-anomaly-print-header dd,
+  .activity-anomaly-print-meta dd {
+    margin: 0;
+  }
+
+  .activity-anomaly-print-record {
+    margin-bottom: 6mm;
+    border: 0.25mm solid #aaa;
+    border-radius: 2mm;
+    padding: 4mm;
+    break-inside: auto;
+  }
+
+  .activity-anomaly-print-record-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 5mm;
+    margin: -4mm -4mm 3mm;
+    border-bottom: 0.25mm solid #bbb;
+    background: #f0fdfa;
+    padding: 3mm 4mm;
+    break-after: avoid;
+  }
+
+  .activity-anomaly-print-record-heading h2 {
+    margin: 0;
+    font-size: 13pt;
+  }
+
+  .activity-anomaly-print-record-heading span {
+    flex: none;
+    font-weight: 700;
+  }
+
+  .activity-anomaly-print-description,
+  .activity-anomaly-print-history {
+    margin-top: 4mm;
+  }
+
+  .activity-anomaly-print-description h3,
+  .activity-anomaly-print-history h3 {
+    margin: 0 0 2mm;
+    font-size: 10pt;
+  }
+
+  .activity-anomaly-print-description p,
+  .activity-anomaly-print-history p {
+    margin: 0;
+    white-space: pre-wrap;
+    line-height: 1.55;
+  }
+
+  .activity-anomaly-print-photos {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2mm;
+    margin-top: 3mm;
+  }
+
+  .activity-anomaly-print-photos img {
+    width: 100%;
+    height: 32mm;
+    border: 0.2mm solid #ccc;
+    object-fit: contain;
+    break-inside: avoid;
+  }
+
+  .activity-anomaly-print-history > article {
+    margin-top: 2mm;
+    border-left: 0.8mm solid #99f6e4;
+    background: #fafafa;
+    padding: 2.5mm 3mm;
+    break-inside: avoid;
+  }
+
+  .activity-anomaly-print-history > article > div:first-child {
+    display: flex;
+    justify-content: space-between;
+    gap: 4mm;
+    margin-bottom: 1mm;
+  }
+
+  .activity-anomaly-print-comment-photos img {
+    height: 25mm;
+  }
+}
+</style>
