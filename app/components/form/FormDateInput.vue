@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onClickOutside } from '@vueuse/core'
 import dayjs, { type Dayjs } from 'dayjs'
+import { onKeyStroke } from '@vueuse/core'
 
 defineOptions({ inheritAttrs: false })
 
@@ -31,16 +31,23 @@ const emit = defineEmits<{
   'blur': [event: FocusEvent]
 }>()
 
-const root = ref<HTMLElement | null>(null)
-const dateInput = ref<HTMLInputElement | null>(null)
+const attrs = useAttrs()
 const pickerOpen = ref(false)
 const visibleMonth = ref(dayjs().startOf('month'))
-const attrs = useAttrs()
-const rootClass = computed(() => attrs.class)
-const inputAttrs = computed(() => {
+const weekdays = ['日', '一', '二', '三', '四', '五', '六']
+
+const triggerClass = computed(() => attrs.class)
+const triggerAttrs = computed(() => {
   const { class: _class, ...rest } = attrs
   return rest
 })
+const normalizedValue = computed(() => normalizeDate(props.modelValue))
+const displayValue = computed(() => normalizedValue.value.replaceAll('-', '/'))
+const normalizedAllowedDates = computed(() => {
+  if (!Array.isArray(props.allowedDates)) return null
+  return [...new Set(props.allowedDates.map(normalizeDate).filter(Boolean))].sort()
+})
+const allowedDateSet = computed(() => new Set(normalizedAllowedDates.value ?? []))
 
 function normalizeDate(value?: string | null) {
   if (!value) return ''
@@ -48,192 +55,170 @@ function normalizeDate(value?: string | null) {
   const match = value.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/)
   if (!match) return ''
 
-  return `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}`
+  const [, year, month, date] = match
+  if (!year || !month || !date) return ''
+  return `${year}-${month.padStart(2, '0')}-${date.padStart(2, '0')}`
 }
 
-const normalizedValue = computed(() => normalizeDate(props.modelValue))
-const displayValue = computed(() => {
-  return normalizedValue.value.replaceAll('-', '/')
-})
-const hasAllowedDateRestriction = computed(() => Array.isArray(props.allowedDates))
-const normalizedAllowedDates = computed(() => {
-  return [...new Set((props.allowedDates ?? []).map(normalizeDate).filter(Boolean))].sort()
-})
-const allowedDateSet = computed(() => new Set(normalizedAllowedDates.value))
-const calendarTitle = computed(() => visibleMonth.value.format('YYYY 年 M 月'))
-const calendarDays = computed(() => {
-  const firstDay = visibleMonth.value.startOf('month')
-  const lastDay = visibleMonth.value.endOf('month')
-  const gridStart = firstDay.subtract(firstDay.day(), 'day')
-  const gridEnd = lastDay.add(6 - lastDay.day(), 'day')
-  const dayCount = gridEnd.diff(gridStart, 'day') + 1
-  return Array.from({ length: dayCount }, (_, index) => gridStart.add(index, 'day'))
-})
-
-function updateValue(event: Event) {
-  emit('update:modelValue', (event.target as HTMLInputElement).value)
+function calendarDays(month: Dayjs): Array<Dayjs | null> {
+  const firstDay = month.startOf('month')
+  const cells: Array<Dayjs | null> = [
+    ...Array.from({ length: firstDay.day() }, () => null),
+    ...Array.from({ length: month.daysInMonth() }, (_, index) => firstDay.add(index, 'day')),
+  ]
+  return [...cells, ...Array.from({ length: 42 - cells.length }, () => null)]
 }
 
-function handleChange(event: Event) {
-  updateValue(event)
-  emit('change', event)
+function isSelectable(date: Dayjs) {
+  const value = date.format('YYYY-MM-DD')
+  const min = normalizeDate(props.min)
+  const max = normalizeDate(props.max)
+  if ((min && value < min) || (max && value > max)) return false
+  return normalizedAllowedDates.value === null || allowedDateSet.value.has(value)
+}
+
+function initialVisibleMonth() {
+  if (normalizedValue.value) return dayjs(normalizedValue.value).startOf('month')
+  if (normalizedAllowedDates.value?.length) return dayjs(normalizedAllowedDates.value[0]).startOf('month')
+
+  let initial = dayjs().startOf('day')
+  const min = normalizeDate(props.min)
+  const max = normalizeDate(props.max)
+  if (min && initial.format('YYYY-MM-DD') < min) initial = dayjs(min)
+  if (max && initial.format('YYYY-MM-DD') > max) initial = dayjs(max)
+  return initial.startOf('month')
 }
 
 function openPicker() {
   if (props.disabled) return
+  visibleMonth.value = initialVisibleMonth()
+  pickerOpen.value = true
+}
 
-  if (hasAllowedDateRestriction.value) {
-    if (!pickerOpen.value) {
-      const initialDate = normalizedValue.value || normalizedAllowedDates.value[0]
-      visibleMonth.value = dayjs(initialDate || undefined).startOf('month')
-    }
-    pickerOpen.value = !pickerOpen.value
-    return
-  }
+function closePicker() {
+  pickerOpen.value = false
+}
 
-  if (!dateInput.value) return
+function selectDate(date: Dayjs) {
+  if (!isSelectable(date)) return
+  emit('update:modelValue', date.format('YYYY-MM-DD'))
+  emit('change', new Event('change'))
+  closePicker()
+}
 
-  dateInput.value.focus({ preventScroll: true })
-
-  if (typeof dateInput.value.showPicker === 'function') {
-    dateInput.value.showPicker()
-    return
-  }
-
-  dateInput.value.click()
+function clearDate() {
+  emit('update:modelValue', '')
+  emit('change', new Event('change'))
+  closePicker()
 }
 
 function shiftMonth(direction: -1 | 1) {
   visibleMonth.value = visibleMonth.value.add(direction, 'month')
 }
 
-function isAllowedDate(date: Dayjs) {
-  return allowedDateSet.value.has(date.format('YYYY-MM-DD'))
-}
-
-function isSelectedDate(date: Dayjs) {
-  return normalizedValue.value === date.format('YYYY-MM-DD')
-}
-
-function selectAllowedDate(date: Dayjs) {
-  if (!isAllowedDate(date)) return
-  const value = date.format('YYYY-MM-DD')
-  emit('update:modelValue', value)
-  emit('change', new Event('change'))
-  pickerOpen.value = false
-}
-
-onClickOutside(root, () => {
-  pickerOpen.value = false
+onKeyStroke('Escape', () => {
+  if (pickerOpen.value) closePicker()
 })
 
 watch(() => props.disabled, (disabled) => {
-  if (disabled) pickerOpen.value = false
+  if (disabled) closePicker()
 })
 </script>
 
 <template>
-  <div
-    ref="root"
-    class="relative cursor-pointer rounded-lg border border-gray-300 bg-white transition focus-within:border-teal-500 focus-within:ring-1 focus-within:ring-teal-500"
-    :class="[rootClass, { 'cursor-not-allowed bg-gray-100 opacity-70': disabled }]"
-    :tabindex="hasAllowedDateRestriction && !disabled ? 0 : undefined"
-    :role="hasAllowedDateRestriction ? 'button' : undefined"
-    :aria-expanded="hasAllowedDateRestriction ? pickerOpen : undefined"
-    :aria-haspopup="hasAllowedDateRestriction ? 'dialog' : undefined"
-    @click="openPicker"
-    @keydown.enter.prevent="openPicker"
-    @keydown.space.prevent="openPicker"
-    @keydown.esc.stop="pickerOpen = false"
-  >
-    <input
-      type="text"
-      :value="displayValue"
-      :placeholder="placeholder"
-      :disabled="disabled"
-      readonly
-      tabindex="-1"
-      aria-hidden="true"
-      class="pointer-events-none w-full rounded-[inherit] bg-transparent py-2.5 pl-3 pr-10 text-sm text-gray-900 outline-none placeholder:text-gray-400"
-    />
-    <LucideCalendarDays class="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-    <input
-      v-if="!hasAllowedDateRestriction"
-      ref="dateInput"
-      v-bind="inputAttrs"
+  <div>
+    <button
+      v-bind="triggerAttrs"
       :id="id"
-      :name="name"
-      type="date"
-      :value="normalizedValue"
-      :min="normalizeDate(min) || undefined"
-      :max="normalizeDate(max) || undefined"
-      :required="required"
+      type="button"
       :disabled="disabled"
-      class="pointer-events-none absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-      @input="updateValue"
-      @change="handleChange"
-      @click.stop
+      :aria-expanded="pickerOpen"
+      aria-haspopup="dialog"
+      class="flex w-full items-center justify-between gap-3 rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-left text-sm transition hover:border-teal-400 focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:opacity-70"
+      :class="triggerClass"
       @focus="emit('focus', $event)"
       @blur="emit('blur', $event)"
-    />
-    <input v-else :name="name" type="hidden" :value="normalizedValue" />
-
-    <div
-      v-if="hasAllowedDateRestriction && pickerOpen"
-      class="absolute left-0 top-full z-30 mt-2 w-[min(20rem,calc(100vw-3rem))] cursor-default overflow-hidden rounded-xl border border-gray-200 bg-white shadow-2xl"
-      role="dialog"
-      aria-label="選擇日期"
-      @click.stop
+      @click="openPicker"
     >
-      <div class="flex items-center justify-between border-b border-gray-100 bg-gray-50 px-3 py-2.5">
-        <button type="button" class="rounded-lg p-1.5 text-gray-500 hover:bg-white hover:text-teal-700" aria-label="上一個月" @click="shiftMonth(-1)">
-          <LucideChevronLeft class="h-4 w-4" />
-        </button>
-        <p class="text-sm font-bold text-gray-800">{{ calendarTitle }}</p>
-        <button type="button" class="rounded-lg p-1.5 text-gray-500 hover:bg-white hover:text-teal-700" aria-label="下一個月" @click="shiftMonth(1)">
-          <LucideChevronRight class="h-4 w-4" />
-        </button>
-      </div>
+      <span :class="normalizedValue ? 'font-medium text-gray-900' : 'text-gray-400'">
+        {{ displayValue || placeholder }}
+      </span>
+      <LucideCalendarDays class="h-4 w-4 shrink-0 text-gray-400" />
+    </button>
 
-      <div class="grid grid-cols-7 px-2 pt-2 text-center text-[11px] font-semibold text-gray-400">
-        <span v-for="label in ['日', '一', '二', '三', '四', '五', '六']" :key="label" class="py-1">週{{ label }}</span>
-      </div>
+    <input :name="name" type="hidden" :value="normalizedValue">
+    <input v-if="required" class="sr-only" tabindex="-1" aria-hidden="true" required :value="normalizedValue">
 
-      <div class="grid grid-cols-7 gap-0.5 p-2 pt-1">
-        <button
-          v-for="date in calendarDays"
-          :key="date.format('YYYY-MM-DD')"
-          type="button"
-          :disabled="!isAllowedDate(date)"
-          class="relative flex h-9 items-center justify-center rounded-lg text-xs font-semibold transition"
-          :class="[
-            isSelectedDate(date)
-              ? 'bg-teal-700 text-white ring-2 ring-teal-200'
-              : isAllowedDate(date)
-                ? 'bg-teal-50 text-teal-800 ring-1 ring-inset ring-teal-300 hover:bg-teal-100'
-                : date.isSame(visibleMonth, 'month') ? 'cursor-not-allowed text-gray-300' : 'cursor-not-allowed text-gray-200',
-          ]"
-          @click="selectAllowedDate(date)"
+    <Teleport to="body">
+      <div
+        v-if="pickerOpen"
+        class="fixed inset-0 z-[100] flex items-center justify-center bg-gray-950/35 p-3 sm:p-6"
+        @mousedown.self="closePicker"
+      >
+        <section
+          class="max-h-[calc(100vh-1.5rem)] w-full max-w-md overflow-y-auto rounded-2xl bg-white shadow-2xl sm:max-h-[calc(100vh-3rem)]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="選擇日期"
         >
-          {{ date.format('D') }}
-          <span v-if="isAllowedDate(date) && !isSelectedDate(date)" class="absolute bottom-0.5 h-1 w-1 rounded-full bg-teal-600" />
-        </button>
-      </div>
+          <header class="flex items-center justify-between border-b border-gray-100 px-4 py-3 sm:px-5">
+            <div>
+              <h3 class="text-base font-bold text-gray-900">選擇日期</h3>
+              <p class="mt-0.5 text-xs text-gray-500">{{ displayValue || '尚未選擇日期' }}</p>
+            </div>
+            <button type="button" class="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-700" aria-label="關閉日期選擇" @click="closePicker">
+              <LucideX class="h-5 w-5" />
+            </button>
+          </header>
 
-      <div v-if="normalizedAllowedDates.length" class="border-t border-gray-100 bg-gray-50 p-2.5">
-        <p class="mb-1.5 text-[11px] font-semibold text-gray-500">目前可新增日期</p>
-        <div class="grid grid-cols-2 gap-2">
-          <button
-            v-for="date in normalizedAllowedDates"
-            :key="date"
-            type="button"
-            class="rounded-lg border border-teal-200 bg-white px-2 py-1.5 text-xs font-bold text-teal-700 hover:bg-teal-50"
-            @click="selectAllowedDate(dayjs(date))"
-          >
-            {{ date.replaceAll('-', '/') }}
-          </button>
-        </div>
+          <div class="p-4 sm:p-6">
+            <div class="mb-4 flex items-center justify-between">
+              <button type="button" class="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-teal-700" aria-label="上一個月" @click="shiftMonth(-1)">
+                <LucideChevronLeft class="h-5 w-5" />
+              </button>
+              <h4 class="text-base font-bold text-gray-800">{{ visibleMonth.format('YYYY 年 M 月') }}</h4>
+              <button type="button" class="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-teal-700" aria-label="下一個月" @click="shiftMonth(1)">
+                <LucideChevronRight class="h-5 w-5" />
+              </button>
+            </div>
+
+            <div class="grid grid-cols-7 text-center text-xs font-semibold text-gray-500">
+              <span v-for="weekday in weekdays" :key="weekday" class="py-2">{{ weekday }}</span>
+            </div>
+            <div class="grid grid-cols-7 gap-y-1">
+              <div
+                v-for="(date, dayIndex) in calendarDays(visibleMonth)"
+                :key="date?.format('YYYY-MM-DD') ?? `blank-${dayIndex}`"
+                class="flex h-10 items-center justify-center"
+              >
+                <button
+                  v-if="date"
+                  type="button"
+                  :disabled="!isSelectable(date)"
+                  class="relative flex h-9 w-9 items-center justify-center rounded-full text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-teal-300 disabled:cursor-not-allowed disabled:text-gray-300"
+                  :class="normalizedValue === date.format('YYYY-MM-DD')
+                    ? 'bg-teal-700 text-white shadow-sm hover:bg-teal-800 disabled:text-white'
+                    : isSelectable(date) ? 'text-gray-800 hover:bg-teal-50 hover:text-teal-800' : ''"
+                  :aria-label="date.format('YYYY 年 M 月 D 日')"
+                  @click="selectDate(date)"
+                >
+                  {{ date.format('D') }}
+                  <span v-if="normalizedAllowedDates?.length && isSelectable(date) && normalizedValue !== date.format('YYYY-MM-DD')" class="absolute bottom-0.5 h-1 w-1 rounded-full bg-teal-600" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <footer class="flex justify-end gap-2 border-t border-gray-100 bg-gray-50 px-4 py-3 sm:px-5">
+            <button v-if="!required && normalizedValue" type="button" class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100" @click="clearDate">
+              清除
+            </button>
+            <button type="button" class="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100" @click="closePicker">
+              取消
+            </button>
+          </footer>
+        </section>
       </div>
-    </div>
+    </Teleport>
   </div>
 </template>

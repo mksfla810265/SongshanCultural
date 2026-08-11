@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
-import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
+import DateTimeRangePicker from '~/components/form/DateTimeRangePicker.vue'
 import { getVenueById } from '~~/shared/constants/venues'
 import { fireIsolationSchema, type FireIsolationForm } from '~~/shared/schemas'
 import { calculateFireIsolationCompletionPercent } from '~~/shared/utils/fire-isolation-progress'
@@ -107,6 +107,16 @@ const siteManagerName = useField<string>('siteManager.name')
 const siteManagerPhone = useField<string>('siteManager.phone')
 const isolationStartTime = useField<string>('isolationStartTime')
 const isolationEndTime = useField<string>('isolationEndTime')
+const isolationTimeRange = computed({
+  get: () => ({
+    start: isolationStartTime.value.value ?? '',
+    end: isolationEndTime.value.value ?? '',
+  }),
+  set: (range: { start: string, end: string }) => {
+    isolationStartTime.value.value = range.start
+    isolationEndTime.value.value = range.end
+  },
+})
 const reasonDust = useField<boolean>('reasons.dustAndConstruction')
 const reasonSmoke = useField<boolean>('reasons.smokeAndFlash')
 const reasonOther = useField<string>('reasons.other')
@@ -272,25 +282,17 @@ const onSubmit = handleSubmit(async (formValues) => {
 
         <!-- 隔離時間 -->
         <FormSection title="隔離時間" access-key="fire-isolation.period" class="mt-6">
-          <div class="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            <FormField label="隔離開始時間" name="isolationStartTime" required>
-              <FormDateTimeInput
-                v-model="isolationStartTime.value.value"
-                :allowed-hours="fireIsolationAllowedHours"
-                :allowed-minutes-by-hour="fireIsolationAllowedMinutesByHour"
-                required
-              />
-            </FormField>
-
-            <FormField label="隔離結束時間" name="isolationEndTime" required>
-              <FormDateTimeInput
-                v-model="isolationEndTime.value.value"
-                :allowed-hours="fireIsolationAllowedHours"
-                :allowed-minutes-by-hour="fireIsolationAllowedMinutesByHour"
-                required
-              />
-            </FormField>
-          </div>
+          <FormField label="隔離起迄時間" name="isolationStartTime" required>
+            <DateTimeRangePicker
+              v-model="isolationTimeRange"
+              :allowed-hours="fireIsolationAllowedHours"
+              :allowed-minutes-by-hour="fireIsolationAllowedMinutesByHour"
+              required
+            />
+            <p v-if="isolationEndTime.errorMessage.value" class="mt-1 text-xs text-error">
+              {{ isolationEndTime.errorMessage.value }}
+            </p>
+          </FormField>
 
           <div class="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3.5">
             <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-amber-600 ring-1 ring-inset ring-amber-200">

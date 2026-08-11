@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { INDOOR_VENUES, OUTDOOR_VENUES, VENUES } from '~~/shared/constants/venues'
-import FormDateInput from '~/components/form/FormDateInput.vue'
+import DateRangePicker from '~/components/form/DateRangePicker.vue'
 
 definePageMeta({ layout: 'admin' })
 
@@ -228,6 +228,11 @@ function clearFilters() {
   filters.moveOutEnd = ''
 }
 
+function updateFilterRange(startKey: DateFilterKey, endKey: DateFilterKey, range: DateRange) {
+  filters[startKey] = range.start
+  filters[endKey] = range.end
+}
+
 function activityPeriod(application: ApplicationItem) {
   const basicInfo = application.basicInfo
   return formatRange(basicInfo?.activityStartDate, basicInfo?.activityEndDate)
@@ -384,16 +389,11 @@ function closeDoorAccess() {
           <div class="grid gap-4 lg:grid-cols-3">
             <fieldset v-for="stage in filterStages" :key="stage.key" class="rounded-lg bg-gray-50 p-3">
               <legend class="px-1 text-sm font-medium text-gray-700">{{ stage.label }}</legend>
-              <div class="mt-2 grid grid-cols-2 gap-2">
-                <label>
-                  <span class="mb-1 block text-xs text-gray-500">起日</span>
-                  <FormDateInput v-model="filters[stage.startKey]" />
-                </label>
-                <label>
-                  <span class="mb-1 block text-xs text-gray-500">訖日</span>
-                  <FormDateInput v-model="filters[stage.endKey]" />
-                </label>
-              </div>
+              <DateRangePicker
+                class="mt-2"
+                :model-value="{ start: filters[stage.startKey], end: filters[stage.endKey] }"
+                @update:model-value="updateFilterRange(stage.startKey, stage.endKey, $event)"
+              />
             </fieldset>
           </div>
 

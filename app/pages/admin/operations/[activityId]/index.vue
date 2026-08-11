@@ -2,7 +2,7 @@
 import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
-import FormDateInput from '~/components/form/FormDateInput.vue'
+import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
 
 definePageMeta({ layout: 'admin' })
 
@@ -149,6 +149,29 @@ const meetingError = ref('')
 const meetingModalOpen = ref(false)
 const meetingHourOptions = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
 const meetingMinuteOptions = ['00', '10', '20', '30', '40', '50']
+const meetingAllowedMinutes = meetingMinuteOptions.map(Number)
+const meetingDateTimeInput = computed({
+  get: () => meetingDateInput.value
+    ? `${meetingDateInput.value}T${meetingHourInput.value}:${meetingMinuteInput.value}`
+    : '',
+  set: (value: string) => {
+    const match = value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/)
+    meetingDateInput.value = match?.[1] ?? ''
+    if (match?.[2]) meetingHourInput.value = match[2]
+    if (match?.[3]) meetingMinuteInput.value = match[3]
+  },
+})
+const submissionDueDateTimeInput = computed({
+  get: () => submissionDueDateInput.value
+    ? `${submissionDueDateInput.value}T${submissionDueHourInput.value}:${submissionDueMinuteInput.value}`
+    : '',
+  set: (value: string) => {
+    const match = value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/)
+    submissionDueDateInput.value = match?.[1] ?? ''
+    if (match?.[2]) submissionDueHourInput.value = match[2]
+    if (match?.[3]) submissionDueMinuteInput.value = match[3]
+  },
+})
 const timelineMeetings = computed(() => meetingTimeline.value?.meetings ?? [])
 const latestMeeting = computed(() => timelineMeetings.value[0] ?? null)
 const canSetNextMeeting = computed(() => (
@@ -832,39 +855,13 @@ async function saveMeetingTime() {
             <div class="space-y-4 px-5 py-4">
               <div>
                 <p class="mb-2 text-sm font-semibold text-gray-800">技術會議時間</p>
-                <div class="grid gap-3 sm:grid-cols-[1fr_6rem_6rem]">
-                  <div>
-                    <span class="mb-1 block text-sm font-medium text-gray-700">日期</span>
-                    <FormDateInput
-                      v-model="meetingDateInput"
-                      class="w-full"
-                    />
-                  </div>
-
-                  <div>
-                    <span class="mb-1 block text-sm font-medium text-gray-700">時</span>
-                    <select
-                      v-model="meetingHourInput"
-                      class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                    >
-                      <option v-for="hour in meetingHourOptions" :key="hour" :value="hour">
-                        {{ hour }}
-                      </option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <span class="mb-1 block text-sm font-medium text-gray-700">分</span>
-                    <select
-                      v-model="meetingMinuteInput"
-                      class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                    >
-                      <option v-for="minute in meetingMinuteOptions" :key="minute" :value="minute">
-                        {{ minute }}
-                      </option>
-                    </select>
-                  </div>
-                </div>
+                <FormDateTimeInput
+                  v-model="meetingDateTimeInput"
+                  :allowed-minutes="meetingAllowedMinutes"
+                  default-hour="09"
+                  default-minute="00"
+                  class="w-full"
+                />
               </div>
 
               <div>
@@ -872,39 +869,13 @@ async function saveMeetingTime() {
                   <p class="text-sm font-semibold text-gray-800">繳件時間</p>
                   <p class="mt-0.5 text-xs text-gray-500">未指定繳件時間時可留空。</p>
                 </div>
-                <div class="grid gap-3 sm:grid-cols-[1fr_6rem_6rem]">
-                  <div>
-                    <span class="mb-1 block text-sm font-medium text-gray-700">日期</span>
-                    <FormDateInput
-                      v-model="submissionDueDateInput"
-                      class="w-full"
-                    />
-                  </div>
-
-                  <div>
-                    <span class="mb-1 block text-sm font-medium text-gray-700">時</span>
-                    <select
-                      v-model="submissionDueHourInput"
-                      class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                    >
-                      <option v-for="hour in meetingHourOptions" :key="hour" :value="hour">
-                        {{ hour }}
-                      </option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <span class="mb-1 block text-sm font-medium text-gray-700">分</span>
-                    <select
-                      v-model="submissionDueMinuteInput"
-                      class="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                    >
-                      <option v-for="minute in meetingMinuteOptions" :key="minute" :value="minute">
-                        {{ minute }}
-                      </option>
-                    </select>
-                  </div>
-                </div>
+                <FormDateTimeInput
+                  v-model="submissionDueDateTimeInput"
+                  :allowed-minutes="meetingAllowedMinutes"
+                  default-hour="17"
+                  default-minute="00"
+                  class="w-full"
+                />
               </div>
 
               <p v-if="meetingError" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">

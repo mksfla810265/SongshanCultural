@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import FormDateInput from '~/components/form/FormDateInput.vue'
+import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
 
 interface AnomalyUser {
   id: string | null
@@ -109,6 +109,17 @@ watch(photoPreview, async (preview) => {
   if (!preview) return
   await nextTick()
   photoPreviewDialog.value?.focus()
+})
+const allMinuteOptions = Array.from({ length: 60 }, (_, index) => index)
+const occurredDateTime = computed({
+  get: () => createForm.occurredOn && createForm.occurredTime
+    ? `${createForm.occurredOn}T${createForm.occurredTime}`
+    : '',
+  set: (value: string) => {
+    const match = value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/)
+    createForm.occurredOn = match?.[1] ?? ''
+    createForm.occurredTime = match?.[2] ?? ''
+  },
 })
 
 function getCommentDraft(recordId: string): CommentDraft {
@@ -868,25 +879,15 @@ onBeforeUnmount(() => {
                 />
               </label>
 
-              <div class="grid gap-4 sm:grid-cols-2">
-                <label class="block">
-                  <span class="mb-1 block text-sm font-medium text-gray-700">發生日期</span>
-                  <FormDateInput
-                    v-model="createForm.occurredOn"
-                    required
-                    class="w-full"
-                  />
-                </label>
-                <label class="block">
-                  <span class="mb-1 block text-sm font-medium text-gray-700">發生時間</span>
-                  <input
-                    v-model="createForm.occurredTime"
-                    type="time"
-                    required
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  />
-                </label>
-              </div>
+              <label class="block">
+                <span class="mb-1 block text-sm font-medium text-gray-700">發生日期與時間</span>
+                <FormDateTimeInput
+                  v-model="occurredDateTime"
+                  :allowed-minutes="allMinuteOptions"
+                  required
+                  class="w-full"
+                />
+              </label>
 
               <fieldset>
                 <legend class="text-sm font-medium text-gray-700">發生場地</legend>

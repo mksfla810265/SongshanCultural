@@ -1,7 +1,10 @@
 ﻿<script setup lang="ts">
+import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
 import FormDateInput from '~/components/form/FormDateInput.vue'
 
 definePageMeta({ layout: 'admin' })
+
+const allMinuteOptions = Array.from({ length: 60 }, (_, index) => index)
 
 interface ActivityDetail {
   id: string
@@ -187,10 +190,10 @@ async function handleSubmit() {
           <div class="grid gap-4 sm:grid-cols-2">
             <label class="block">
               <span class="mb-1 block text-xs text-gray-500">會議時間</span>
-              <input
+              <FormDateTimeInput
                 v-model="meetingTime"
-                type="datetime-local"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                :allowed-minutes="allMinuteOptions"
+                class="w-full"
               />
             </label>
 

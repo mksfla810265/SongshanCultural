@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import FormDateInput from '~/components/form/FormDateInput.vue'
+import TimeRangePicker from '~/components/form/TimeRangePicker.vue'
 
 definePageMeta({ layout: 'admin' })
 
@@ -16,6 +17,13 @@ const newEvent = ref({
   description: '',
   startTime: '',
   endTime: '',
+})
+const engineeringTimeRange = computed({
+  get: () => ({ start: newEvent.value.startTime, end: newEvent.value.endTime }),
+  set: (range: { start: string, end: string }) => {
+    newEvent.value.startTime = range.start
+    newEvent.value.endTime = range.end
+  },
 })
 
 async function addEngineeringEvent() {
@@ -96,7 +104,7 @@ function nextDay() {
 
       <div v-if="showAddForm" class="mt-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
         <h3 class="mb-4 font-semibold text-gray-900">新增工程事宜排程</h3>
-        <div class="grid gap-4 sm:grid-cols-3">
+        <div class="grid gap-4 sm:grid-cols-2">
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">說明</label>
             <input
@@ -107,20 +115,8 @@ function nextDay() {
             />
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">開始時間</label>
-            <input
-              v-model="newEvent.startTime"
-              type="time"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-            />
-          </div>
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">結束時間</label>
-            <input
-              v-model="newEvent.endTime"
-              type="time"
-              class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-            />
+            <label class="block text-sm font-medium text-gray-700 mb-1">起迄時間</label>
+            <TimeRangePicker v-model="engineeringTimeRange" class="w-full" />
           </div>
         </div>
         <div class="mt-4 flex gap-2">

@@ -2,7 +2,7 @@
 import { INDOOR_VENUES, OUTDOOR_VENUES, VENUES } from '~~/shared/constants/venues'
 import type { BusinessVerifyRequest, BusinessVerifyResponse, BusinessVerifyVenueDates } from '~~/shared/types'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
-import FormDateInput from '~/components/form/FormDateInput.vue'
+import DateRangePicker from '~/components/form/DateRangePicker.vue'
 
 definePageMeta({ layout: 'admin' })
 
@@ -42,6 +42,13 @@ interface VerifyForm {
 }
 
 type VenueDateStage = 'moveIn' | 'activity' | 'moveOut'
+
+interface DateRangeLimits {
+  startMin?: string
+  startMax?: string
+  endMin?: string
+  endMax?: string
+}
 
 interface VenueConflictResponse {
   conflict: boolean
@@ -189,6 +196,8 @@ function dateOnly(value?: string | null) {
   return value ? value.slice(0, 10) : ''
 }
 
+type VerifyDateFilterKey = 'moveInStart' | 'moveInEnd' | 'activityStart' | 'activityEnd' | 'moveOutStart' | 'moveOutEnd'
+
 function displayText(value?: string | null) {
   return value?.trim() || '—'
 }
@@ -333,6 +342,37 @@ function addDays(date: string, days: number): string {
   return target.toISOString().slice(0, 10)
 }
 
+function getVenueStageLimits(dates: VenueApplicationDates, stage: VenueDateStage): DateRangeLimits {
+  if (stage === 'moveIn') {
+    return {
+      startMin: minSelectableDate.value,
+      startMax: dates.activity.start || undefined,
+      endMin: minSelectableDate.value,
+      endMax: dates.activity.start || undefined,
+    }
+  }
+
+  if (stage === 'activity') {
+    return {
+      startMin: dates.moveIn.end || minSelectableDate.value,
+      startMax: dates.moveOut.start || undefined,
+      endMin: dates.moveIn.end || minSelectableDate.value,
+      endMax: dates.moveOut.start || undefined,
+    }
+  }
+
+  return {
+    startMin: dates.activity.end || minSelectableDate.value,
+    endMin: dates.activity.end || minSelectableDate.value,
+  }
+}
+
+function updateVenueDateRange(venueId: string, index: number, stage: VenueDateStage, range: DateRange) {
+  const dates = form.venueApplicationDates[venueId]?.[index]
+  if (!dates) return
+  dates[stage] = { ...range }
+}
+
 function cloneVenueDates(dates: VenueApplicationDates): VenueApplicationDates {
   return {
     clientKey: dates.clientKey ?? createVenueDateClientKey(),
@@ -454,6 +494,57 @@ function clearVenueStage(venueId: string, index: number, stage: VenueDateStage) 
   venueDateSnapshots[venueDateSnapshotKey(venueId, index)] = cloneVenueDates(dates)
 }
 
+function hasBlankDatesBetween(previousEnd: string, nextStart: string) {
+  return Boolean(previousEnd && nextStart && nextStart > addDays(previousEnd, 1))
+}
+
+function clearAdjacentVenueStagesAfterSelection(venueId: string, index: number, stage: VenueDateStage): VenueDateStage[] {
+  const dates = form.venueApplicationDates[venueId]?.[index]
+  const snapshot = venueDateSnapshots[venueDateSnapshotKey(venueId, index)]
+  if (!dates || !snapshot) return []
+
+  const stagesToClear = new Set<VenueDateStage>()
+
+  if (
+    stage === 'moveIn'
+    && snapshot.moveIn.end !== dates.moveIn.end
+    && hasBlankDatesBetween(dates.moveIn.end, dates.activity.start)
+  ) {
+    stagesToClear.add('activity')
+  }
+
+  if (stage === 'activity') {
+    if (
+      snapshot.activity.start !== dates.activity.start
+      && hasBlankDatesBetween(dates.moveIn.end, dates.activity.start)
+    ) {
+      stagesToClear.add('moveIn')
+    }
+
+    if (
+      snapshot.activity.end !== dates.activity.end
+      && hasBlankDatesBetween(dates.activity.end, dates.moveOut.start)
+    ) {
+      stagesToClear.add('moveOut')
+    }
+  }
+
+  if (
+    stage === 'moveOut'
+    && snapshot.moveOut.start !== dates.moveOut.start
+    && hasBlankDatesBetween(dates.activity.end, dates.moveOut.start)
+  ) {
+    stagesToClear.add('activity')
+  }
+
+  for (const stageToClear of stagesToClear) {
+    dates[stageToClear].start = ''
+    dates[stageToClear].end = ''
+  }
+
+  return [...stagesToClear]
+}
+
 function hasLocalVenueConflict(venueId: string, index: number, stage: VenueDateStage): boolean {
   const target = form.venueApplicationDates[venueId]?.[index]?.[stage]
   if (!target?.start || !target.end) return false
@@ -501,6 +592,21 @@ async function validateVenueDateField(venueId: string, index: number, stage: Ven
 
   const message = validateVenueDates(dates, false)
   if (!message) {
+    const clearedStages = clearAdjacentVenueStagesAfterSelection(venueId, index, stage)
+    if (clearedStages.length > 0) {
+      const stageLabels: Record<VenueDateStage, string> = {
+        moveIn: '進場',
+        activity: '活動',
+        moveOut: '撤場',
+      }
+      const clearedLabels = clearedStages.map((clearedStage) => stageLabels[clearedStage]).join('、')
+      notificationStore.add(
+        'warning',
+        `${clearedLabels}時間已清除`,
+        `調整後與相鄰區段產生空白日期，請重新設定${clearedLabels}時間`,
+        6000,
+      )
+    }
     venueDateSnapshots[venueDateSnapshotKey(venueId, index)] = cloneVenueDates(dates)
     return await checkVenueStageConflict(venueId, index, stage)
   }
@@ -694,6 +800,11 @@ function resetFilters() {
   filters.activityEnd = ''
   filters.moveOutStart = ''
   filters.moveOutEnd = ''
+}
+
+function updateFilterRange(startKey: VerifyDateFilterKey, endKey: VerifyDateFilterKey, range: DateRange) {
+  filters[startKey] = range.start
+  filters[endKey] = range.end
 }
 
 function toggleFilterVenue(venueId: string) {
@@ -1052,68 +1163,29 @@ async function deleteActivityUnit() {
           <div class="grid gap-4 lg:grid-cols-3">
             <fieldset class="rounded-lg border border-gray-200 p-3">
               <legend class="px-1 text-sm font-medium text-gray-700">進場時間</legend>
-              <div class="mt-2 grid gap-3 sm:grid-cols-2">
-                <label class="block">
-                  <span class="mb-1 block text-xs text-gray-500">起日</span>
-                  <FormDateInput
-                    v-model="filters.moveInStart"
-                    :max="filters.moveInEnd || undefined"
-                    class="w-full"
-                  />
-                </label>
-                <label class="block">
-                  <span class="mb-1 block text-xs text-gray-500">訖日</span>
-                  <FormDateInput
-                    v-model="filters.moveInEnd"
-                    :min="filters.moveInStart || undefined"
-                    class="w-full"
-                  />
-                </label>
-              </div>
+              <DateRangePicker
+                class="mt-2"
+                :model-value="{ start: filters.moveInStart, end: filters.moveInEnd }"
+                @update:model-value="updateFilterRange('moveInStart', 'moveInEnd', $event)"
+              />
             </fieldset>
 
             <fieldset class="rounded-lg border border-gray-200 p-3">
               <legend class="px-1 text-sm font-medium text-gray-700">活動時間</legend>
-              <div class="mt-2 grid gap-3 sm:grid-cols-2">
-                <label class="block">
-                  <span class="mb-1 block text-xs text-gray-500">起日</span>
-                  <FormDateInput
-                    v-model="filters.activityStart"
-                    :max="filters.activityEnd || undefined"
-                    class="w-full"
-                  />
-                </label>
-                <label class="block">
-                  <span class="mb-1 block text-xs text-gray-500">訖日</span>
-                  <FormDateInput
-                    v-model="filters.activityEnd"
-                    :min="filters.activityStart || undefined"
-                    class="w-full"
-                  />
-                </label>
-              </div>
+              <DateRangePicker
+                class="mt-2"
+                :model-value="{ start: filters.activityStart, end: filters.activityEnd }"
+                @update:model-value="updateFilterRange('activityStart', 'activityEnd', $event)"
+              />
             </fieldset>
 
             <fieldset class="rounded-lg border border-gray-200 p-3">
               <legend class="px-1 text-sm font-medium text-gray-700">撤場時間</legend>
-              <div class="mt-2 grid gap-3 sm:grid-cols-2">
-                <label class="block">
-                  <span class="mb-1 block text-xs text-gray-500">起日</span>
-                  <FormDateInput
-                    v-model="filters.moveOutStart"
-                    :max="filters.moveOutEnd || undefined"
-                    class="w-full"
-                  />
-                </label>
-                <label class="block">
-                  <span class="mb-1 block text-xs text-gray-500">訖日</span>
-                  <FormDateInput
-                    v-model="filters.moveOutEnd"
-                    :min="filters.moveOutStart || undefined"
-                    class="w-full"
-                  />
-                </label>
-              </div>
+              <DateRangePicker
+                class="mt-2"
+                :model-value="{ start: filters.moveOutStart, end: filters.moveOutEnd }"
+                @update:model-value="updateFilterRange('moveOutStart', 'moveOutEnd', $event)"
+              />
             </fieldset>
           </div>
 
@@ -1694,83 +1766,45 @@ async function deleteActivityUnit() {
                     </button>
                   </div>
 
+                  <p class="px-4 pt-4 text-xs text-gray-500">
+                    活動日期不得早於進場結束日，撤場日期不得早於活動結束日；選擇或調整區間而產生空白日期時，受影響的相鄰區段會自動清除。
+                  </p>
+
                   <div class="grid gap-4 p-4 xl:grid-cols-3">
                     <div class="rounded-lg bg-gray-50 p-3">
                       <h5 class="mb-3 text-sm font-medium text-gray-700">進場 <span class="text-red-500">*</span></h5>
-                      <div class="grid gap-3 sm:grid-cols-2">
-                        <label class="block">
-                          <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
-                          <FormDateInput
-                            v-model="getVenueDateEntry(venue.id, dateIndex).moveIn.start"
-                            :min="minSelectableDate"
-                            class="w-full"
-                            @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
-                            @change="validateVenueDateField(venue.id, dateIndex, 'moveIn')"
-                          />
-                        </label>
-                        <label class="block">
-                          <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
-                          <FormDateInput
-                            v-model="getVenueDateEntry(venue.id, dateIndex).moveIn.end"
-                            :min="minSelectableDate"
-                            class="w-full"
-                            @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
-                            @change="validateVenueDateField(venue.id, dateIndex, 'moveIn')"
-                          />
-                        </label>
-                      </div>
+                      <DateRangePicker
+                        :model-value="dateEntry.moveIn"
+                        v-bind="getVenueStageLimits(dateEntry, 'moveIn')"
+                        required
+                        @update:model-value="updateVenueDateRange(venue.id, dateIndex, 'moveIn', $event)"
+                        @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
+                        @change="validateVenueDateField(venue.id, dateIndex, 'moveIn')"
+                      />
                     </div>
 
                     <div class="rounded-lg bg-gray-50 p-3">
                       <h5 class="mb-3 text-sm font-medium text-gray-700">活動 <span class="text-red-500">*</span></h5>
-                      <div class="grid gap-3 sm:grid-cols-2">
-                        <label class="block">
-                          <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
-                          <FormDateInput
-                            v-model="getVenueDateEntry(venue.id, dateIndex).activity.start"
-                            :min="minSelectableDate"
-                            class="w-full"
-                            @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
-                            @change="validateVenueDateField(venue.id, dateIndex, 'activity')"
-                          />
-                        </label>
-                        <label class="block">
-                          <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
-                          <FormDateInput
-                            v-model="getVenueDateEntry(venue.id, dateIndex).activity.end"
-                            :min="minSelectableDate"
-                            class="w-full"
-                            @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
-                            @change="validateVenueDateField(venue.id, dateIndex, 'activity')"
-                          />
-                        </label>
-                      </div>
+                      <DateRangePicker
+                        :model-value="dateEntry.activity"
+                        v-bind="getVenueStageLimits(dateEntry, 'activity')"
+                        required
+                        @update:model-value="updateVenueDateRange(venue.id, dateIndex, 'activity', $event)"
+                        @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
+                        @change="validateVenueDateField(venue.id, dateIndex, 'activity')"
+                      />
                     </div>
 
                     <div class="rounded-lg bg-gray-50 p-3">
                       <h5 class="mb-3 text-sm font-medium text-gray-700">撤場 <span class="text-red-500">*</span></h5>
-                      <div class="grid gap-3 sm:grid-cols-2">
-                        <label class="block">
-                          <span class="mb-1 block text-xs text-gray-500">起日 <span class="text-red-500">*</span></span>
-                          <FormDateInput
-                            v-model="getVenueDateEntry(venue.id, dateIndex).moveOut.start"
-                            :min="minSelectableDate"
-                            class="w-full"
-                            @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
-                            @change="validateVenueDateField(venue.id, dateIndex, 'moveOut')"
-                          />
-                        </label>
-                        <label class="block">
-                          <span class="mb-1 block text-xs text-gray-500">訖日 <span class="text-red-500">*</span></span>
-                          <FormDateInput
-                            v-model="getVenueDateEntry(venue.id, dateIndex).moveOut.end"
-                            :min="minSelectableDate"
-                            class="w-full"
-                            @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
-                            @change="validateVenueDateField(venue.id, dateIndex, 'moveOut')"
-                          />
-                        </label>
-                      </div>
+                      <DateRangePicker
+                        :model-value="dateEntry.moveOut"
+                        v-bind="getVenueStageLimits(dateEntry, 'moveOut')"
+                        required
+                        @update:model-value="updateVenueDateRange(venue.id, dateIndex, 'moveOut', $event)"
+                        @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
+                        @change="validateVenueDateField(venue.id, dateIndex, 'moveOut')"
+                      />
                     </div>
                   </div>
                 </div>
