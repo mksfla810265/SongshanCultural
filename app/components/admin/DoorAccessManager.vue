@@ -38,8 +38,6 @@ interface DoorAccessVenue {
   venueName: string
   periodStart: string | null
   periodEnd: string | null
-  cleanupRequirements: string | null
-  advertisingPanels: string | null
   rows: DoorAccessRow[]
 }
 
@@ -80,8 +78,6 @@ const timeDrafts = reactive<Record<string, TimeDraft>>({})
 const savingRowKey = ref<string | null>(null)
 const signingKey = ref<string | null>(null)
 const rowErrors = reactive<Record<string, string>>({})
-const savingVenueId = ref<string | null>(null)
-const venueErrors = reactive<Record<string, string>>({})
 const extraVenueId = ref<string | null>(null)
 const extraSubmitting = ref(false)
 const extraError = ref('')
@@ -347,40 +343,6 @@ async function saveRow(venue: DoorAccessVenue, row: DoorAccessRow) {
   }
   finally {
     savingRowKey.value = null
-  }
-}
-
-async function saveVenueSettings(venue: DoorAccessVenue) {
-  if (props.readOnly) return
-
-  savingVenueId.value = venue.venueId
-  venueErrors[venue.venueId] = ''
-
-  try {
-    const saved = await $fetch<Pick<DoorAccessVenue, 'cleanupRequirements' | 'advertisingPanels'>>(
-      `${endpoint.value}/venues/${encodeURIComponent(venue.venueId)}`,
-      {
-        method: 'PUT',
-        body: {
-          cleanupRequirements: venue.cleanupRequirements,
-          advertisingPanels: venue.advertisingPanels,
-        },
-      },
-    )
-    venue.cleanupRequirements = saved.cleanupRequirements
-    venue.advertisingPanels = saved.advertisingPanels
-    notificationStore.add(
-      'success',
-      '場地需求已儲存',
-      `${venue.venueName}的清運需求與廣告版面需求已成功更新。`,
-      4000,
-    )
-  }
-  catch (cause) {
-    venueErrors[venue.venueId] = responseMessage(cause, '場地需求儲存失敗')
-  }
-  finally {
-    savingVenueId.value = null
   }
 }
 
@@ -824,51 +786,6 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-show="isVenueExpanded(venue.venueId)" class="border-t border-gray-100 p-4">
-            <div class="mb-4 grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 lg:grid-cols-2">
-              <div>
-                <label :for="`cleanup-${venue.venueId}`" class="mb-1 block text-sm font-semibold text-gray-700">清運需求</label>
-                <p v-if="readOnly" class="min-h-16 whitespace-pre-wrap rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700">
-                  {{ venue.cleanupRequirements || '尚未填寫' }}
-                </p>
-                <textarea
-                  v-else
-                  :id="`cleanup-${venue.venueId}`"
-                  v-model="venue.cleanupRequirements"
-                  rows="2"
-                  maxlength="5000"
-                  placeholder="請填寫此場地的清運需求"
-                  class="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                />
-              </div>
-              <div>
-                <label :for="`advertising-${venue.venueId}`" class="mb-1 block text-sm font-semibold text-gray-700">廣告版面</label>
-                <p v-if="readOnly" class="min-h-16 whitespace-pre-wrap rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700">
-                  {{ venue.advertisingPanels || '尚未填寫' }}
-                </p>
-                <textarea
-                  v-else
-                  :id="`advertising-${venue.venueId}`"
-                  v-model="venue.advertisingPanels"
-                  rows="2"
-                  maxlength="5000"
-                  placeholder="請填寫此場地的廣告版面需求"
-                  class="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                />
-              </div>
-              <div v-if="!readOnly" class="flex flex-wrap items-center justify-end gap-3 lg:col-span-2">
-                <p v-if="venueErrors[venue.venueId]" class="mr-auto text-sm text-red-700">{{ venueErrors[venue.venueId] }}</p>
-                <button
-                  type="button"
-                  :disabled="savingVenueId === venue.venueId"
-                  class="inline-flex items-center gap-2 rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-900 disabled:opacity-50"
-                  @click="saveVenueSettings(venue)"
-                >
-                  <LucideLoader2 v-if="savingVenueId === venue.venueId" class="h-4 w-4 animate-spin" />
-                  儲存場地需求
-                </button>
-              </div>
-            </div>
-
             <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
               <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 bg-gray-50/80 px-3 py-2.5">
                 <div>
@@ -1313,14 +1230,6 @@ onBeforeUnmount(() => {
                   2、離場時間除最後一天為人員、設備、陳設全數離開場館計算外，其餘天數以申請單位提出閉館申請後人員全數離開計算。
                 </td>
               </tr>
-              <tr class="door-access-needs-row">
-                <th>需求<br />說明</th>
-                <td colspan="8">
-                  <p>1、使用新版合約。</p>
-                  <p>2、清運需求：{{ venue.cleanupRequirements || '' }}</p>
-                  <p>3、廣告版面：{{ venue.advertisingPanels || '' }}</p>
-                </td>
-              </tr>
               <tr class="door-access-contact-row">
                 <th colspan="2">申請單位<br />聯絡方式</th>
                 <td colspan="7">聯絡人：{{ contactNames() }}<br />聯絡電話：{{ contactPhones() }}</td>
@@ -1472,7 +1381,6 @@ onBeforeUnmount(() => {
   }
 
   .door-access-confirm-row,
-  .door-access-needs-row,
   .door-access-contact-row,
   .door-access-paper-signatures {
     break-inside: avoid;
@@ -1501,18 +1409,9 @@ onBeforeUnmount(() => {
     line-height: 1.45;
   }
 
-  .door-access-needs-row {
-    height: 20mm;
-  }
-
-  .door-access-needs-row td,
   .door-access-contact-row td {
     text-align: left !important;
     white-space: pre-wrap;
-  }
-
-  .door-access-needs-row p {
-    margin: 0 0 1mm;
   }
 
   .door-access-contact-row {

@@ -54,8 +54,6 @@ interface DoorAccessVenue {
   venueName: string
   periodStart: string | null
   periodEnd: string | null
-  cleanupRequirements: string | null
-  advertisingPanels: string | null
   rows: DoorAccessRow[]
 }
 
