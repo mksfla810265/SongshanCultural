@@ -10,5 +10,9 @@ const selectedDate = computed(() => {
 </script>
 
 <template>
-  <DoorAccessManager :activity-id="activityId" :date="selectedDate" />
+  <DoorAccessManager
+    :activity-id="activityId"
+    :date="selectedDate"
+    base-path="/admin/venue-ops"
+  />
 </template>

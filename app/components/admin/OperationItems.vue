@@ -18,9 +18,14 @@ const sections = computed(() => [
   { key: 'equipment', label: '借用單', icon: 'Package', description: '設備借用、歸還與簽名紀錄' },
   { key: 'charges', label: '收費項目', icon: 'Receipt', description: '垃圾袋購買、退回與收費紀錄' },
   { key: 'violation', label: '違規紀錄', icon: 'AlertTriangle', description: '違規事項與處理紀錄' },
-  ...(props.basePath === '/admin/venue-ops'
-    ? [{ key: 'door-access', label: '開關門登錄', icon: 'DoorOpen', description: '登錄各場地每日實際進離場時間與雙方簽章' }]
-    : []),
+  {
+    key: 'door-access',
+    label: '開關門紀錄',
+    icon: 'DoorOpen',
+    description: props.basePath === '/admin/operations'
+      ? '檢視各場地每日實際進離場時間與雙方簽章'
+      : '記錄各場地每日實際進離場時間與雙方簽章',
+  },
   ...(can('read', 'anomaly')
     ? [{ key: 'anomalies', label: '活動異常紀錄', icon: 'MessageSquareWarning', description: '記錄活動異常、照片與處理歷程' }]
     : []),
