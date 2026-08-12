@@ -54,15 +54,14 @@ const chartItems = computed(() => readings.value.map((reading) => {
 }))
 
 function waterLevelAlerts(level: number) {
-  if (level <= 120) return ['水位過低', '需補水']
-  if (level <= 130) return ['需補水']
-  if (level >= 150) return ['水位過高']
+  if (level <= 129) return ['需補水']
+  if (level >= 151) return ['水位過高']
   return []
 }
 
 function waterLevelColor(level: number) {
-  if (level <= 120 || level >= 150) return 'bg-rose-500'
-  if (level <= 130) return 'bg-amber-400'
+  if (level <= 129) return 'bg-amber-400'
+  if (level >= 151) return 'bg-rose-500'
   return 'bg-teal-600'
 }
 
@@ -133,7 +132,7 @@ async function exportExcel() {
       <div class="grid gap-4 sm:grid-cols-3">
         <div>
           <label class="mb-1 block text-sm font-medium text-gray-700">日期</label>
-          <FormDateInput v-model="selectedDate" class="w-full" />
+          <FormDateInput v-model="selectedDate" :max="today" class="w-full" />
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium text-gray-700">水位（CM）</label>
@@ -186,6 +185,11 @@ async function exportExcel() {
           <p class="mt-1 text-xs text-gray-500">
             {{ displayDate(rangeQuery.startDate) }}－{{ displayDate(rangeQuery.endDate) }}
           </p>
+          <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600" aria-label="水位標準">
+            <span><span class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-amber-400" />需補水：129 以下</span>
+            <span><span class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-teal-600" />正常：130～150</span>
+            <span><span class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-rose-500" />水位過高：151 以上</span>
+          </div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <MetricRangeButtonGroup

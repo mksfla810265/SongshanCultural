@@ -50,7 +50,6 @@ interface PowerUsageReading {
   id: string
   date: string
   kwh: number
-  degree: number
   notes: string | null
 }
 
@@ -412,7 +411,6 @@ function formatCount(value: number) {
             <template v-if="day.power">
               <p class="mt-2 truncate text-xl font-bold text-gray-900">{{ formatCount(day.power.kwh) }}</p>
               <p class="mt-0.5 text-[11px] text-gray-400">KWH</p>
-              <p class="mt-2 text-xs text-gray-500">度數 {{ formatCount(day.power.degree) }}</p>
             </template>
             <template v-else>
               <p class="mt-2 text-xl font-bold text-gray-300">—</p>

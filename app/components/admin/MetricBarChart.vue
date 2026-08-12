@@ -37,6 +37,8 @@ const yAxisTicks = computed(() => [1, 0.75, 0.5, 0.25, 0].map(ratio => chartMax.
 const isDense = computed(() => props.items.length > 31)
 const hasDenseLabels = computed(() => props.items.length > 12)
 const dateLabelStep = computed(() => Math.max(1, Math.ceil(props.items.length / 12)))
+const activeItemId = ref<string | null>(null)
+const activeItem = computed(() => props.items.find(item => item.id === activeItemId.value))
 
 function barHeight(value: number) {
   if (value <= 0) return '0%'
@@ -93,6 +95,11 @@ function formatDate(value: string) {
                 :key="item.id"
                 class="flex h-full min-w-0 flex-1 items-end justify-center pt-3"
                 :class="isDense ? 'gap-0 px-px' : 'gap-1 px-1'"
+                tabindex="0"
+                @mouseenter="activeItemId = item.id"
+                @mouseleave="activeItemId = null"
+                @focus="activeItemId = item.id"
+                @blur="activeItemId = null"
               >
                 <div
                   v-for="chartSeries in series"
@@ -120,6 +127,25 @@ function formatDate(value: string) {
                   />
                 </div>
               </div>
+            </div>
+
+            <div
+              v-if="activeItem"
+              class="pointer-events-none absolute left-3 top-3 z-30 min-w-36 rounded-lg bg-gray-900/95 px-3 py-2 text-xs text-white shadow-lg"
+              role="tooltip"
+            >
+              <p class="mb-1 font-semibold">{{ activeItem.date }}</p>
+              <p
+                v-for="chartSeries in series"
+                :key="chartSeries.key"
+                class="flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <span class="h-2 w-2 rounded-sm" :class="activeItem.colors?.[chartSeries.key] || chartSeries.colorClass" />
+                <span>{{ chartSeries.label }}：{{ formatNumber(activeItem.values[chartSeries.key] || 0) }} {{ unit }}</span>
+                <span v-if="activeItem.annotations?.[chartSeries.key]" class="text-gray-300">
+                  （{{ activeItem.annotations[chartSeries.key] }}）
+                </span>
+              </p>
             </div>
           </div>
 
