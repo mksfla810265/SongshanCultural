@@ -16,6 +16,16 @@ export const useNotificationStore = defineStore('notification', {
   actions: {
     add(type: NotificationType, title: string, message: string, duration = 5000) {
       const id = crypto.randomUUID()
+      if (
+        message.includes('案件已送交管理人員審核')
+        || message.includes('退回承辦人員後才可再次調整')
+      ) {
+        useCaseClosureLockStore().show(message)
+        return id
+      }
+
+      if (!message.trim()) return id
+
       const notification: Notification = { id, type, title, message, duration }
       this.notifications.push(notification)
 

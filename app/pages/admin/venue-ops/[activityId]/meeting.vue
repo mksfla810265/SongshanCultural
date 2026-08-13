@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
 import FormDateInput from '~/components/form/FormDateInput.vue'
+import { inlineApiErrorMessage } from '~/utils/apiError'
 
 definePageMeta({ layout: 'admin' })
 
@@ -151,7 +152,7 @@ async function handleSubmit() {
     await refreshMeetingRecords()
   }
   catch (error: any) {
-    submitError.value = error?.data?.message || error?.message || '儲存技術會議紀錄失敗'
+    submitError.value = inlineApiErrorMessage(error, '儲存技術會議紀錄失敗')
   }
   finally {
     submitting.value = false

@@ -1,4 +1,6 @@
 ﻿<script setup lang="ts">
+import { handleCaseClosureLockedError } from '~/utils/apiError'
+
 type EquipmentAction = 'borrow' | 'return'
 
 type EquipmentLineItem = {
@@ -363,6 +365,7 @@ async function submitModal() {
   }
   catch (err) {
     console.error('Failed to save equipment operation:', err)
+    if (handleCaseClosureLockedError(err)) return
     saveError.value = '儲存失敗，請稍後再試。'
   }
   finally {
@@ -394,6 +397,7 @@ async function setQuantityConfirmed(operationId: string, checked: boolean) {
   }
   catch (err) {
     console.error('Failed to save equipment quantity confirmation:', err)
+    if (handleCaseClosureLockedError(err)) return
     saveError.value = '數量確認狀態儲存失敗，請稍後再試。'
   }
   finally {
@@ -426,6 +430,7 @@ async function completeReturn() {
   }
   catch (err) {
     console.error('Failed to complete equipment return:', err)
+    if (handleCaseClosureLockedError(err)) return
     saveError.value = '歸還完畢儲存失敗，請稍後再試。'
   }
   finally {
@@ -473,6 +478,7 @@ async function confirmSaveSignature() {
   }
   catch (err) {
     console.error('Failed to save equipment return signature:', err)
+    if (handleCaseClosureLockedError(err)) return
     saveError.value = `${signatureLabel(key)}簽名儲存失敗，請稍後再試。`
   }
   finally {
@@ -584,6 +590,8 @@ async function persistRecoveredSignatureTimestamps(
     ))
   }
   catch (err) {
+    if (handleCaseClosureLockedError(err)) return
+
     console.error('Failed to persist recovered signature timestamps:', err)
   }
 }

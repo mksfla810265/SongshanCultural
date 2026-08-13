@@ -56,6 +56,10 @@ export async function proxyToBackend(
     // no longer matches the actual body and PHP sees an empty $_FILES.
     'content-type',
     'content-length',
+    // Undici rejects forwarded Expect headers. The backend request body is
+    // already buffered and re-serialized here, so the original expectation
+    // no longer applies to the proxied request.
+    'expect',
   ])
   for (const [key, value] of Object.entries(incomingHeaders)) {
     if (!skipHeaders.has(key.toLowerCase()) && value) {
@@ -82,9 +86,17 @@ export async function proxyToBackend(
     Object.assign(forwardedHeaders, options.headers)
   }
 
-  // Read body for non-GET/HEAD requests
+  // Read a request body only when the incoming request actually has one.
+  // Calling readBody() for a truly empty POST can yield a null-prototype
+  // sentinel that Undici cannot serialize, masking the backend 423 as 502.
   let body: unknown = options.body
-  if (body === undefined && !['GET', 'HEAD'].includes(method.toUpperCase())) {
+  const incomingContentLength = Number(incomingHeaders['content-length'] ?? 0)
+  const incomingHasBody = incomingContentLength > 0 || Boolean(incomingHeaders['transfer-encoding'])
+  if (
+    body === undefined
+    && !['GET', 'HEAD'].includes(method.toUpperCase())
+    && incomingHasBody
+  ) {
     try {
       body = await readBody(event)
     } catch {
@@ -141,7 +153,10 @@ export async function proxyToBackend(
     }
 
     // Network / unexpected errors
-    console.error('[proxy] Backend request failed:', err.message)
+    const cause = err?.cause instanceof Error
+      ? `${err.cause.name}: ${err.cause.message}${err.cause.cause instanceof Error ? ` (${err.cause.cause.name}: ${err.cause.cause.message})` : ''}`
+      : err?.cause
+    console.error('[proxy] Backend request failed:', err.message, cause || '')
     throw createError({
       statusCode: 502,
       message: 'Backend service unavailable',

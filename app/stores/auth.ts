@@ -4,6 +4,7 @@ export const useAuthStore = defineStore('auth', {
   state: () => ({
     user: null as User | null,
     token: null as string | null,
+    activityClosed: false,
   }),
 
   getters: {
@@ -20,6 +21,10 @@ export const useAuthStore = defineStore('auth', {
 
     setToken(token: string | null) {
       this.token = token
+    },
+
+    setActivityClosed(value: boolean) {
+      this.activityClosed = value
     },
 
     clear() {

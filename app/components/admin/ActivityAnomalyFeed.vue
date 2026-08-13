@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
+import { handleCaseClosureLockedError } from '~/utils/apiError'
 
 interface AnomalyUser {
   id: string | null
@@ -329,6 +330,7 @@ async function uploadPhotos(photos: PendingPhoto[]): Promise<string[]> {
 }
 
 function responseMessage(cause: unknown, fallback: string) {
+  if (handleCaseClosureLockedError(cause)) return ''
   const failure = cause as any
   return failure?.data?.message || failure?.message || fallback
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FormDateInput from '~/components/form/FormDateInput.vue'
 import UnitSignatureSet from '~/components/form/UnitSignatureSet.vue'
+import { handleCaseClosureLockedError } from '~/utils/apiError'
 
 type DocumentType = 'advisory' | 'contract'
 type ModalStep = 'type' | 'form'
@@ -398,6 +399,7 @@ function toggleRecord(type: DocumentType, id: string) {
 }
 
 function responseMessage(cause: unknown, fallback: string) {
+  if (handleCaseClosureLockedError(cause)) return ''
   const failure = cause as any
   const validationErrors = failure?.data?.errors
   const firstValidationError = validationErrors && Object.values(validationErrors).flat()[0]

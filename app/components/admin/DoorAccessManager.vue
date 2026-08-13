@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { handleCaseClosureLockedError } from '~/utils/apiError'
+
 type SignatureKey = 'applicant' | 'venueAcceptance'
 
 interface DoorAccessContact {
@@ -271,6 +273,7 @@ function canSign(venueId: string, row: DoorAccessRow) {
 }
 
 function responseMessage(cause: unknown, fallback: string) {
+  if (handleCaseClosureLockedError(cause)) return ''
   const failure = cause as any
   const validationErrors = failure?.data?.errors
   const firstValidationError = validationErrors && Object.values(validationErrors).flat()[0]

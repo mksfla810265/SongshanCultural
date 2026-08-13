@@ -3,6 +3,7 @@ import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
 import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
+import { inlineApiErrorMessage } from '~/utils/apiError'
 
 definePageMeta({ layout: 'admin' })
 
@@ -493,7 +494,7 @@ async function saveMeetingTime() {
     closeMeetingModal(true)
     await Promise.all([refreshActivity(), refreshMeetingTimeline()])
   } catch (error: any) {
-    meetingError.value = error?.data?.message || error?.message || '儲存技術會議及繳件時間失敗'
+    meetingError.value = inlineApiErrorMessage(error, '儲存技術會議及繳件時間失敗')
   } finally {
     meetingSaving.value = false
   }

@@ -6,18 +6,16 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const authStore = useAuthStore()
 
-  // Already authenticated
-  if (authStore.isAuthenticated) {
-    return
-  }
+  const isApplyRoute = to.path === '/apply' || to.path.startsWith('/apply/')
 
-  // Attempt to restore session
-  try {
+  // Applicant pages always revalidate the server-side session. A case can be
+  // closed while the applicant still has a valid JWT in this browser.
+  if (isApplyRoute || !authStore.isAuthenticated) {
     const { refreshSession } = useAuth()
     await refreshSession()
-  } catch {
-    // Session restore failed
   }
+
+  if (authStore.activityClosed) return
 
   // If still not authenticated, redirect to login
   if (!authStore.isAuthenticated) {

@@ -27,6 +27,8 @@ const protectedRoutes: ProtectedRoute[] = [
 export default defineNuxtRouteMiddleware((to) => {
   const authStore = useAuthStore()
 
+  if (authStore.activityClosed) return
+
   if (to.path === '/apply' || to.path.startsWith('/apply/')) {
     if (authStore.roles.some((role) => ['applicant', 'admin'].includes(role))) return
 

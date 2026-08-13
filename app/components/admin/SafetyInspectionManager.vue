@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FormDateInput from '~/components/form/FormDateInput.vue'
 import SignaturePad from '~/components/form/SignaturePad.vue'
+import { handleCaseClosureLockedError } from '~/utils/apiError'
 
 type InspectionType = 'initial' | 'reinspection'
 type ChecklistStatus = 'passed' | 'failed' | 'notApplicable'
@@ -357,6 +358,7 @@ function formatDate(value?: string | null) {
 }
 
 function responseMessage(cause: unknown) {
+  if (handleCaseClosureLockedError(cause)) return ''
   const failure = cause as any
   const response = failure?.data?.data ?? failure?.data
   const errors = response?.errors

@@ -62,8 +62,42 @@ type CaseClosureDetail = {
   closureHistory?: ClosureHistoryItem[]
 }
 
+type PrintableClosureRecord = {
+  activity: {
+    id: string
+    name?: string | null
+    organizationName?: string | null
+    venueName?: string | null
+    period?: string | null
+  }
+  garbageBags: {
+    purchased: number
+    returned: number
+    used: number
+  }
+  closure: {
+    status: ClosureStatus
+    evaluationNotes?: string | null
+    recordedAt?: string | null
+    history: ClosureHistoryItem[]
+  }
+  handler?: {
+    id: string
+    name: string
+    role?: string | null
+  } | null
+}
+
 const route = useRoute()
 const activityId = computed(() => route.params.activityId as string)
+const authStore = useAuthStore()
+const notificationStore = useNotificationStore()
+const printRecord = ref<PrintableClosureRecord | null>(null)
+const printing = ref(false)
+
+const canPrint = computed(() =>
+  authStore.roles.some(role => role === 'operations_manager' || role === 'admin'),
+)
 
 const { data: caseData, status } = useFetch<CaseClosureDetail>(
   computed(() => `/api/admin/operations/case-closure/${activityId.value}`),
@@ -217,6 +251,28 @@ function actorText(history: ClosureHistoryItem): string {
   return [history.actorName, role].filter(Boolean).join('｜') || '未記錄操作人員'
 }
 
+async function printClosureRecord() {
+  if (!canPrint.value || printing.value) return
+
+  printing.value = true
+  try {
+    printRecord.value = await $fetch<PrintableClosureRecord>(
+      `/api/admin/operations/case-closure/${activityId.value}/print`,
+    )
+    await nextTick()
+    window.print()
+  } catch (error: any) {
+    notificationStore.add(
+      'error',
+      '列印失敗',
+      error?.data?.message || '無法取得結案列印資料，請稍後再試。',
+      4000,
+    )
+  } finally {
+    printing.value = false
+  }
+}
+
 </script>
 
 <template>
@@ -236,12 +292,25 @@ function actorText(history: ClosureHistoryItem): string {
             <h1 class="text-2xl font-bold text-gray-900">結案資訊</h1>
             <p class="mt-1 text-sm text-gray-500">檢視活動資料、案件總整理與完整結案歷程。</p>
           </div>
-          <span
-            class="inline-flex w-fit rounded-full px-3 py-1 text-xs font-medium ring-1"
-            :class="statusColors[normalizedClosureStatus]"
-          >
-            {{ statusLabels[normalizedClosureStatus] }}
-          </span>
+          <div class="flex items-center gap-2">
+            <button
+              v-if="canPrint"
+              type="button"
+              class="inline-flex items-center gap-2 rounded-lg border border-teal-700 bg-white px-3 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50 disabled:cursor-wait disabled:opacity-60"
+              :disabled="printing"
+              @click="printClosureRecord"
+            >
+              <LucideLoader2 v-if="printing" class="h-4 w-4 animate-spin" />
+              <LucidePrinter v-else class="h-4 w-4" />
+              列印結案紀錄
+            </button>
+            <span
+              class="inline-flex w-fit rounded-full px-3 py-1 text-xs font-medium ring-1"
+              :class="statusColors[normalizedClosureStatus]"
+            >
+              {{ statusLabels[normalizedClosureStatus] }}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -423,5 +492,215 @@ function actorText(history: ClosureHistoryItem): string {
       <LucideFileQuestion class="mx-auto h-12 w-12 text-gray-300" />
       <p class="mt-4 text-gray-500">找不到這筆結案資料。</p>
     </div>
+
+    <Teleport to="body">
+      <article v-if="printRecord" id="case-closure-print-area" aria-hidden="true">
+        <header>
+          <h1>活動結案紀錄</h1>
+          <p>案件編號：{{ printRecord.activity.id }}</p>
+        </header>
+
+        <section>
+          <h2>活動資訊</h2>
+          <dl class="print-grid">
+            <div><dt>活動名稱</dt><dd>{{ printRecord.activity.name || '—' }}</dd></div>
+            <div><dt>活動單位</dt><dd>{{ printRecord.activity.organizationName || '—' }}</dd></div>
+            <div><dt>使用場地</dt><dd>{{ printRecord.activity.venueName || '—' }}</dd></div>
+            <div><dt>活動期間</dt><dd>{{ printRecord.activity.period || '—' }}</dd></div>
+            <div><dt>承辦人</dt><dd>{{ printRecord.handler?.name || '未指派' }}</dd></div>
+            <div><dt>結案狀態</dt><dd>{{ statusLabels[printRecord.closure.status] || printRecord.closure.status }}</dd></div>
+          </dl>
+        </section>
+
+        <section>
+          <h2>垃圾袋使用數量</h2>
+          <table class="print-table print-garbage-table">
+            <thead><tr><th>購買</th><th>退回</th><th>實際使用</th></tr></thead>
+            <tbody><tr><td>{{ printRecord.garbageBags.purchased }}</td><td>{{ printRecord.garbageBags.returned }}</td><td>{{ printRecord.garbageBags.used }}</td></tr></tbody>
+          </table>
+        </section>
+
+        <section class="print-history-section">
+          <h2>結案紀錄</h2>
+          <p v-if="printRecord.closure.evaluationNotes" class="print-notes">
+            <strong>結案說明：</strong>{{ printRecord.closure.evaluationNotes }}
+          </p>
+          <table class="print-table print-history-table">
+            <thead><tr><th>時間</th><th>紀錄</th><th>處理人員</th><th>說明</th></tr></thead>
+            <tbody>
+              <tr v-for="history in printRecord.closure.history" :key="history.id">
+                <td>{{ formatDateTime(history.occurredAt) }}</td>
+                <td>{{ history.label }}</td>
+                <td>{{ actorText(history) }}</td>
+                <td>{{ history.note || historyDescription(history) }}</td>
+              </tr>
+              <tr v-if="!printRecord.closure.history.length">
+                <td colspan="4">尚無結案操作紀錄</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </article>
+    </Teleport>
   </div>
 </template>
+
+<style>
+#case-closure-print-area {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body > * {
+    display: none !important;
+  }
+
+  body > #case-closure-print-area {
+    position: static;
+    display: block !important;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    padding: 0;
+    background: #fff;
+    color: #111;
+    font-family: Arial, "Noto Sans TC", sans-serif;
+    font-size: 10pt;
+    print-color-adjust: exact;
+  }
+
+  #case-closure-print-area header {
+    margin-bottom: 8mm;
+    border-bottom: 2px solid #0f766e;
+    padding-bottom: 4mm;
+    text-align: center;
+  }
+
+  #case-closure-print-area h1 {
+    margin: 0 0 2mm;
+    font-size: 20pt;
+  }
+
+  #case-closure-print-area h2 {
+    margin: 0 0 3mm;
+    font-size: 13pt;
+  }
+
+  #case-closure-print-area section {
+    margin-bottom: 7mm;
+  }
+
+  #case-closure-print-area section:not(.print-history-section) {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  #case-closure-print-area .print-history-section {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  #case-closure-print-area .print-history-section h2 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  #case-closure-print-area .print-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3mm 8mm;
+    margin: 0;
+  }
+
+  #case-closure-print-area .print-grid div {
+    display: grid;
+    grid-template-columns: 24mm 1fr;
+  }
+
+  #case-closure-print-area dt,
+  #case-closure-print-area th {
+    font-weight: 700;
+  }
+
+  #case-closure-print-area dd {
+    margin: 0;
+  }
+
+  #case-closure-print-area .print-table {
+    box-sizing: border-box;
+    width: calc(100% - 0.8mm);
+    max-width: calc(100% - 0.8mm);
+    margin-right: 0.4mm;
+    margin-left: 0.4mm;
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+  }
+
+  #case-closure-print-area .print-table thead {
+    display: table-header-group;
+  }
+
+  #case-closure-print-area .print-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  #case-closure-print-area .print-table th,
+  #case-closure-print-area .print-table td {
+    box-sizing: border-box;
+    border: 0;
+    border-right: 0.25mm solid #666;
+    border-bottom: 0.25mm solid #666;
+    padding: 2.5mm;
+    overflow-wrap: anywhere;
+    text-align: left;
+    vertical-align: top;
+    word-break: break-word;
+  }
+
+  #case-closure-print-area .print-table thead th {
+    border-top: 0.25mm solid #666;
+  }
+
+  #case-closure-print-area .print-table tr > :first-child {
+    border-left: 0.25mm solid #666;
+  }
+
+  #case-closure-print-area .print-garbage-table th,
+  #case-closure-print-area .print-garbage-table td {
+    width: 33.333%;
+  }
+
+  #case-closure-print-area .print-history-table th:nth-child(1),
+  #case-closure-print-area .print-history-table td:nth-child(1) {
+    width: 22%;
+  }
+
+  #case-closure-print-area .print-history-table th:nth-child(2),
+  #case-closure-print-area .print-history-table td:nth-child(2) {
+    width: 17%;
+  }
+
+  #case-closure-print-area .print-history-table th:nth-child(3),
+  #case-closure-print-area .print-history-table td:nth-child(3) {
+    width: 23%;
+  }
+
+  #case-closure-print-area .print-history-table th:nth-child(4),
+  #case-closure-print-area .print-history-table td:nth-child(4) {
+    width: 38%;
+  }
+
+  #case-closure-print-area .print-notes {
+    margin: 0 0 3mm;
+    white-space: pre-wrap;
+  }
+}
+</style>

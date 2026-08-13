@@ -2,6 +2,7 @@
 import { getVenueNames } from '~~/shared/constants/venues'
 import type { Role } from '~~/shared/constants/roles'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
+import { handleCaseClosureLockedError, inlineApiErrorMessage } from '~/utils/apiError'
 
 definePageMeta({ layout: 'admin' })
 
@@ -287,6 +288,8 @@ async function toggleActivityApproval(activity: AssignedActivity) {
       2500,
     )
   } catch (approvalError: any) {
+    if (handleCaseClosureLockedError(approvalError)) return
+
     notificationStore.add(
       'error',
       '狀態更新失敗',
@@ -445,12 +448,12 @@ async function recordEmailSent() {
   try {
     const record = await $fetch<EmailHistoryRecord>(
       `/api/admin/operations/activities/${activity.id}/email-history`,
-      { method: 'POST' },
+      { method: 'POST', body: {} },
     )
     emailHistoryRecords.value = [record, ...emailHistoryRecords.value]
     notificationStore.add('success', '已新增信件歷程', '已記錄發送人員與時間。', 2500)
   } catch (error: any) {
-    emailHistoryError.value = error?.data?.message || error?.message || '新增信件歷程失敗，請稍後再試。'
+    emailHistoryError.value = inlineApiErrorMessage(error, '新增信件歷程失敗，請稍後再試。')
     notificationStore.add('error', '新增失敗', emailHistoryError.value)
   } finally {
     emailHistorySaving.value = false
@@ -487,7 +490,7 @@ async function confirmDeleteEmailHistory() {
     emailHistoryPendingDelete.value = null
     notificationStore.add('success', '信件歷程已刪除', '這筆發送紀錄已移除。', 2500)
   } catch (error: any) {
-    emailHistoryDeleteError.value = error?.data?.message || error?.message || '刪除信件歷程失敗，請稍後再試。'
+    emailHistoryDeleteError.value = inlineApiErrorMessage(error, '刪除信件歷程失敗，請稍後再試。')
     notificationStore.add('error', '刪除失敗', emailHistoryDeleteError.value)
   } finally {
     emailHistoryDeletingId.value = ''
@@ -506,6 +509,7 @@ async function resetApplicantPassword() {
       `/api/admin/venue-ops/activities/${activity.id}/applicant-password`,
       {
         method: 'POST',
+        body: {},
       },
     )
 
@@ -515,8 +519,8 @@ async function resetApplicantPassword() {
     mailTemplatePasswordValue.value = response.credentials.password
     notificationStore.add('success', '密碼已重置', '信件預覽已更新為最新密碼。', 2500)
     await refreshActivities()
-  } catch {
-    mailTemplateError.value = '目前無法重置活動單位密碼，請稍後再試。'
+  } catch (error: any) {
+    mailTemplateError.value = inlineApiErrorMessage(error, '目前無法重置活動單位密碼，請稍後再試。')
     notificationStore.add('error', '重置失敗', mailTemplateError.value)
   } finally {
     mailTemplateResetting.value = false

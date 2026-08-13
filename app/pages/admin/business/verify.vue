@@ -3,6 +3,7 @@ import { INDOOR_VENUES, OUTDOOR_VENUES, VENUES } from '~~/shared/constants/venue
 import type { BusinessVerifyRequest, BusinessVerifyResponse, BusinessVerifyVenueDates } from '~~/shared/types'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
 import DateRangePicker from '~/components/form/DateRangePicker.vue'
+import { handleCaseClosureLockedError } from '~/utils/apiError'
 
 definePageMeta({ layout: 'admin' })
 
@@ -1035,6 +1036,8 @@ async function approveApplication() {
     closeCreateForm()
     await refreshApprovedList()
   } catch (error: any) {
+    if (handleCaseClosureLockedError(error)) return
+
     notificationStore.add(
       'error',
       '送出失敗',
@@ -1075,6 +1078,11 @@ async function deleteActivityUnit() {
     notificationStore.add('success', '活動單位已刪除', response.message ?? '活動單位與相關資料已完全刪除。')
     await refreshApprovedList()
   } catch (error: any) {
+    if (handleCaseClosureLockedError(error)) {
+      deleteTarget.value = null
+      return
+    }
+
     notificationStore.add(
       'error',
       '刪除失敗',

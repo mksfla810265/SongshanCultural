@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import { inlineApiErrorMessage } from '~/utils/apiError'
 
 definePageMeta({ layout: 'admin' })
 
@@ -133,7 +134,7 @@ async function createMeeting() {
     useNotificationStore().add('success', '新增成功', '會議紀錄已提供給活動單位簽署')
   }
   catch (error: any) {
-    submitError.value = error?.data?.message || error?.message || '新增會議紀錄失敗'
+    submitError.value = inlineApiErrorMessage(error, '新增會議紀錄失敗')
   }
   finally {
     saving.value = false

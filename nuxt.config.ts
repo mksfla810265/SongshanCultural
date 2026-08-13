@@ -22,7 +22,7 @@ export default defineNuxtConfig({
   },
 
   runtimeConfig: {
-    apiBaseUrl: process.env.API_BASE_URL || 'http://localhost:8080',
+    apiBaseUrl: process.env.API_BASE_URL || 'http://127.0.0.1:8000/api',
     sessionSecret: process.env.SESSION_SECRET || 'dev-secret-change-in-production',
     public: {
       appName: '松山文創園區場地管理系統',

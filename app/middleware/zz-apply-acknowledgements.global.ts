@@ -35,6 +35,7 @@ function isAcknowledgementComplete(data: unknown, keys: readonly string[]) {
 
 export default defineNuxtRouteMiddleware(async (to) => {
   const authStore = useAuthStore()
+  if (authStore.activityClosed) return
   if (authStore.role !== 'applicant') return
 
   const routeStep = getApplyStep(to.path)

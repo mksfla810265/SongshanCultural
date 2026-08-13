@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import { handleCaseClosureLockedError } from '~/utils/apiError'
 
 interface HandoverUser {
   id: string | null
@@ -325,6 +326,7 @@ async function submitMessage(group: HandoverGroup) {
 }
 
 function responseMessage(cause: unknown, fallback: string) {
+  if (handleCaseClosureLockedError(cause)) return ''
   const failure = cause as any
   const errors = failure?.data?.errors
   const firstError = errors && Object.values(errors).flat()[0]

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inlineApiErrorMessage } from '~/utils/apiError'
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 
 type SignatureKey = 'applicant' | 'operations' | 'venueOps'
@@ -466,7 +467,7 @@ async function confirmSaveSignature() {
   }
   catch (err: any) {
     const stage = pending.mode === 'return' ? '點回' : '點交'
-    saveError.value = err?.data?.message || err?.message || `${stage}${signatureLabel(pending.key)}簽名儲存失敗`
+    saveError.value = inlineApiErrorMessage(err, `${stage}${signatureLabel(pending.key)}簽名儲存失敗`)
   }
   finally {
     savingSignature.value = null
@@ -496,7 +497,7 @@ async function saveVenue(venue: NormalizedVenue) {
     await refresh()
   }
   catch (err: any) {
-    saveError.value = err?.data?.message || err?.message || '點交資料儲存失敗'
+    saveError.value = inlineApiErrorMessage(err, '點交資料儲存失敗')
   }
   finally {
     submittingVenueId.value = null
@@ -516,7 +517,7 @@ async function saveVenueReturn(venue: NormalizedVenue) {
     await refresh()
   }
   catch (err: any) {
-    saveError.value = err?.data?.message || err?.message || '點回資料儲存失敗'
+    saveError.value = inlineApiErrorMessage(err, '點回資料儲存失敗')
   }
   finally {
     submittingReturnVenueId.value = null

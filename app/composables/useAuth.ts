@@ -20,6 +20,7 @@ export function useAuth() {
     }
 
     authStore.setUser(data.user)
+    authStore.setActivityClosed(false)
     if (data.token) authStore.setToken(data.token)
 
     const homeRoute = ROLE_HOME_ROUTES[data.user.role] ?? '/admin'
@@ -37,13 +38,27 @@ export function useAuth() {
     }
   }
 
-  async function refreshSession() {
+  async function refreshSession(): Promise<boolean> {
     try {
       const data = await $fetch<{ user: User }>('/api/auth/session')
-      if (data?.user) authStore.setUser(data.user)
-      else authStore.clear()
-    } catch {
+      if (data?.user) {
+        authStore.setUser(data.user)
+        authStore.setActivityClosed(false)
+        return true
+      }
+
       authStore.clear()
+      return false
+    } catch (error: any) {
+      const code = error?.data?.data?.code ?? error?.data?.code
+      if (code === 'ACTIVITY_CLOSED') {
+        authStore.clear()
+        authStore.setActivityClosed(true)
+        return false
+      }
+
+      authStore.clear()
+      return false
     }
   }
 

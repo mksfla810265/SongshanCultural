@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { apiErrorMessage, handleCaseClosureLockedError } from '~/utils/apiError'
+
 type ChargeAction = 'purchase' | 'return'
 
 type ChargeRecord = {
@@ -114,9 +116,14 @@ async function submitRecord() {
     savedRecords.value = [record, ...records.value]
     modalAction.value = null
   }
-  catch (error) {
+  catch (error: any) {
     console.error('Failed to save charge record:', error)
-    saveError.value = '儲存失敗，請確認資料後再試一次。'
+    if (handleCaseClosureLockedError(error)) {
+      modalAction.value = null
+      return
+    }
+
+    saveError.value = apiErrorMessage(error) || '收費紀錄儲存失敗，請稍後再試。'
   }
   finally {
     saving.value = false

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inlineApiErrorMessage } from '~/utils/apiError'
 import {
   DEPARTMENT_LABELS,
   ROLE_LABELS,
@@ -132,7 +133,7 @@ async function saveAssignment() {
     await refresh()
     closeAssignmentModal(true)
   } catch (error: any) {
-    errorMessage.value = error?.data?.message || error?.message || '指派失敗'
+    errorMessage.value = inlineApiErrorMessage(error, '指派失敗')
   } finally {
     savingId.value = null
   }

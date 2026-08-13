@@ -5,5 +5,6 @@ export default defineEventHandler((event) => {
 
   return proxyToBackend(event, `/admin/operations/activities/${activityId}/email-history`, {
     method: 'POST',
+    body: {},
   })
 })

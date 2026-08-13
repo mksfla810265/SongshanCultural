@@ -6,6 +6,7 @@ import {
   formatAmps,
   resolveSmallEquipmentPower,
 } from '~~/shared/utils/electricity-equipment'
+import { handleCaseClosureLockedError } from '~/utils/apiError'
 
 definePageMeta({ layout: 'admin' })
 
@@ -283,6 +284,8 @@ async function handleSave() {
     await refreshPowerRecords()
     notificationStore.add('success', '接拆電簽名已儲存', '六個簽名已全部完成儲存。')
   } catch (error: any) {
+    if (handleCaseClosureLockedError(error)) return
+
     notificationStore.add('error', '儲存失敗', error?.data?.message ?? '接拆電簽名暫時無法儲存，請稍後再試。')
   } finally {
     submitting.value = false

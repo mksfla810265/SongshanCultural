@@ -2,6 +2,7 @@
 import { FORM_ACCESS_PAGES } from '~~/shared/constants/form-access'
 import { FORM_STEPS } from '~~/shared/constants/form-steps'
 import type { ApplicationWorkflowHistory } from '~~/shared/types/application-workflow'
+import { handleCaseClosureLockedError } from '~/utils/apiError'
 
 definePageMeta({ layout: 'admin' })
 
@@ -123,6 +124,8 @@ async function startRevision() {
       '活動單位現在可以重新填寫所選區塊。',
     )
   } catch (reopenError: any) {
+    if (handleCaseClosureLockedError(reopenError)) return
+
     notificationStore.add(
       'error',
       '無法啟動重新填寫',
