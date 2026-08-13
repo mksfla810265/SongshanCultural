@@ -1585,7 +1585,7 @@ async function deleteActivityUnit() {
           </section>
         </template>
 
-        <fieldset v-else class="contents">
+        <fieldset v-else class="space-y-6">
         <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
           <div class="mb-5 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex min-w-0 items-center gap-2">
