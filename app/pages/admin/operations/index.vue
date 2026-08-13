@@ -93,8 +93,7 @@ const emailHistoryPendingDelete = ref<EmailHistoryRecord | null>(null)
 const emailHistoryDeleteError = ref('')
 const approvalPendingActivityId = ref('')
 const notificationStore = useNotificationStore()
-const { can } = usePermission()
-const canApproveActivities = computed(() => can('approve', 'operations'))
+const authStore = useAuthStore()
 
 const mailTemplatePreview = computed(() => {
   if (!mailTemplateModalActivity.value) return ''
@@ -245,6 +244,11 @@ function assignerText(activity: AssignedActivity) {
   return assignment?.assigner?.name ? `由 ${assignment.assigner.name} 指派` : ''
 }
 
+function isActivityAssignee(activity: AssignedActivity) {
+  const currentUserId = authStore.userId
+  return Boolean(currentUserId && activity.assignments?.some(assignment => assignment.assignee.id === currentUserId))
+}
+
 function activityStatusLabel(status?: string) {
   if (!status) return '狀態未定'
   return activityStatusLabels[status] ?? '狀態未定'
@@ -283,7 +287,7 @@ async function toggleActivityApproval(activity: AssignedActivity) {
     await refreshActivities()
     notificationStore.add(
       'success',
-      approved ? '案件已核准' : '案件已返回審核中',
+      approved ? '案件已審核通過' : '案件已退回審核',
       approved ? '此申請案的狀態已更新為已核准。' : '此申請案的狀態已更新為審核中。',
       2500,
     )
@@ -661,7 +665,7 @@ async function copyMailTemplate() {
               </span>
               <div class="mt-2 flex flex-wrap justify-start gap-2 sm:justify-end">
                 <button
-                  v-if="canApproveActivities"
+                  v-if="isActivityAssignee(activity)"
                   type="button"
                   class="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                   :class="activity.applicationStatus === 'approved'
@@ -673,7 +677,7 @@ async function copyMailTemplate() {
                   <LucideLoader2 v-if="approvalPendingActivityId === activity.id" class="h-4 w-4 animate-spin" />
                   <LucideUndo2 v-else-if="activity.applicationStatus === 'approved'" class="h-4 w-4" />
                   <LucideBadgeCheck v-else class="h-4 w-4" />
-                  {{ activity.applicationStatus === 'approved' ? '返回審核中' : '核准完畢' }}
+                  {{ activity.applicationStatus === 'approved' ? '退回審核' : '審核通過' }}
                 </button>
                 <button
                   type="button"

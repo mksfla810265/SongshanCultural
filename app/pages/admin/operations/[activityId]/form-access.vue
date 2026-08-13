@@ -32,6 +32,7 @@ interface FormBlockAccessPayload {
 const route = useRoute()
 const notificationStore = useNotificationStore()
 const activityId = computed(() => route.params.activityId as string)
+const showApprovedReopenWarning = ref(false)
 const showReopenModal = ref(false)
 const selectedBlocks = ref<string[]>([])
 const reopening = ref(false)
@@ -82,6 +83,26 @@ function openModal() {
   if (!activity.value?.canStartRevision) return
   selectedBlocks.value = []
   showReopenModal.value = true
+}
+
+function requestReopen() {
+  if (!activity.value?.canStartRevision) return
+
+  if (history.value?.currentStatus === 'approved') {
+    showApprovedReopenWarning.value = true
+    return
+  }
+
+  openModal()
+}
+
+function closeApprovedReopenWarning() {
+  showApprovedReopenWarning.value = false
+}
+
+function confirmApprovedReopen() {
+  showApprovedReopenWarning.value = false
+  openModal()
 }
 
 function closeModal() {
@@ -172,7 +193,7 @@ function statusClass(value?: string | null) {
           type="button"
           class="inline-flex items-center justify-center gap-2 rounded-md bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:bg-gray-300"
           :disabled="!activity.canStartRevision"
-          @click="openModal"
+          @click="requestReopen"
         >
           <LucideRotateCcw class="h-4 w-4" />
           啟動重新填寫
@@ -232,6 +253,49 @@ function statusClass(value?: string | null) {
         <ApplicationHistoryTimeline :history="history" />
       </section>
     </template>
+
+    <Teleport to="body">
+      <Transition name="modal-fade">
+        <div
+          v-if="showApprovedReopenWarning"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 px-4 py-6"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="approved-reopen-warning-title"
+          @click.self="closeApprovedReopenWarning"
+        >
+          <div class="w-full max-w-md overflow-hidden rounded-xl bg-white shadow-2xl">
+            <div class="flex items-start gap-3 border-b border-amber-100 bg-amber-50 px-5 py-4">
+              <span class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                <LucideTriangleAlert class="h-5 w-5" />
+              </span>
+              <div>
+                <h2 id="approved-reopen-warning-title" class="font-semibold text-gray-950">此案件已審核通過</h2>
+                <p class="mt-1 text-sm leading-6 text-gray-600">
+                  啟動重新填寫後將撤銷目前的核准狀態。活動單位完成並重新送出後，案件會回到審核中。
+                </p>
+              </div>
+            </div>
+            <div class="flex justify-end gap-2 px-5 py-4">
+              <button
+                type="button"
+                class="rounded-md border border-gray-200 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                @click="closeApprovedReopenWarning"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                class="rounded-md bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700"
+                @click="confirmApprovedReopen"
+              >
+                繼續發起
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <Teleport to="body">
       <Transition name="modal-fade">

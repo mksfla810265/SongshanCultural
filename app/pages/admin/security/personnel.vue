@@ -142,6 +142,16 @@ function venueText(activity: SecurityPersonnelActivity) {
   return '-'
 }
 
+function formatPhone(phone?: string | null) {
+  const original = phone?.trim()
+  if (!original) return '-'
+
+  const digits = original.replace(/\D/g, '')
+  if (!/^09\d{8}$/.test(digits)) return original
+
+  return `${digits.slice(0, 4)}-${digits.slice(4, 7)}-${digits.slice(7)}`
+}
+
 function personnelRows(activity: SecurityPersonnelActivity) {
   return (activity.personnel || [])
     .map(person => ({
@@ -293,11 +303,12 @@ function personnelRows(activity: SecurityPersonnelActivity) {
               :key="index"
               class="rounded-md border border-gray-200 px-3 py-2"
             >
-              <p class="text-sm font-medium text-gray-800">{{ person.name || '-' }}</p>
-              <p class="mt-0.5 text-xs text-gray-500">
-                {{ person.phone || '-' }}
-                <span v-if="person.responsibility"> · {{ person.responsibility }}</span>
+              <p class="flex flex-wrap items-baseline gap-x-1.5 text-sm font-medium text-gray-800">
+                <span>{{ person.name || '-' }}</span>
+                <span class="text-gray-300" aria-hidden="true">．</span>
+                <span class="tabular-nums text-gray-700">{{ formatPhone(person.phone) }}</span>
               </p>
+              <p v-if="person.responsibility" class="mt-0.5 text-xs text-gray-500">{{ person.responsibility }}</p>
             </div>
           </div>
 
