@@ -146,11 +146,6 @@ async function save() {
       </div>
     </div>
 
-    <div v-else class="mb-6 flex items-start gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800">
-      <LucideEye class="mt-0.5 h-4 w-4 shrink-0" />
-      <p>目前帳號為檢視權限；僅保全與總管理員可以新增或更新人流紀錄。</p>
-    </div>
-
     <div class="mb-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
       <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
