@@ -15,6 +15,13 @@ interface StaffUser {
   account: string
   email?: string | null
   role: Role
+  roles?: Role[]
+  isActive?: boolean
+}
+
+interface ActivityAssignment {
+  assignee: StaffUser
+  assignedAt?: string
 }
 
 interface AssignmentItem {
@@ -24,14 +31,15 @@ interface AssignmentItem {
   activityStartDate?: string
   activityEndDate?: string
   status: string
-  assignment?: {
-    assignee: StaffUser
-    assignedAt?: string
-  } | null
-  assignments?: {
-    assignee: StaffUser
-    assignedAt?: string
-  }[]
+  assignment?: ActivityAssignment | null
+  assignments?: ActivityAssignment[]
+}
+
+interface AssignmentStatistic {
+  id: string
+  name: string
+  count: number
+  unassigned?: boolean
 }
 
 const { data: staff } = useFetch<StaffUser[]>('/api/admin/staff', {
@@ -42,12 +50,71 @@ const { data: assignments, status, refresh } = useFetch<AssignmentItem[]>('/api/
   query: computed(() => ({ department: props.department })),
 })
 
+const today = new Date()
+const currentYear = today.getFullYear()
+const currentMonth = today.getMonth() + 1
+const filterMode = ref<'all' | 'unassigned' | 'assignees'>('all')
+const selectedAssigneeIds = ref<string[]>([])
+const statisticsModal = ref<'month' | 'year' | null>(null)
+const selectedYear = ref(currentYear)
 const activeAssignment = ref<AssignmentItem | null>(null)
 const modalAssigneeId = ref('')
 const staffSearch = ref('')
 const savingId = ref<string | null>(null)
 const errorMessage = ref('')
 const modalPanel = ref<HTMLElement | null>(null)
+
+const operationsStaff = computed(() => (staff.value || []).filter((person) => {
+  const roles = person.roles?.length ? person.roles : [person.role]
+  return roles.some(role => role === 'operations_manager' || role === 'operations_staff')
+}))
+
+const unassignedCount = computed(() =>
+  (assignments.value || []).filter(item => assignmentPeople(item).length === 0).length,
+)
+
+const visibleAssignments = computed(() => {
+  const items = assignments.value || []
+
+  if (filterMode.value === 'unassigned') {
+    return items.filter(item => assignmentPeople(item).length === 0)
+  }
+
+  if (filterMode.value === 'assignees') {
+    const selected = new Set(selectedAssigneeIds.value)
+    return items.filter(item => assignmentPeople(item).some(person => selected.has(person.id)))
+  }
+
+  return items
+})
+
+const availableYears = computed(() => {
+  const years = new Set<number>([currentYear])
+
+  for (const item of assignments.value || []) {
+    for (const date of [item.activityStartDate, item.activityEndDate]) {
+      const year = Number(date?.slice(0, 4))
+      if (Number.isInteger(year) && year >= 1900 && year <= 2200) years.add(year)
+    }
+  }
+
+  const minYear = Math.min(...years)
+  const maxYear = Math.max(...years)
+  for (let year = minYear; year <= maxYear; year++) years.add(year)
+
+  return [...years].sort((a, b) => b - a)
+})
+
+const monthlyStatistics = computed(() => statisticsForPeriod(currentYear, currentMonth))
+const yearlyStatistics = computed(() => statisticsForPeriod(selectedYear.value))
+const activeStatistics = computed(() =>
+  statisticsModal.value === 'month' ? monthlyStatistics.value : yearlyStatistics.value,
+)
+const statisticsTitle = computed(() => statisticsModal.value === 'month'
+  ? `${currentYear} 年 ${currentMonth} 月案件統計`
+  : `${selectedYear.value} 年案件統計`,
+)
+const maxStatisticCount = computed(() => Math.max(1, ...activeStatistics.value.rows.map(row => row.count)))
 
 const filteredStaff = computed(() => {
   const keyword = staffSearch.value.trim().toLocaleLowerCase()
@@ -58,6 +125,66 @@ const filteredStaff = computed(() => {
       .some(value => value?.toLocaleLowerCase().includes(keyword)),
   )
 })
+
+function assignmentPeople(item: AssignmentItem) {
+  const people = item.assignments?.map(assignment => assignment.assignee)
+    ?? (item.assignment?.assignee ? [item.assignment.assignee] : [])
+
+  return people.filter((person, index, list) =>
+    person && list.findIndex(candidate => candidate.id === person.id) === index,
+  )
+}
+
+function statisticsForPeriod(year: number, month?: number) {
+  const rangeStart = month
+    ? `${year}-${String(month).padStart(2, '0')}-01`
+    : `${year}-01-01`
+  const rangeEnd = month
+    ? `${year}-${String(month).padStart(2, '0')}-${new Date(year, month, 0).getDate()}`
+    : `${year}-12-31`
+  const periodItems = (assignments.value || []).filter((item) => {
+    const startDate = item.activityStartDate || item.activityEndDate
+    const endDate = item.activityEndDate || item.activityStartDate
+    return !!startDate && !!endDate && startDate <= rangeEnd && endDate >= rangeStart
+  })
+  const counts = new Map<string, AssignmentStatistic>()
+  let unassigned = 0
+
+  for (const item of periodItems) {
+    const people = assignmentPeople(item)
+    if (people.length === 0) {
+      unassigned++
+      continue
+    }
+
+    for (const person of people) {
+      const existing = counts.get(person.id)
+      counts.set(person.id, {
+        id: person.id,
+        name: person.name,
+        count: (existing?.count || 0) + 1,
+      })
+    }
+  }
+
+  const rows = [...counts.values()]
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh-Hant'))
+  rows.push({ id: 'unassigned', name: '未指派活動', count: unassigned, unassigned: true })
+
+  return { total: periodItems.length, rows }
+}
+
+function setFilterMode(mode: 'all' | 'unassigned' | 'assignees') {
+  filterMode.value = mode
+}
+
+function openStatisticsModal(type: 'month' | 'year') {
+  statisticsModal.value = type
+}
+
+function closeStatisticsModal() {
+  statisticsModal.value = null
+}
 
 const modalAssignmentChanged = computed(() => {
   if (!activeAssignment.value) return false
@@ -71,9 +198,7 @@ const isRemovingAssignment = computed(() =>
 )
 
 function assignedPerson(item: AssignmentItem) {
-  return item.assignments?.[0]?.assignee
-    ?? item.assignment?.assignee
-    ?? null
+  return assignmentPeople(item)[0] ?? null
 }
 
 function openAssignmentModal(item: AssignmentItem) {
@@ -147,6 +272,112 @@ async function saveAssignment() {
       <p class="mt-1 text-sm text-gray-500">查看活動目前的負責人員，並透過指派視窗進行調整。</p>
     </div>
 
+    <div class="grid gap-4 sm:grid-cols-2">
+      <button
+        type="button"
+        class="group flex items-center justify-between rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm transition hover:border-teal-300 hover:shadow-md"
+        @click="openStatisticsModal('month')"
+      >
+        <span class="flex items-center gap-4">
+          <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+            <LucideCalendarDays class="h-5 w-5" />
+          </span>
+          <span>
+            <span class="block text-sm font-medium text-gray-500">本月案件數量</span>
+            <span class="mt-1 block text-2xl font-semibold text-gray-900">
+              {{ monthlyStatistics.total }} <span class="text-sm font-normal text-gray-500">件</span>
+            </span>
+          </span>
+        </span>
+        <LucideChevronRight class="h-5 w-5 text-gray-300 transition group-hover:translate-x-0.5 group-hover:text-teal-600" />
+      </button>
+
+      <button
+        type="button"
+        class="group flex items-center justify-between rounded-xl border border-gray-200 bg-white p-5 text-left shadow-sm transition hover:border-teal-300 hover:shadow-md"
+        @click="openStatisticsModal('year')"
+      >
+        <span class="flex items-center gap-4">
+          <span class="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-50 text-sky-700">
+            <LucideChartNoAxesColumnIncreasing class="h-5 w-5" />
+          </span>
+          <span>
+            <span class="block text-sm font-medium text-gray-500">{{ selectedYear }} 年案件數量</span>
+            <span class="mt-1 block text-2xl font-semibold text-gray-900">
+              {{ yearlyStatistics.total }} <span class="text-sm font-normal text-gray-500">件</span>
+            </span>
+          </span>
+        </span>
+        <LucideChevronRight class="h-5 w-5 text-gray-300 transition group-hover:translate-x-0.5 group-hover:text-teal-600" />
+      </button>
+    </div>
+
+    <section class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5" aria-labelledby="assignment-filter-title">
+      <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <h2 id="assignment-filter-title" class="text-sm font-semibold text-gray-900">案件篩選</h2>
+          <p class="mt-1 text-xs text-gray-500">可查看全部、未指派，或同時篩選多位維運人員。</p>
+        </div>
+        <div class="grid grid-cols-3 rounded-lg bg-gray-100 p-1 sm:inline-grid">
+          <button
+            type="button"
+            class="rounded-md px-3 py-2 text-sm font-medium transition"
+            :class="filterMode === 'all' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'"
+            @click="setFilterMode('all')"
+          >
+            全部（{{ assignments?.length || 0 }}）
+          </button>
+          <button
+            type="button"
+            class="rounded-md px-3 py-2 text-sm font-medium transition"
+            :class="filterMode === 'unassigned' ? 'bg-white text-amber-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'"
+            @click="setFilterMode('unassigned')"
+          >
+            未指派（{{ unassignedCount }}）
+          </button>
+          <button
+            type="button"
+            class="rounded-md px-3 py-2 text-sm font-medium transition"
+            :class="filterMode === 'assignees' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'"
+            @click="setFilterMode('assignees')"
+          >
+            指定人員
+          </button>
+        </div>
+      </div>
+
+      <div v-if="filterMode === 'assignees'" class="mt-4 border-t border-gray-100 pt-4">
+        <div class="mb-3 flex items-center justify-between gap-3">
+          <p class="text-xs font-medium text-gray-500">選擇維運人員或維運管理人員（可複選）</p>
+          <button
+            v-if="selectedAssigneeIds.length"
+            type="button"
+            class="text-xs font-medium text-teal-700 hover:text-teal-800"
+            @click="selectedAssigneeIds = []"
+          >
+            清除選擇
+          </button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <label
+            v-for="person in operationsStaff"
+            :key="person.id"
+            class="inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-2 text-sm transition"
+            :class="selectedAssigneeIds.includes(person.id)
+              ? 'border-teal-300 bg-teal-50 text-teal-800'
+              : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'"
+          >
+            <input v-model="selectedAssigneeIds" type="checkbox" :value="person.id" class="sr-only">
+            <LucideCheck v-if="selectedAssigneeIds.includes(person.id)" class="h-3.5 w-3.5" />
+            <span>{{ person.name }}</span>
+            <span class="text-xs opacity-70">{{ ROLE_LABELS[person.role] }}</span>
+          </label>
+          <p v-if="operationsStaff.length === 0" class="text-sm text-gray-500">目前沒有可篩選的維運人員。</p>
+        </div>
+        <p v-if="selectedAssigneeIds.length === 0" class="mt-3 text-xs text-amber-700">請至少選擇一位人員。</p>
+      </div>
+    </section>
+
     <div class="overflow-hidden rounded-lg border border-gray-200 bg-white">
       <table class="w-full table-fixed divide-y divide-gray-200">
         <thead class="bg-gray-50">
@@ -167,7 +398,7 @@ async function saveAssignment() {
               </span>
             </td>
           </tr>
-          <tr v-for="item in assignments || []" :key="item.id" class="transition-colors hover:bg-gray-50/70">
+          <tr v-for="item in visibleAssignments" :key="item.id" class="transition-colors hover:bg-gray-50/70">
             <td class="px-2 py-4 align-middle sm:px-4">
               <p class="break-words text-sm font-semibold text-gray-900">{{ item.activityName || '未命名活動' }}</p>
               <p class="mt-1 break-all text-xs text-gray-400">#{{ item.id }}</p>
@@ -220,10 +451,12 @@ async function saveAssignment() {
               </div>
             </td>
           </tr>
-          <tr v-if="status !== 'pending' && !(assignments || []).length">
+          <tr v-if="status !== 'pending' && visibleAssignments.length === 0">
             <td colspan="5" class="px-4 py-12 text-center">
               <LucideClipboardList class="mx-auto h-10 w-10 text-gray-300" />
-              <p class="mt-3 text-sm text-gray-500">目前沒有可指派活動</p>
+              <p class="mt-3 text-sm text-gray-500">
+                {{ filterMode === 'all' ? '目前沒有可指派活動' : '沒有符合篩選條件的活動' }}
+              </p>
             </td>
           </tr>
         </tbody>
@@ -231,6 +464,84 @@ async function saveAssignment() {
     </div>
 
     <Teleport to="body">
+      <Transition name="modal-fade">
+        <div
+          v-if="statisticsModal"
+          class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/60 p-4 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="statistics-modal-title"
+          @click.self="closeStatisticsModal"
+          @keydown.esc="closeStatisticsModal"
+        >
+          <section class="modal-panel flex max-h-[calc(100vh-2rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-black/5">
+            <div class="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4 sm:px-6">
+              <div class="flex min-w-0 items-center gap-3">
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+                  <LucideChartNoAxesColumnIncreasing class="h-5 w-5" />
+                </span>
+                <div>
+                  <h2 id="statistics-modal-title" class="text-lg font-semibold text-gray-900">{{ statisticsTitle }}</h2>
+                  <p class="mt-0.5 text-sm text-gray-500">共 {{ activeStatistics.total }} 件，包含未指派案件</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="shrink-0 rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                aria-label="關閉案件統計視窗"
+                @click="closeStatisticsModal"
+              >
+                <LucideX class="h-5 w-5" />
+              </button>
+            </div>
+
+            <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+              <label v-if="statisticsModal === 'year'" class="mb-5 block">
+                <span class="mb-1.5 block text-sm font-medium text-gray-700">選擇年份</span>
+                <select
+                  v-model.number="selectedYear"
+                  class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
+                >
+                  <option v-for="year in availableYears" :key="year" :value="year">{{ year }} 年</option>
+                </select>
+              </label>
+
+              <div class="space-y-3">
+                <div
+                  v-for="(row, index) in activeStatistics.rows"
+                  :key="row.id"
+                  class="rounded-xl border p-4"
+                  :class="row.unassigned ? 'border-amber-200 bg-amber-50' : 'border-gray-200 bg-white'"
+                >
+                  <div class="flex items-center justify-between gap-4">
+                    <div class="flex min-w-0 items-center gap-3">
+                      <span
+                        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                        :class="row.unassigned ? 'bg-amber-100 text-amber-700' : 'bg-teal-100 text-teal-800'"
+                      >
+                        <LucideUserRoundX v-if="row.unassigned" class="h-4 w-4" />
+                        <template v-else>{{ index + 1 }}</template>
+                      </span>
+                      <span class="truncate text-sm font-medium text-gray-800">{{ row.name }}</span>
+                    </div>
+                    <span class="shrink-0 text-sm font-semibold" :class="row.unassigned ? 'text-amber-800' : 'text-gray-900'">
+                      {{ row.count }} 件
+                    </span>
+                  </div>
+                  <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-gray-100">
+                    <div
+                      class="h-full rounded-full"
+                      :class="row.unassigned ? 'bg-amber-400' : 'bg-teal-600'"
+                      :style="{ width: `${(row.count / maxStatisticCount) * 100}%` }"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </Transition>
+
       <Transition name="modal-fade">
         <div
           v-if="activeAssignment"
