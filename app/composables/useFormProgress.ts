@@ -1,12 +1,35 @@
 import type { Ref } from 'vue'
-import type { ZodObject, ZodRawShape, ZodTypeAny } from 'zod'
+import type { ZodTypeAny } from 'zod'
+
+function getSchemaShape(schema: ZodTypeAny): Record<string, ZodTypeAny> {
+  let current: ZodTypeAny | undefined = schema
+  const visited = new Set<ZodTypeAny>()
+
+  while (current && !visited.has(current)) {
+    visited.add(current)
+
+    const shape = (current as ZodTypeAny & { shape?: unknown }).shape
+    if (shape && typeof shape === 'object') {
+      return shape as Record<string, ZodTypeAny>
+    }
+
+    const definition = current._def as {
+      schema?: ZodTypeAny
+      innerType?: ZodTypeAny
+    }
+    current = definition.schema ?? definition.innerType
+  }
+
+  return {}
+}
 
 export function useFormProgress<T extends Record<string, unknown>>(
-  schema: ZodObject<ZodRawShape>,
+  schema: ZodTypeAny,
   formData: Ref<T>,
 ) {
+  const shape = getSchemaShape(schema)
+
   const incompleteFields = computed<string[]>(() => {
-    const shape = schema.shape as Record<string, ZodTypeAny>
     const missing: string[] = []
 
     for (const [key, fieldSchema] of Object.entries(shape)) {
@@ -38,7 +61,6 @@ export function useFormProgress<T extends Record<string, unknown>>(
   })
 
   const totalRequired = computed(() => {
-    const shape = schema.shape as Record<string, ZodTypeAny>
     return Object.values(shape).filter(
       (fieldSchema) => !fieldSchema.isOptional() && !fieldSchema.isNullable(),
     ).length
