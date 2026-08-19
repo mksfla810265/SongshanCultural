@@ -2,6 +2,7 @@
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { outdoorSchema, type OutdoorForm } from '~~/shared/schemas'
+import { calculateOutdoorCompletionPercent } from '~~/shared/utils/outdoor-progress'
 
 definePageMeta({ layout: 'applicant' })
 
@@ -41,6 +42,31 @@ const tentPermitScreenshotFileId = useField<string>('tentPermitScreenshotFileId'
 const tentPermitDocumentFileId = useField<string>('tentPermitDocumentFileId')
 const structuralSafetyCertFileId = useField<string>('structuralSafetyCertFileId')
 
+const outdoorProgressData = computed(() => ({
+  hasOutdoorInstallations: values.hasOutdoorInstallations,
+  outdoorDescriptionFileId: values.outdoorDescriptionFileId,
+  hasOutdoorTent: values.hasOutdoorTent,
+  heightOver2m: values.heightOver2m,
+  structuralSafetyCertFileId: values.structuralSafetyCertFileId,
+  typhoonCooperation: values.typhoonCooperation,
+}))
+
+const liveStepperProgress = useState<Record<string, Record<string, unknown>>>(
+  `application-stepper-live-progress-${applicationId}`,
+  () => ({}),
+)
+
+watch(
+  outdoorProgressData,
+  (outdoorData) => {
+    liveStepperProgress.value = {
+      ...liveStepperProgress.value,
+      outdoor: outdoorData,
+    }
+  },
+  { deep: true, immediate: true },
+)
+
 // Auto-save
 async function saveFn(data: OutdoorForm) {
   await $fetch(`/api/applications/${applicationId}/outdoor`, {
@@ -54,9 +80,8 @@ const { isDirty, isSaving, lastSavedAt, saveNow } = useAutoSave({
   saveFn,
 })
 
-const { completionPercent } = useFormProgress(
-  outdoorSchema,
-  computed(() => values as Record<string, unknown>),
+const completionPercent = computed(() =>
+  calculateOutdoorCompletionPercent(outdoorProgressData.value),
 )
 
 // Navigation

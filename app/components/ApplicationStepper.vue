@@ -24,6 +24,7 @@ import {
 } from '~~/shared/utils/fire-protection-progress'
 import { calculateInspectionCompletionPercent } from '~~/shared/utils/inspection-progress'
 import { calculateInsuranceCompletionPercent } from '~~/shared/utils/insurance-progress'
+import { calculateOutdoorCompletionPercent } from '~~/shared/utils/outdoor-progress'
 import { calculatePersonnelCompletionPercent } from '~~/shared/utils/personnel-progress'
 import { calculateVehicleCompletionPercent } from '~~/shared/utils/vehicle-progress'
 import { calculateVenueLayoutCompletionPercent } from '~~/shared/utils/venue-layout-progress'
@@ -234,6 +235,7 @@ function calculateCompletionPercent(
     return calculateInspectionCompletionPercent()
   }
   if (key === 'insurance') return calculateInsuranceCompletionPercent(data)
+  if (key === 'outdoor') return calculateOutdoorCompletionPercent(data)
   if (key === 'personnel') return calculatePersonnelCompletionPercent(data)
   if (key === 'vehicle') return calculateVehicleCompletionPercent(data)
   if (key === 'venue-layout') return calculateVenueLayoutCompletionPercent(data, venueIds)
