@@ -196,7 +196,12 @@ async function uploadFile(file: File) {
       },
     })
 
-    entry.id = response.id ?? response.fileId
+    const fileId = response.id ?? response.fileId
+    if (!fileId) {
+      throw new Error('Upload response did not include a file ID')
+    }
+
+    entry.id = fileId
     entry.url = response.url
     entry.downloadUrl = response.downloadUrl
     entry.mimeType = response.mimeType

@@ -2,7 +2,6 @@
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { outdoorSchema, type OutdoorForm } from '~~/shared/schemas'
-import type { FileInfo } from '~/components/form/FileUpload.vue'
 
 definePageMeta({ layout: 'applicant' })
 
@@ -12,19 +11,20 @@ const applicationId = route.params.id as string
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/outdoor`)
 
 const validationSchema = toTypedSchema(outdoorSchema)
+const existingValues = (existing.value as Partial<OutdoorForm> | null) ?? {}
 
 const { handleSubmit, values } = useForm<OutdoorForm>({
   validationSchema,
-  initialValues: (existing.value as OutdoorForm) ?? {
-    hasOutdoorInstallations: '',
-    outdoorDescriptionFileId: '',
-    outdoorCanvasIsBreathable: false,
-    hasOutdoorTent: '',
-    tentPermitScreenshotFileId: '',
-    tentPermitDocumentFileId: '',
-    heightOver2m: '',
-    structuralSafetyCertFileId: '',
-    typhoonCooperation: false,
+  initialValues: {
+    hasOutdoorInstallations: existingValues.hasOutdoorInstallations ?? '',
+    outdoorDescriptionFileId: existingValues.outdoorDescriptionFileId ?? '',
+    outdoorCanvasIsBreathable: existingValues.outdoorCanvasIsBreathable ?? false,
+    hasOutdoorTent: existingValues.hasOutdoorTent ?? '',
+    tentPermitScreenshotFileId: existingValues.tentPermitScreenshotFileId ?? '',
+    tentPermitDocumentFileId: existingValues.tentPermitDocumentFileId ?? '',
+    heightOver2m: existingValues.heightOver2m ?? '',
+    structuralSafetyCertFileId: existingValues.structuralSafetyCertFileId ?? '',
+    typhoonCooperation: existingValues.typhoonCooperation ?? false,
   },
 })
 
@@ -36,26 +36,10 @@ const heightOver2m = useField<string>('heightOver2m')
 const typhoonCooperation = useField<boolean>('typhoonCooperation')
 
 // File uploads
-const outdoorDescriptionFiles = ref<FileInfo[]>([])
-const tentPermitScreenshotFiles = ref<FileInfo[]>([])
-const tentPermitDocumentFiles = ref<FileInfo[]>([])
-const structuralSafetyCertFiles = ref<FileInfo[]>([])
-
-watch(outdoorDescriptionFiles, (files) => {
-  if (files.length && files[0].id) values.outdoorDescriptionFileId = files[0].id
-}, { deep: true })
-
-watch(tentPermitScreenshotFiles, (files) => {
-  if (files.length && files[0].id) values.tentPermitScreenshotFileId = files[0].id
-}, { deep: true })
-
-watch(tentPermitDocumentFiles, (files) => {
-  if (files.length && files[0].id) values.tentPermitDocumentFileId = files[0].id
-}, { deep: true })
-
-watch(structuralSafetyCertFiles, (files) => {
-  if (files.length && files[0].id) values.structuralSafetyCertFileId = files[0].id
-}, { deep: true })
+const outdoorDescriptionFileId = useField<string>('outdoorDescriptionFileId')
+const tentPermitScreenshotFileId = useField<string>('tentPermitScreenshotFileId')
+const tentPermitDocumentFileId = useField<string>('tentPermitDocumentFileId')
+const structuralSafetyCertFileId = useField<string>('structuralSafetyCertFileId')
 
 // Auto-save
 async function saveFn(data: OutdoorForm) {
@@ -141,7 +125,7 @@ const onSubmit = handleSubmit(async (formValues) => {
           <div class="space-y-5 mt-4">
             <FormField label="戶外裝置意象說明" name="outdoorDescriptionFileId" required>
               <FileUpload
-                v-model="outdoorDescriptionFiles"
+                v-model="outdoorDescriptionFileId.value.value"
                 accept=".pdf,.jpg,.png,.doc,.docx"
                 :max-size="10 * 1024 * 1024"
               />
@@ -208,7 +192,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
             <FormField label="臨時展演場所申請截圖" name="tentPermitScreenshotFileId">
               <FileUpload
-                v-model="tentPermitScreenshotFiles"
+                v-model="tentPermitScreenshotFileId.value.value"
                 accept=".jpg,.png,.pdf"
                 :max-size="5 * 1024 * 1024"
               />
@@ -216,7 +200,7 @@ const onSubmit = handleSubmit(async (formValues) => {
 
             <FormField label="臨時展演場所許可文件" name="tentPermitDocumentFileId">
               <FileUpload
-                v-model="tentPermitDocumentFiles"
+                v-model="tentPermitDocumentFileId.value.value"
                 accept=".pdf,.jpg,.png"
                 :max-size="10 * 1024 * 1024"
               />
@@ -254,7 +238,7 @@ const onSubmit = handleSubmit(async (formValues) => {
           <div class="mt-4">
             <FormField label="結構安全證明文件" name="structuralSafetyCertFileId" required>
               <FileUpload
-                v-model="structuralSafetyCertFiles"
+                v-model="structuralSafetyCertFileId.value.value"
                 accept=".pdf,.jpg,.png"
                 :max-size="10 * 1024 * 1024"
               />
