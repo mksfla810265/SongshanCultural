@@ -1,3 +1,8 @@
+import {
+  calculatePowerMeterUsage,
+  POWER_METER_CYCLE,
+} from '~~/shared/utils/power-meter'
+
 export async function exportRowsToExcel(
   filename: string,
   sheetName: string,
@@ -157,29 +162,23 @@ export async function exportPowerUsageToExcel(readings: PowerUsageExportReading[
     const current = kwhLocations.get(reading.date)
     if (!current) continue
 
-    const date = new Date(`${reading.date}T00:00:00`)
-    date.setDate(date.getDate() - 1)
-    const previousDate = [
-      date.getFullYear(),
-      String(date.getMonth() + 1).padStart(2, '0'),
-      String(date.getDate()).padStart(2, '0'),
-    ].join('-')
-    const previousReading = readingsByDate.get(previousDate)
-    const previous = kwhLocations.get(previousDate)
-    if (!previousReading || !previous) continue
+    const nextDate = addDays(reading.date, 1)
+    const nextReading = readingsByDate.get(nextDate)
+    const next = kwhLocations.get(nextDate)
+    if (!nextReading || !next) continue
 
     const worksheet = worksheets.get(Number(reading.date.slice(0, 4)))
     if (!worksheet) continue
 
     const currentCell = XLSX.utils.decode_cell(current.address)
     const usageAddress = XLSX.utils.encode_cell({ r: currentCell.r, c: currentCell.c + 1 })
-    const previousReference = previous.sheetName === current.sheetName
-      ? previous.address
-      : `'${previous.sheetName}'!${previous.address}`
+    const nextReference = next.sheetName === current.sheetName
+      ? next.address
+      : `'${next.sheetName}'!${next.address}`
     worksheet[usageAddress] = {
       t: 'n',
-      f: `${current.address}-${previousReference}`,
-      v: Number((reading.kwh - previousReading.kwh).toFixed(2)),
+      f: `IF(${nextReference}>=${current.address},${nextReference}-${current.address},${POWER_METER_CYCLE}-${current.address}+${nextReference})`,
+      v: calculatePowerMeterUsage(reading.kwh, nextReading.kwh),
       z: 'General',
       s: transparentBodyStyle,
     }
@@ -192,15 +191,8 @@ export async function exportPowerUsageToExcel(readings: PowerUsageExportReading[
       const values = sortedReadings
         .filter(reading => reading.date.startsWith(`${year}-${String(month).padStart(2, '0')}-`))
         .map((reading) => {
-          const date = new Date(`${reading.date}T00:00:00`)
-          date.setDate(date.getDate() - 1)
-          const previousDate = [
-            date.getFullYear(),
-            String(date.getMonth() + 1).padStart(2, '0'),
-            String(date.getDate()).padStart(2, '0'),
-          ].join('-')
-          const previousReading = readingsByDate.get(previousDate)
-          return previousReading ? reading.kwh - previousReading.kwh : null
+          const nextReading = readingsByDate.get(addDays(reading.date, 1))
+          return nextReading ? calculatePowerMeterUsage(reading.kwh, nextReading.kwh) : null
         })
         .filter((value): value is number => value !== null)
       const summaryFormulas = [
@@ -236,4 +228,11 @@ export async function exportPowerUsageToExcel(readings: PowerUsageExportReading[
     CalcPr: { calcMode: 'auto', fullCalcOnLoad: true },
   }
   XLSX.writeFile(workbook, '用電紀錄.xlsx', { cellStyles: true })
+}
+
+function addDays(dateString: string, days: number) {
+  const date = new Date(`${dateString}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + days)
+
+  return date.toISOString().slice(0, 10)
 }

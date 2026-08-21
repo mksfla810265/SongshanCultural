@@ -5,6 +5,10 @@ import MetricBarChart from '~/components/admin/MetricBarChart.vue'
 import MetricCustomRangeModal from '~/components/admin/MetricCustomRangeModal.vue'
 import MetricRangeButtonGroup from '~/components/admin/MetricRangeButtonGroup.vue'
 import { exportPowerUsageToExcel } from '~/utils/exportExcel'
+import {
+  calculatePowerMeterUsage,
+  POWER_METER_MAX_READING,
+} from '~~/shared/utils/power-meter'
 
 interface PowerUsageReading {
   id: string
@@ -59,7 +63,7 @@ const chartItems = computed(() => {
       id: reading.id,
       date: reading.date,
       values: {
-        dailyUsage: Number((reading.kwh - previousReading.kwh).toFixed(2)),
+        dailyUsage: calculatePowerMeterUsage(previousReading.kwh, reading.kwh),
       },
     }]
   })
@@ -78,29 +82,13 @@ async function addReading() {
   feedback.value = null
   const kwh = Number(newReading.value.kwh)
 
-  if (!Number.isFinite(kwh) || kwh < 0) {
-    notificationStore.add('error', '無法儲存', 'KWH 須為 0 以上的數值。', 5000)
+  if (!Number.isFinite(kwh) || kwh < 0 || kwh > POWER_METER_MAX_READING) {
+    notificationStore.add('error', '無法儲存', `KWH 須為 0～${POWER_METER_MAX_READING} 的數值。`, 5000)
     return
   }
 
   submitting.value = true
   try {
-    const previousDate = dayjs(selectedDate.value).subtract(1, 'day').format('YYYY-MM-DD')
-    const previousReadings = await $fetch<PowerUsageReading[]>('/api/admin/electrical/power-usage', {
-      query: { date: previousDate },
-    })
-    const previousReading = previousReadings[0]
-
-    if (previousReading && kwh < previousReading.kwh) {
-      notificationStore.add(
-        'error',
-        '無法儲存',
-        `KWH 不得低於前一日（${displayDate(previousDate)}）的 ${previousReading.kwh}。`,
-        5000,
-      )
-      return
-    }
-
     await $fetch('/api/admin/electrical/power-usage', {
       method: 'POST',
       body: {
@@ -164,6 +152,7 @@ async function exportExcel() {
             v-model="newReading.kwh"
             type="number"
             min="0"
+            :max="POWER_METER_MAX_READING"
             step="0.01"
             placeholder="請輸入 KWH"
             class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
@@ -208,7 +197,6 @@ async function exportExcel() {
           <p class="mt-1 text-xs text-gray-500">
             {{ displayDate(rangeQuery.startDate) }}－{{ displayDate(rangeQuery.endDate) }}
           </p>
-          <p class="mt-1 text-xs text-gray-500">每日用電量＝當日 KWH－前一日 KWH</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <MetricRangeButtonGroup
