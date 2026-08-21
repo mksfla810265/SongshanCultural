@@ -26,7 +26,7 @@ export default defineNuxtConfig({
     sessionSecret: process.env.SESSION_SECRET || 'dev-secret-change-in-production',
     public: {
       appName: '松山文創園區場地管理系統',
-      idleTimeoutMs: 300000, // 5 minutes
+      idleTimeoutMs: 3600000, // 1 hour
     },
   },
 
