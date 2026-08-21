@@ -16,6 +16,133 @@ export async function exportRowsToExcel(
   XLSX.writeFile(workbook, filename)
 }
 
+interface PondExportReading {
+  date: string
+  waterLevel: number
+  replenished: boolean
+}
+
+export async function exportPondToExcel(readings: PondExportReading[], year: number) {
+  const XLSX = (await import('xlsx-js-style')).default
+  const workbook = XLSX.utils.book_new()
+  const rows: Array<Array<string | number | null>> = Array.from(
+    { length: 33 },
+    () => Array.from({ length: 25 }, () => null),
+  )
+  const bodyBorder = {
+    top: { style: 'thin', color: { rgb: 'D1D5DB' } },
+    bottom: { style: 'thin', color: { rgb: 'D1D5DB' } },
+    left: { style: 'thin', color: { rgb: 'D1D5DB' } },
+    right: { style: 'thin', color: { rgb: 'D1D5DB' } },
+  }
+  const dateHeaderStyle = {
+    fill: { fgColor: { rgb: 'AFC8A6' } },
+    font: { bold: true, color: { rgb: '23421D' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    border: {
+      top: { style: 'thin', color: { rgb: 'B7C9B3' } },
+      bottom: { style: 'thin', color: { rgb: 'B7C9B3' } },
+      left: { style: 'thin', color: { rgb: 'B7C9B3' } },
+      right: { style: 'thin', color: { rgb: 'B7C9B3' } },
+    },
+  }
+  const headerStyle = {
+    font: { bold: true, color: { rgb: '111827' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    border: {
+      top: { style: 'thin', color: { rgb: '9CA3AF' } },
+      bottom: { style: 'thin', color: { rgb: '9CA3AF' } },
+      left: { style: 'thin', color: { rgb: '9CA3AF' } },
+      right: { style: 'thin', color: { rgb: '9CA3AF' } },
+    },
+  }
+  const dateBodyStyle = {
+    fill: { fgColor: { rgb: 'E5E7EB' } },
+    font: { color: { rgb: '111827' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    border: bodyBorder,
+  }
+  const waterLevelBodyStyle = {
+    fill: { fgColor: { theme: 8, tint: 0.7999816888943144 } },
+    font: { color: { rgb: '111827' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    border: bodyBorder,
+  }
+  const replenishedBodyStyle = {
+    fill: { fgColor: { theme: 9, tint: 0.7999816888943144 } },
+    font: { bold: true, color: { rgb: '713F12' } },
+    alignment: { horizontal: 'center', vertical: 'center' },
+    border: bodyBorder,
+  }
+
+  rows[0]![0] = '日期'
+  for (let month = 1; month <= 12; month += 1) {
+    const waterLevelColumn = month * 2 - 1
+    rows[0]![waterLevelColumn] = `${month}月`
+    rows[1]![waterLevelColumn] = '水位（CM）'
+    rows[1]![waterLevelColumn + 1] = '補水'
+  }
+  for (let day = 1; day <= 31; day += 1) rows[day + 1]![0] = day
+
+  const worksheet = XLSX.utils.aoa_to_sheet(rows)
+  worksheet['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
+    ...Array.from({ length: 12 }, (_, index) => ({
+      s: { r: 0, c: index * 2 + 1 },
+      e: { r: 0, c: index * 2 + 2 },
+    })),
+  ]
+  worksheet['!cols'] = [
+    { wch: 7 },
+    ...Array.from({ length: 24 }, (_, index) => ({ wch: index % 2 === 0 ? 13 : 7 })),
+  ]
+  worksheet['!rows'] = [{ hpt: 24 }, { hpt: 22 }]
+  worksheet['!freeze'] = { xSplit: 1, ySplit: 2 }
+
+  for (let column = 0; column < 25; column += 1) {
+    const firstHeader = XLSX.utils.encode_cell({ r: 0, c: column })
+    const secondHeader = XLSX.utils.encode_cell({ r: 1, c: column })
+    const style = column === 0 ? dateHeaderStyle : headerStyle
+    if (worksheet[firstHeader]) worksheet[firstHeader].s = style
+    if (worksheet[secondHeader]) worksheet[secondHeader].s = style
+  }
+
+  for (let row = 2; row <= 32; row += 1) {
+    for (let column = 0; column < 25; column += 1) {
+      const address = XLSX.utils.encode_cell({ r: row, c: column })
+      if (!worksheet[address]) worksheet[address] = { t: 's', v: '' }
+      worksheet[address].s = column === 0
+        ? dateBodyStyle
+        : column % 2 === 1 ? waterLevelBodyStyle : replenishedBodyStyle
+      if (column === 0) worksheet[address].z = '0'
+    }
+  }
+
+  for (const reading of readings) {
+    const [readingYear, monthText, dayText] = reading.date.split('-').map(Number)
+    const month = Number(monthText)
+    const day = Number(dayText)
+    if (readingYear !== year || month < 1 || month > 12 || day < 1 || day > 31) continue
+
+    const waterLevelAddress = XLSX.utils.encode_cell({ r: day + 1, c: month * 2 - 1 })
+    const replenishedAddress = XLSX.utils.encode_cell({ r: day + 1, c: month * 2 })
+    worksheet[waterLevelAddress] = {
+      t: 'n',
+      v: reading.waterLevel,
+      z: 'General',
+      s: waterLevelBodyStyle,
+    }
+    worksheet[replenishedAddress] = {
+      t: 's',
+      v: reading.replenished ? '*' : '',
+      s: replenishedBodyStyle,
+    }
+  }
+
+  XLSX.utils.book_append_sheet(workbook, worksheet, `${year} 年度`)
+  XLSX.writeFile(workbook, `生態水位池_${year}.xlsx`, { cellStyles: true })
+}
+
 interface PowerUsageExportReading {
   date: string
   kwh: number
@@ -38,8 +165,8 @@ export async function exportPowerUsageToExcel(readings: PowerUsageExportReading[
   const worksheets = new Map<number, ReturnType<typeof XLSX.utils.aoa_to_sheet>>()
   const summaryLabels = ['平均', '最小', '最大', '總計']
   const dateHeaderStyle = {
-    fill: { fgColor: { rgb: '2F5D24' } },
-    font: { bold: true, color: { rgb: 'FFFFFF' } },
+    fill: { fgColor: { rgb: 'AFC8A6' } },
+    font: { bold: true, color: { rgb: '23421D' } },
     alignment: { horizontal: 'center', vertical: 'center' },
     border: {
       top: { style: 'thin', color: { rgb: 'B7C9B3' } },
@@ -59,13 +186,13 @@ export async function exportPowerUsageToExcel(readings: PowerUsageExportReading[
     },
   }
   const summaryStyle = {
-    fill: { fgColor: { rgb: '6B371B' } },
-    font: { bold: true, color: { rgb: 'FFFFFF' } },
+    fill: { fgColor: { rgb: 'D6B18C' } },
+    font: { bold: true, color: { rgb: '4A2C1A' } },
     alignment: { horizontal: 'center', vertical: 'center' },
   }
   const dateBodyStyle = {
-    fill: { fgColor: { rgb: '111111' } },
-    font: { color: { rgb: 'F3F4F6' } },
+    fill: { fgColor: { rgb: 'E5E7EB' } },
+    font: { color: { rgb: '111827' } },
     alignment: { horizontal: 'center', vertical: 'center' },
     border: {
       top: { style: 'thin', color: { rgb: '6B7280' } },
@@ -227,7 +354,8 @@ export async function exportPowerUsageToExcel(readings: PowerUsageExportReading[
     ...workbook.Workbook,
     CalcPr: { calcMode: 'auto', fullCalcOnLoad: true },
   }
-  XLSX.writeFile(workbook, '用電紀錄.xlsx', { cellStyles: true })
+  const exportYear = new Date().getFullYear()
+  XLSX.writeFile(workbook, `用電紀錄_${exportYear}.xlsx`, { cellStyles: true })
 }
 
 function addDays(dateString: string, days: number) {

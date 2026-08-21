@@ -57,6 +57,7 @@ interface PondReading {
   id: string
   date: string
   waterLevel: number
+  replenished: boolean
   notes: string | null
 }
 

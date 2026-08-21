@@ -3,12 +3,13 @@ import FormDateInput from '~/components/form/FormDateInput.vue'
 import MetricBarChart from '~/components/admin/MetricBarChart.vue'
 import MetricCustomRangeModal from '~/components/admin/MetricCustomRangeModal.vue'
 import MetricRangeButtonGroup from '~/components/admin/MetricRangeButtonGroup.vue'
-import { exportRowsToExcel } from '~/utils/exportExcel'
+import { exportPondToExcel } from '~/utils/exportExcel'
 
 interface PondReading {
   id: string
   date: string
   waterLevel: number
+  replenished: boolean
   notes: string | null
 }
 
@@ -26,9 +27,11 @@ const selectedDate = ref(today.value)
 const customRangeOpen = ref(false)
 const newReading = ref({
   waterLevel: '',
+  replenished: false,
   notes: '',
 })
 const submitting = ref(false)
+const exporting = ref(false)
 const feedback = ref<{ type: 'success' | 'error', message: string } | null>(null)
 
 const { data: readings, status, refresh } = useFetch<PondReading[]>('/api/admin/electrical/pond', {
@@ -90,10 +93,11 @@ async function addReading() {
       body: {
         date: selectedDate.value,
         waterLevel,
+        replenished: newReading.value.replenished,
         notes: newReading.value.notes || null,
       },
     })
-    newReading.value = { waterLevel: '', notes: '' }
+    newReading.value = { waterLevel: '', replenished: false, notes: '' }
     feedback.value = { type: 'success', message: '水位紀錄已儲存。' }
     await refresh()
   } catch {
@@ -104,15 +108,22 @@ async function addReading() {
 }
 
 async function exportExcel() {
-  await exportRowsToExcel(
-    `生態水位池_${rangeQuery.value.startDate}_${rangeQuery.value.endDate}.xlsx`,
-    '生態水位池',
-    readings.value.map(reading => ({
-      日期: displayDate(reading.date),
-      '水位（CM）': reading.waterLevel,
-      備註: reading.notes || '',
-    })),
-  )
+  feedback.value = null
+  exporting.value = true
+  try {
+    const exportYear = Number(today.value.slice(0, 4))
+    const annualReadings = await $fetch<PondReading[]>('/api/admin/electrical/pond', {
+      query: {
+        startDate: `${exportYear}-01-01`,
+        endDate: `${exportYear}-12-31`,
+      },
+    })
+    await exportPondToExcel(annualReadings, exportYear)
+  } catch {
+    feedback.value = { type: 'error', message: 'Excel 匯出失敗，請稍後再試。' }
+  } finally {
+    exporting.value = false
+  }
 }
 </script>
 
@@ -129,7 +140,7 @@ async function exportExcel() {
         <p class="mt-1 text-xs text-gray-500">同一日期再次儲存時，會更新該日紀錄。</p>
       </div>
 
-      <div class="grid gap-4 sm:grid-cols-3">
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <label class="mb-1 block text-sm font-medium text-gray-700">日期</label>
           <FormDateInput v-model="selectedDate" :max="today" class="w-full" />
@@ -145,6 +156,22 @@ async function exportExcel() {
             placeholder="請輸入 0 至 200"
             class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
           />
+        </div>
+        <div>
+          <label class="mb-1 block text-sm font-medium text-gray-700">本日是否有補水</label>
+          <label
+            class="flex min-h-[42px] cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-sm transition-colors"
+            :class="newReading.replenished
+              ? 'border-teal-500 bg-teal-50 text-teal-700'
+              : 'border-gray-300 text-gray-600 hover:border-gray-400'"
+          >
+            <input
+              v-model="newReading.replenished"
+              type="checkbox"
+              class="h-4 w-4 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+            >
+            {{ newReading.replenished ? '有補水' : '沒有補水' }}
+          </label>
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium text-gray-700">備註</label>
@@ -201,10 +228,11 @@ async function exportExcel() {
           <button
             type="button"
             class="inline-flex items-center gap-2 rounded-lg border border-teal-700 px-3 py-2 text-sm font-medium text-teal-700 transition hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-40"
-            :disabled="readings.length === 0"
+            :disabled="exporting"
             @click="exportExcel"
           >
-            <LucideFileSpreadsheet class="h-4 w-4" />
+            <LucideLoader2 v-if="exporting" class="h-4 w-4 animate-spin" />
+            <LucideFileSpreadsheet v-else class="h-4 w-4" />
             匯出 Excel
           </button>
         </div>
@@ -228,6 +256,7 @@ async function exportExcel() {
           <tr>
             <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">日期</th>
             <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">水位（CM）</th>
+            <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">本日是否有補水</th>
             <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">備註</th>
           </tr>
         </thead>
@@ -235,12 +264,21 @@ async function exportExcel() {
           <tr v-for="reading in newestReadings" :key="reading.id" class="hover:bg-gray-50">
             <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-900">{{ displayDate(reading.date) }}</td>
             <td class="px-4 py-3 text-sm font-medium text-gray-900">{{ reading.waterLevel }}</td>
+            <td class="px-4 py-3 text-sm text-gray-500">
+              <input
+                type="checkbox"
+                :checked="reading.replenished"
+                disabled
+                class="h-4 w-4 rounded border-gray-300 text-teal-600 disabled:opacity-100"
+                :aria-label="`${displayDate(reading.date)}${reading.replenished ? '有補水' : '沒有補水'}`"
+              >
+            </td>
             <td class="px-4 py-3 text-sm text-gray-500">{{ reading.notes || '-' }}</td>
           </tr>
         </tbody>
         <tbody v-else>
           <tr>
-            <td colspan="3" class="px-4 py-12 text-center text-sm text-gray-400">所選期間尚無水位紀錄</td>
+            <td colspan="4" class="px-4 py-12 text-center text-sm text-gray-400">所選期間尚無水位紀錄</td>
           </tr>
         </tbody>
       </table>

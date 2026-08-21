@@ -965,11 +965,12 @@ POST /admin/electrical/power-usage
 {
   "date": "2026-05-01",
   "waterLevel": 128.5,
+  "replenished": true,
   "notes": "..."
 }
 ```
 
-同一日期再次送出會更新該日紀錄；`waterLevel` 可接受範圍為 0～200。每次新增或更新都會在 `electrical_metric_histories` 保留填寫者與當次內容，目前不提供前端歷程畫面。
+同一日期再次送出會更新該日紀錄；`waterLevel` 可接受範圍為 0～200，`replenished` 表示當日是否有補水。每次新增或更新都會在 `electrical_metric_histories` 保留填寫者與當次內容，目前不提供前端歷程畫面。
 
 ##### power-usage POST body
 ```json
