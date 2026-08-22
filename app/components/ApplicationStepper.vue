@@ -46,12 +46,6 @@ interface ElectricityVenueCapabilitiesResponse {
   venues?: ElectricityVenueCapability[]
 }
 
-interface CoordinationMeetingSummaryResponse {
-  meetings?: Array<{
-    status?: 'awaiting_signature' | 'completed' | string
-  }>
-}
-
 interface ViolationSummaryRecord {
   id?: string | number
 }
@@ -86,7 +80,7 @@ const progressStepKeys = new Set<string>(Object.keys(progressSchemas))
 const { data: progressPayload } = useAsyncData(
   `application-stepper-progress-${props.applicationId}`,
   async () => {
-    const [sectionEntries, venueCapabilities, coordinationMeeting, violations] = await Promise.all([
+    const [sectionEntries, venueCapabilities, violations] = await Promise.all([
       Promise.all(
         Object.keys(progressSchemas).map(async (key) => {
           try {
@@ -100,9 +94,6 @@ const { data: progressPayload } = useAsyncData(
       $fetch<ElectricityVenueCapabilitiesResponse>(
         `/api/applications/${props.applicationId}/venue-power-supplies`,
       ).catch(() => ({ venues: [] })),
-      $fetch<CoordinationMeetingSummaryResponse>(
-        `/api/applications/${props.applicationId}/coordination-meeting`,
-      ).catch(() => ({ meetings: [] })),
       $fetch<ViolationSummaryRecord[]>(
         `/api/applications/${props.applicationId}/violations`,
       ).catch(() => []),
@@ -129,8 +120,6 @@ const { data: progressPayload } = useAsyncData(
         requiresSelfSuppliedEquipmentSelection,
         supportsSelfSuppliedEquipment,
       },
-      hasPendingCoordinationUpload:
-        coordinationMeeting.meetings?.some(meeting => meeting.status === 'awaiting_signature') ?? false,
       violationCount: violations.length,
     }
   },
@@ -142,7 +131,6 @@ const { data: progressPayload } = useAsyncData(
         requiresSelfSuppliedEquipmentSelection: false,
         supportsSelfSuppliedEquipment: false,
       },
-      hasPendingCoordinationUpload: false,
       violationCount: 0,
     }),
   },
@@ -200,9 +188,6 @@ const currentStepKey = computed(() => {
   return segments[segments.length - 1] || 'basic-info'
 })
 const currentStepLocked = computed(() => editState.isSectionLocked(currentStepKey.value))
-const hasPendingCoordinationUpload = computed(() =>
-  progressPayload.value?.hasPendingCoordinationUpload ?? false,
-)
 const violationCount = computed(() => progressPayload.value?.violationCount ?? 0)
 
 function isMissingValue(value: unknown) {
@@ -402,12 +387,6 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
         </span>
 
         <span class="min-w-0 flex-1 truncate">{{ step.label }}</span>
-
-        <LucideCircleAlert
-          v-if="step.key === 'coordination' && hasPendingCoordinationUpload"
-          class="h-4 w-4 shrink-0 text-red-600"
-          aria-label="有技術會議紀錄待上傳"
-        />
 
         <span
           v-if="step.key === 'violation' && violationCount > 0"

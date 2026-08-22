@@ -766,7 +766,6 @@ POST /admin/venue-ops/{activityId}/{section}
 | `equipment` | 設備租借 |
 | `charges` | 收費項目（目前僅垃圾袋） |
 | `violation` | 違規紀錄（勸導單／履約單） |
-| `meeting` | 技術會議紀錄 |
 
 ##### handover (點交點回)
 ```json
@@ -902,22 +901,70 @@ POST /admin/venue-ops/{activityId}/violation
 
 `penaltyAmount` 必須是大於 0 的整數。`GET` 依建立時間由新到舊回傳所有獨立單據；`documentType` 為 `advisory` 或 `contract`，兩種單據分別使用 `advisoryNumber` 或 `contractNumber`。
 
-##### meeting (技術會議紀錄)
+#### 6.1.5 技術會議（維運）
+
+```text
+GET   /admin/operations/activities/{activityId}/coordination-meetings
+POST  /admin/operations/activities/{activityId}/coordination-meetings
+PATCH /admin/operations/activities/{activityId}/coordination-meetings/{meetingId}
+GET   /applications/{id}/coordination-meeting
+```
+
+維運端建立會議時一併指定會議時間：
+
 ```json
 {
-  "meetingTime": "2026-04-20T14:00:00+08:00",
-  "attendees": "...",
-  "recorderName": "李業務",
-  "resolutions": "決議事項...",
-  "pendingItems": "...",
-  "supplementDocs": "...",
-  "supplementDate": "2026-04-25",
-  "applicantSignature": "data:image/png;base64,...",
-  "technicalSignature": "data:image/png;base64,..."
+  "meetingAt": "2026-04-20T14:00:00+08:00"
 }
 ```
 
-#### 6.1.5 場務排班
+`meetingAt` 必填，並以 10 分鐘為單位。第二次以後的新會議時間必須晚於前一次會議時間；最新一筆會議尚未上傳已簽署紀錄時，不可建立下一筆會議。
+
+尚未上傳技術會議紀錄時，可透過同一支 PATCH 調整該次會議時間：
+
+```json
+{
+  "meetingAt": "2026-04-20T15:00:00+08:00"
+}
+```
+
+調整後的時間同樣必須使用 10 分鐘刻度並晚於前一次會議；一旦該次已有 `operationsFile`，便不可再修改時間。
+
+上傳或替換該次會議的已簽署技術會議紀錄：
+
+```json
+{
+  "fileId": "file_xxxxxxxxxxxxxxxx"
+}
+```
+
+檔案必須是目前維運帳號上傳的 PDF。重複 PATCH 同一筆會議會直接替換原本的檔案關聯；`meetingAt` 與 `fileId` 不可在同一次 PATCH 一起送出。
+
+維運端列表回應：
+
+```json
+{
+  "canCreate": false,
+  "canSetNextMeeting": false,
+  "meetings": [
+    {
+      "id": "12",
+      "meetingAt": "2026-04-20T14:00:00+08:00",
+      "operationsFile": null,
+      "createdBy": {
+        "id": "8",
+        "name": "王維運"
+      },
+      "createdAt": "2026-04-01T09:00:00+08:00",
+      "status": "awaiting_signature"
+    }
+  ]
+}
+```
+
+`operationsFile` 有檔案時 `status` 為 `completed`，無檔案時為 `awaiting_signature` 且 `operationsFile` 明確回傳 `null`。活動單位可透過 `GET /applications/{id}/coordination-meeting` 直接取得相同的會議與檔案資料，再以 `GET /files/{operationsFile.fileId}` 取得下載網址。此流程沒有繳件期限，也沒有活動單位上傳、publish 或 release 動作。
+
+#### 6.1.6 場務排班
 
 ```
 GET  /admin/venue-ops/schedule?startDate=...&endDate=...

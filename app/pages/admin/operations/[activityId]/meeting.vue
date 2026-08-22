@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
 import { inlineApiErrorMessage } from '~/utils/apiError'
 
 definePageMeta({ layout: 'admin' })
@@ -14,17 +15,15 @@ interface FilePayload {
 interface MeetingRecord {
   id: string
   meetingAt?: string | null
-  submissionDueAt?: string | null
-  operationsFile: FilePayload
-  applicantSignedFile?: FilePayload | null
-  createdBy?: { id: string; name: string } | null
-  createdAt: string
-  applicantSubmittedAt?: string | null
+  operationsFile?: FilePayload | null
+  createdBy?: { id: string, name: string } | null
+  createdAt?: string | null
   status: 'awaiting_signature' | 'completed'
 }
 
 interface MeetingResponse {
   canCreate: boolean
+  canSetNextMeeting?: boolean
   meetings: MeetingRecord[]
 }
 
@@ -32,11 +31,11 @@ interface ActivityDetail {
   id: string
   activityName?: string | null
   organizationName?: string | null
-  coordinationMeeting?: { meetingAt?: string | null } | null
 }
 
 const route = useRoute()
 const activityId = computed(() => route.params.activityId as string)
+const notificationStore = useNotificationStore()
 
 const { data: activity } = await useFetch<ActivityDetail>(
   computed(() => `/api/admin/venue-ops/activities/${activityId.value}`),
@@ -44,6 +43,7 @@ const { data: activity } = await useFetch<ActivityDetail>(
 const {
   data: meetingData,
   status,
+  error: loadError,
   refresh,
 } = await useFetch<MeetingResponse>(
   computed(() => `/api/admin/operations/activities/${activityId.value}/coordination-meetings`),
@@ -51,93 +51,207 @@ const {
 )
 
 const modalOpen = ref(false)
-const operationsFile = ref<File | null>(null)
-const fileInput = ref<HTMLInputElement | null>(null)
+const editingMeeting = ref<MeetingRecord | null>(null)
+const meetingDateTime = ref('')
 const saving = ref(false)
 const submitError = ref('')
-const configuredMeetingAt = computed(() => activity.value?.coordinationMeeting?.meetingAt ?? null)
-const latestMeeting = computed(() => meetingData.value?.meetings?.[0] ?? null)
-const isPreviousMeetingTime = computed(() => Boolean(
-  configuredMeetingAt.value
-  && latestMeeting.value?.meetingAt
-  && dayjs(configuredMeetingAt.value).isSame(dayjs(latestMeeting.value.meetingAt)),
-))
+const uploadingMeetingId = ref<string | null>(null)
+const uploadErrors = reactive<Record<string, string>>({})
+const meetingAllowedMinutes = [0, 10, 20, 30, 40, 50]
 
 function formatDateTime(value?: string | null) {
-  return value ? dayjs(value).format('YYYY/MM/DD HH:mm') : '-'
+  if (!value) return '-'
+  const date = dayjs(value)
+  return date.isValid() ? date.format('YYYY/MM/DD HH:mm') : '-'
 }
 
 function formatSize(bytes?: number) {
   if (!bytes) return ''
+  if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-function openModal() {
-  if (!meetingData.value?.canCreate || !configuredMeetingAt.value || isPreviousMeetingTime.value) return
-  operationsFile.value = null
-  if (fileInput.value) fileInput.value.value = ''
+function roundUpToTenMinutes(value: dayjs.Dayjs) {
+  const remainder = value.minute() % 10
+  const needsRounding = remainder !== 0 || value.second() !== 0 || value.millisecond() !== 0
+  return (needsRounding ? value.add(remainder ? 10 - remainder : 10, 'minute') : value)
+    .second(0)
+    .millisecond(0)
+}
+
+function isMeetingCompleted(meeting: MeetingRecord) {
+  return Boolean(meeting.operationsFile)
+}
+
+function previousMeeting(meeting: MeetingRecord | null) {
+  const meetings = meetingData.value?.meetings ?? []
+  if (!meeting) return meetings[0] ?? null
+
+  const index = meetings.findIndex(item => item.id === meeting.id)
+  return index >= 0 ? meetings[index + 1] ?? null : null
+}
+
+function minimumMeetingTime(meeting: MeetingRecord | null) {
+  const previous = previousMeeting(meeting)
+  if (!previous?.meetingAt) return null
+
+  const value = dayjs(previous.meetingAt)
+  return value.isValid() ? value : null
+}
+
+function validateMeetingDateTime() {
+  if (!meetingDateTime.value) return '請設定技術會議時間'
+
+  const selected = dayjs(meetingDateTime.value)
+  if (!selected.isValid()) return '技術會議時間格式不正確'
+
+  const minimum = minimumMeetingTime(editingMeeting.value)
+  if (minimum && !selected.isAfter(minimum)) {
+    return `技術會議時間必須晚於前一次會議時間（${formatDateTime(minimum.toISOString())}）`
+  }
+
+  return ''
+}
+
+function openCreateModal() {
+  if (loadError.value || !meetingData.value?.canCreate) return
+
+  editingMeeting.value = null
+  let defaultTime = roundUpToTenMinutes(dayjs())
+  const minimum = minimumMeetingTime(null)
+  if (minimum && !defaultTime.isAfter(minimum)) {
+    defaultTime = minimum.add(10, 'minute')
+  }
+
+  meetingDateTime.value = defaultTime.format('YYYY-MM-DDTHH:mm')
   submitError.value = ''
   modalOpen.value = true
 }
 
-function closeModal() {
-  if (saving.value) return
-  modalOpen.value = false
-}
+function openEditModal(meeting: MeetingRecord) {
+  if (isMeetingCompleted(meeting) || uploadingMeetingId.value !== null || !meeting.meetingAt) return
 
-function selectOperationsFile(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0] ?? null
+  const meetingAt = dayjs(meeting.meetingAt)
+  if (!meetingAt.isValid()) return
+
+  editingMeeting.value = meeting
+  meetingDateTime.value = meetingAt.format('YYYY-MM-DDTHH:mm')
   submitError.value = ''
-
-  if (file && file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-    operationsFile.value = null
-    input.value = ''
-    submitError.value = '會議紀錄必須是 PDF 檔案'
-    return
-  }
-
-  if (file && file.size > 25 * 1024 * 1024) {
-    operationsFile.value = null
-    input.value = ''
-    submitError.value = '檔案大小不可超過 25MB'
-    return
-  }
-
-  operationsFile.value = file
+  modalOpen.value = true
 }
 
-async function createMeeting() {
-  if (!operationsFile.value) return
+function closeModal(force = false) {
+  if (saving.value && !force) return
+  modalOpen.value = false
+  editingMeeting.value = null
+  meetingDateTime.value = ''
+  submitError.value = ''
+}
 
+async function saveMeetingTime() {
+  const validationError = validateMeetingDateTime()
+  if (validationError) {
+    submitError.value = validationError
+    return
+  }
+
+  const meeting = editingMeeting.value
   saving.value = true
   submitError.value = ''
   try {
+    if (meeting) {
+      await $fetch(
+        `/api/admin/operations/activities/${activityId.value}/coordination-meetings/${encodeURIComponent(meeting.id)}`,
+        {
+          method: 'PATCH',
+          body: { meetingAt: meetingDateTime.value },
+        },
+      )
+    }
+    else {
+      await $fetch(`/api/admin/operations/activities/${activityId.value}/coordination-meetings`, {
+        method: 'POST',
+        body: { meetingAt: meetingDateTime.value },
+      })
+    }
+
+    await refresh()
+    closeModal(true)
+    notificationStore.add(
+      'success',
+      meeting ? '修改成功' : '新增成功',
+      meeting ? '技術會議時間已更新' : '技術會議已建立，請於該次會議上傳簽署紀錄',
+    )
+  }
+  catch (error: any) {
+    submitError.value = inlineApiErrorMessage(error, meeting ? '修改技術會議時間失敗' : '新增技術會議失敗')
+  }
+  finally {
+    saving.value = false
+  }
+}
+
+function validateMeetingFile(file: File) {
+  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+    return '技術會議紀錄必須是 PDF 檔案'
+  }
+  if (file.size > 25 * 1024 * 1024) {
+    return '檔案大小不可超過 25MB'
+  }
+  return ''
+}
+
+async function selectMeetingFile(meeting: MeetingRecord, event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] ?? null
+  input.value = ''
+  uploadErrors[meeting.id] = ''
+  if (!file) return
+
+  const validationError = validateMeetingFile(file)
+  if (validationError) {
+    uploadErrors[meeting.id] = validationError
+    return
+  }
+
+  await uploadMeetingFile(meeting, file)
+}
+
+async function uploadMeetingFile(meeting: MeetingRecord, file: File) {
+  const replacing = Boolean(meeting.operationsFile)
+  uploadingMeetingId.value = meeting.id
+  uploadErrors[meeting.id] = ''
+
+  try {
     const formData = new FormData()
-    formData.append('file', operationsFile.value)
-    const uploaded = await $fetch<{ id?: string; fileId?: string }>('/api/upload', {
+    formData.append('file', file)
+    const uploaded = await $fetch<{ id?: string, fileId?: string }>('/api/upload', {
       method: 'POST',
       body: formData,
     })
     const fileId = uploaded.id ?? uploaded.fileId
-    if (!fileId) throw new Error('檔案上傳失敗')
+    if (!fileId) throw new Error('檔案上傳完成，但未取得檔案編號')
 
-    await $fetch(`/api/admin/operations/activities/${activityId.value}/coordination-meetings`, {
-      method: 'POST',
-      body: {
-        fileId,
+    await $fetch(
+      `/api/admin/operations/activities/${activityId.value}/coordination-meetings/${encodeURIComponent(meeting.id)}`,
+      {
+        method: 'PATCH',
+        body: { fileId },
       },
-    })
+    )
     await refresh()
-    modalOpen.value = false
-    useNotificationStore().add('success', '新增成功', '會議紀錄已提供給活動單位簽署')
+    notificationStore.add(
+      'success',
+      replacing ? '替換成功' : '上傳成功',
+      replacing ? '技術會議紀錄已替換' : '技術會議紀錄已上傳，本次會議已完成簽署',
+    )
   }
   catch (error: any) {
-    submitError.value = inlineApiErrorMessage(error, '新增會議紀錄失敗')
+    uploadErrors[meeting.id] = inlineApiErrorMessage(error, replacing ? '替換技術會議紀錄失敗' : '上傳技術會議紀錄失敗')
   }
   finally {
-    saving.value = false
+    uploadingMeetingId.value = null
   }
 }
 </script>
@@ -161,16 +275,12 @@ async function createMeeting() {
 
       <button
         type="button"
-        :disabled="!meetingData?.canCreate || !configuredMeetingAt || isPreviousMeetingTime"
+        :disabled="status === 'pending' || !!loadError || !meetingData?.canCreate"
         class="inline-flex items-center justify-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
-        :title="!configuredMeetingAt
-          ? '請先於活動詳情設定技術會議時間'
-          : isPreviousMeetingTime
-            ? '請先設定不同於前次會議的時間'
-          : meetingData?.canCreate
-            ? '新增會議'
-            : '活動單位尚未完成最新一筆簽署檔案'"
-        @click="openModal"
+        :title="loadError
+          ? '技術會議紀錄載入失敗'
+          : meetingData?.canCreate ? '新增會議' : '請先上傳最新一筆技術會議紀錄'"
+        @click="openCreateModal"
       >
         <LucidePlus class="h-4 w-4" />
         新增會議
@@ -182,28 +292,16 @@ async function createMeeting() {
       class="flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
     >
       <LucideClock3 class="mt-0.5 h-4 w-4 shrink-0" />
-      活動單位尚未送回最新一筆簽署檔案，完成前無法新增下一次會議。
-    </div>
-
-    <div
-      v-else-if="!configuredMeetingAt"
-      class="flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
-    >
-      <LucideCalendarClock class="mt-0.5 h-4 w-4 shrink-0" />
-      請先返回活動詳情設定技術會議時間，設定完成後才可新增會議及上傳檔案。
-    </div>
-
-    <div
-      v-else-if="isPreviousMeetingTime"
-      class="flex items-start gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
-    >
-      <LucideCalendarClock class="mt-0.5 h-4 w-4 shrink-0" />
-      目前設定的會議時間與前次相同，請先返回活動詳情設定新的會議時間。
+      最新一次會議尚未上傳技術會議紀錄，完成簽署紀錄後才能新增下一次會議。
     </div>
 
     <div v-if="status === 'pending'" class="flex justify-center py-12">
       <LucideLoader2 class="h-8 w-8 animate-spin text-teal-700" />
     </div>
+
+    <p v-else-if="loadError" class="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      技術會議紀錄載入失敗，請重新整理後再試。
+    </p>
 
     <div
       v-else-if="!meetingData?.meetings.length"
@@ -221,99 +319,127 @@ async function createMeeting() {
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <div class="flex flex-wrap items-center gap-2">
-              <h2 class="font-semibold text-gray-900">第 {{ meetingData.meetings.length - index }} 次會議</h2>
+              <h2 class="font-semibold text-gray-900">第 {{ meetingData.meetings.length - index }} 次技術會議</h2>
               <span
                 class="rounded-md px-2 py-1 text-xs font-medium"
-                :class="meeting.status === 'completed'
+                :class="isMeetingCompleted(meeting)
                   ? 'bg-green-50 text-green-700'
                   : 'bg-amber-50 text-amber-700'"
               >
-                {{ meeting.status === 'completed' ? '已完成簽署' : '待活動單位簽署' }}
+                {{ isMeetingCompleted(meeting) ? '已簽署完成' : '未完成簽署' }}
               </span>
             </div>
             <p class="mt-1 text-sm text-gray-500">
               會議時間：{{ formatDateTime(meeting.meetingAt) }}
             </p>
-            <p v-if="meeting.submissionDueAt" class="mt-1 text-sm text-gray-500">
-              繳件時間：{{ formatDateTime(meeting.submissionDueAt) }}
-            </p>
             <p class="mt-1 text-xs text-gray-400">
               建立於 {{ formatDateTime(meeting.createdAt) }}<span v-if="meeting.createdBy?.name">，建立人 {{ meeting.createdBy.name }}</span>
             </p>
           </div>
+          <button
+            v-if="!isMeetingCompleted(meeting)"
+            type="button"
+            :disabled="uploadingMeetingId !== null"
+            class="inline-flex shrink-0 items-center justify-center gap-1 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:border-teal-300 hover:text-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+            @click="openEditModal(meeting)"
+          >
+            <LucideCalendarClock class="h-4 w-4" />
+            修改時間
+          </button>
         </div>
 
-        <div class="mt-4 grid gap-4 md:grid-cols-2">
-          <div class="border-t border-gray-100 pt-3">
-            <p class="mb-2 text-xs font-medium text-gray-500">維運上傳會議紀錄</p>
-            <div class="flex items-center justify-between gap-3">
-              <div class="min-w-0">
+        <div class="mt-4 border-t border-gray-100 pt-4">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div class="min-w-0">
+              <p class="mb-1 text-xs font-medium text-gray-500">技術會議紀錄</p>
+              <template v-if="meeting.operationsFile">
                 <p class="truncate text-sm font-medium text-gray-800">{{ meeting.operationsFile.name }}</p>
-                <p class="text-xs text-gray-400">{{ formatSize(meeting.operationsFile.size) }}</p>
-              </div>
+                <p v-if="formatSize(meeting.operationsFile.size)" class="text-xs text-gray-400">
+                  {{ formatSize(meeting.operationsFile.size) }}
+                </p>
+              </template>
+              <p v-else class="text-sm text-amber-700">尚未上傳簽署完成的技術會議紀錄</p>
+            </div>
+
+            <div class="flex shrink-0 flex-wrap items-center gap-2">
               <a
-                :href="`/api/files/${meeting.operationsFile.id}/download`"
-                class="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-teal-700 hover:text-teal-800"
+                v-if="meeting.operationsFile"
+                :href="`/api/files/${encodeURIComponent(meeting.operationsFile.id)}/download`"
+                class="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:border-teal-300 hover:text-teal-700"
               >
-                <LucideDownload class="h-4 w-4" />下載
+                <LucideDownload class="h-4 w-4" />
+                下載
               </a>
+              <label
+                :for="`operations-meeting-file-${meeting.id}`"
+                class="inline-flex cursor-pointer items-center gap-1 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
+                :class="uploadingMeetingId !== null ? 'pointer-events-none opacity-50' : ''"
+              >
+                <LucideLoader2 v-if="uploadingMeetingId === meeting.id" class="h-4 w-4 animate-spin" />
+                <LucideUpload v-else class="h-4 w-4" />
+                {{ uploadingMeetingId === meeting.id
+                  ? '上傳中'
+                  : meeting.operationsFile ? '替換紀錄' : '上傳紀錄' }}
+              </label>
+              <input
+                :id="`operations-meeting-file-${meeting.id}`"
+                type="file"
+                accept="application/pdf,.pdf"
+                class="sr-only"
+                :disabled="uploadingMeetingId !== null"
+                @change="selectMeetingFile(meeting, $event)"
+              />
             </div>
           </div>
 
-          <div class="border-t border-gray-100 pt-3">
-            <p class="mb-2 text-xs font-medium text-gray-500">活動單位簽署檔案</p>
-            <div v-if="meeting.applicantSignedFile" class="flex items-center justify-between gap-3">
-              <div class="min-w-0">
-                <p class="truncate text-sm font-medium text-gray-800">{{ meeting.applicantSignedFile.name }}</p>
-                <p class="text-xs text-gray-400">送出於 {{ formatDateTime(meeting.applicantSubmittedAt) }}</p>
-              </div>
-              <a
-                :href="`/api/files/${meeting.applicantSignedFile.id}/download`"
-                class="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-teal-700 hover:text-teal-800"
-              >
-                <LucideDownload class="h-4 w-4" />下載
-              </a>
-            </div>
-            <p v-else class="text-sm text-amber-700">尚未上傳</p>
-          </div>
+          <p class="mt-2 text-xs text-gray-500">僅限 PDF，檔案上限 25MB；重新上傳會替換原紀錄。</p>
+          <p v-if="uploadErrors[meeting.id]" class="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {{ uploadErrors[meeting.id] }}
+          </p>
         </div>
       </article>
     </div>
 
     <Teleport to="body">
-      <div v-if="modalOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <div
+        v-if="modalOpen"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        @click.self="closeModal()"
+      >
         <div class="w-full max-w-lg rounded-lg bg-white shadow-xl">
           <div class="flex items-start justify-between border-b border-gray-100 px-5 py-4">
             <div>
-              <h2 class="text-lg font-semibold text-gray-900">新增會議</h2>
-              <p class="mt-1 text-sm text-gray-500">上傳後將立即提供給活動單位下載簽署</p>
+              <h2 class="text-lg font-semibold text-gray-900">{{ editingMeeting ? '修改會議時間' : '新增會議' }}</h2>
+              <p class="mt-1 text-sm text-gray-500">
+                {{ editingMeeting
+                  ? '尚未上傳技術會議紀錄前，可調整本次會議時間。'
+                  : '設定本次技術會議時間，建立後可再上傳簽署紀錄。' }}
+              </p>
             </div>
-            <button type="button" class="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600" title="關閉" @click="closeModal">
+            <button
+              type="button"
+              class="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+              title="關閉"
+              @click="closeModal()"
+            >
               <LucideX class="h-5 w-5" />
             </button>
           </div>
 
           <div class="space-y-5 px-5 py-5">
             <div>
-              <p class="mb-1 text-sm font-medium text-gray-700">會議時間</p>
-              <div class="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm text-gray-700">
-                <LucideCalendarClock class="h-4 w-4 shrink-0 text-teal-700" />
-                <span v-if="configuredMeetingAt" class="font-medium">{{ formatDateTime(configuredMeetingAt) }}</span>
-                <span v-else class="text-gray-500">尚未設定</span>
-              </div>
-            </div>
-
-            <div>
-              <label for="operations-meeting-file" class="mb-2 block text-sm font-medium text-gray-700">會議紀錄 PDF</label>
-              <input
-                id="operations-meeting-file"
-                ref="fileInput"
-                type="file"
-                accept="application/pdf,.pdf"
-                class="block w-full rounded-md border border-gray-300 bg-white text-sm text-gray-700 file:mr-4 file:border-0 file:border-r file:border-gray-200 file:bg-gray-50 file:px-4 file:py-2.5 file:text-sm file:font-medium file:text-teal-700 hover:file:bg-teal-50"
-                @change="selectOperationsFile"
+              <p class="mb-2 text-sm font-medium text-gray-700">技術會議時間</p>
+              <FormDateTimeInput
+                v-model="meetingDateTime"
+                required
+                :allowed-minutes="meetingAllowedMinutes"
+                default-hour="09"
+                default-minute="00"
+                class="w-full"
               />
-              <p class="mt-1.5 text-xs text-gray-500">僅限 PDF，檔案上限 25MB</p>
+              <p v-if="minimumMeetingTime(editingMeeting)" class="mt-2 text-xs text-gray-500">
+                時間必須晚於前一次會議：{{ formatDateTime(minimumMeetingTime(editingMeeting)?.toISOString()) }}
+              </p>
             </div>
 
             <p v-if="submitError" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -322,17 +448,22 @@ async function createMeeting() {
           </div>
 
           <div class="flex justify-end gap-3 border-t border-gray-100 px-5 py-4">
-            <button type="button" :disabled="saving" class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50" @click="closeModal">
+            <button
+              type="button"
+              :disabled="saving"
+              class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+              @click="closeModal()"
+            >
               取消
             </button>
             <button
               type="button"
-              :disabled="!operationsFile || saving"
+              :disabled="!meetingDateTime || saving"
               class="inline-flex items-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
-              @click="createMeeting"
+              @click="saveMeetingTime"
             >
               <LucideLoader2 v-if="saving" class="h-4 w-4 animate-spin" />
-              建立並送出
+              {{ editingMeeting ? '儲存時間' : '新增會議' }}
             </button>
           </div>
         </div>
