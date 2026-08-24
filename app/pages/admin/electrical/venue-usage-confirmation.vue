@@ -2,6 +2,7 @@
 import dayjs from 'dayjs'
 import ActivityDateNavigator from '~/components/admin/ActivityDateNavigator.vue'
 import { getVenueNames } from '~~/shared/constants/venues'
+import type { CoordinationMeetingRecord } from '~~/shared/types/coordination-meeting'
 
 definePageMeta({ layout: 'admin' })
 
@@ -18,6 +19,7 @@ interface VenueUsageActivity {
   activityEndDate?: string | null
   moveOutStartDate?: string | null
   moveOutEndDate?: string | null
+  coordinationMeetings?: CoordinationMeetingRecord[]
 }
 
 const today = dayjs().format('YYYY-MM-DD')
@@ -214,6 +216,10 @@ function venueText(activity: VenueUsageActivity) {
         :key="activity.id"
         class="grid gap-4 rounded-lg border border-gray-200 bg-white p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-4"
       >
+        <div class="border-b border-gray-100 pb-4 sm:col-span-2 lg:col-span-4">
+          <h3 class="font-semibold text-gray-900">{{ activity.activityName || '未命名活動' }}</h3>
+          <p class="mt-1 text-sm text-gray-500">{{ activity.organizationName || '-' }}</p>
+        </div>
         <div>
           <span class="text-xs text-gray-400">場地</span>
           <p class="text-sm font-medium text-gray-700">{{ venueText(activity) }}</p>
@@ -230,6 +236,10 @@ function venueText(activity: VenueUsageActivity) {
           <span class="text-xs text-gray-400">退場時間</span>
           <p class="text-sm font-medium text-gray-700">{{ dateRange(activity.moveOutStartDate, activity.moveOutEndDate) }}</p>
         </div>
+        <ReadOnlyCoordinationMeetings
+          class="sm:col-span-2 lg:col-span-4"
+          :meetings="activity.coordinationMeetings || []"
+        />
       </div>
     </div>
 

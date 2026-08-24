@@ -8,6 +8,13 @@ type EquipmentLineItem = {
   quantity: number
 }
 
+type EquipmentOption = {
+  key: string
+  name: string
+  unit: string
+  isOther?: boolean
+}
+
 type EquipmentOperation = {
   id: string
   sequence: number
@@ -46,9 +53,21 @@ const equipmentUrl = computed(() => `/api/admin/venue-ops/activities/${props.act
 const { data: activity, status: activityStatus } = useFetch(activityUrl)
 const { data: savedEquipment, status: equipmentStatus } = useFetch(equipmentUrl)
 
-const equipmentOptions = [
-  { name: '桌子', unit: '張' },
-  { name: '椅子', unit: '張' },
+const OTHER_ITEM_KEY = '__other__'
+const equipmentOptions: EquipmentOption[] = [
+  { key: '軌道燈(4000k)', name: '軌道燈(4000k)', unit: '個' },
+  { key: '軌道燈(黃光3000k)', name: '軌道燈(黃光3000k)', unit: '個' },
+  { key: 'A3告示牌(直式)', name: 'A3告示牌(直式)', unit: '個' },
+  { key: '紅絨', name: '紅絨', unit: '份' },
+  { key: '折疊桌', name: '折疊桌', unit: '張' },
+  { key: '折疊椅', name: '折疊椅', unit: '張' },
+  { key: '動力線(延長線)', name: '動力線(延長線)', unit: '條' },
+  { key: '掃把', name: '掃把', unit: '支' },
+  { key: '畚箕', name: '畚箕', unit: '個' },
+  { key: '拖把水桶組', name: '拖把水桶組', unit: '組' },
+  { key: '刮水刀', name: '刮水刀', unit: '支' },
+  { key: '移動式麥克風擴大機(MIPRO)', name: '移動式麥克風擴大機(MIPRO)', unit: '台' },
+  { key: OTHER_ITEM_KEY, name: '其他', unit: '件', isOther: true },
 ]
 
 const operations = ref<EquipmentOperation[]>([])
@@ -72,6 +91,7 @@ const hydrated = ref(false)
 const modalAction = ref<EquipmentAction | null>(null)
 const selectedItems = ref<Record<string, boolean>>({})
 const draftQuantities = ref<Record<string, number>>({})
+const customItemName = ref('')
 const savingAction = ref(false)
 const savingConfirmationId = ref<string | null>(null)
 const savingCompletion = ref(false)
@@ -134,23 +154,32 @@ const canCompleteReturn = computed(() => (
 const modalTitle = computed(() => (modalAction.value === 'return' ? '新增歸還紀錄' : '新增借用紀錄'))
 const modalSubmitLabel = computed(() => (modalAction.value === 'return' ? '確認歸還' : '確認借用'))
 
-const selectableItems = computed(() => {
+const selectableItems = computed<EquipmentOption[]>(() => {
   if (modalAction.value !== 'return') return equipmentOptions
-  return equipmentOptions.filter(item => outstandingQuantity(item.name) > 0)
+  return summaryRows.value
+    .filter(item => item.outstanding > 0)
+    .map(item => ({
+      key: item.name,
+      name: item.name,
+      unit: '',
+    }))
 })
 
 const selectedLineItems = computed(() => selectableItems.value
-  .filter(item => selectedItems.value[item.name])
+  .filter(item => selectedItems.value[item.key])
   .map(item => ({
-    name: item.name,
+    key: item.key,
+    name: item.isOther ? customItemName.value.trim() : item.name,
+    displayName: item.isOther ? (customItemName.value.trim() || item.name) : item.name,
     unit: item.unit,
-    quantity: draftQuantities.value[item.name] || 0,
+    quantity: draftQuantities.value[item.key] || 0,
     max: modalAction.value === 'return' ? outstandingQuantity(item.name) : undefined,
   })))
 
 const canSubmitModal = computed(() => {
   if (selectedLineItems.value.length === 0) return false
   return selectedLineItems.value.every((item) => {
+    if (!item.name) return false
     if (item.quantity <= 0) return false
     if (modalAction.value === 'return' && item.max !== undefined) return item.quantity <= item.max
     return true
@@ -295,6 +324,7 @@ function openActionModal(action: EquipmentAction) {
   modalAction.value = action
   selectedItems.value = {}
   draftQuantities.value = {}
+  customItemName.value = ''
 }
 
 function closeActionModal() {
@@ -302,33 +332,36 @@ function closeActionModal() {
   modalAction.value = null
 }
 
-function toggleItem(name: string, checked: boolean) {
+function toggleItem(item: EquipmentOption, checked: boolean) {
   selectedItems.value = {
     ...selectedItems.value,
-    [name]: checked,
+    [item.key]: checked,
   }
 
   if (checked) {
     draftQuantities.value = {
       ...draftQuantities.value,
-      [name]: modalAction.value === 'return'
-        ? Math.min(1, outstandingQuantity(name))
+      [item.key]: modalAction.value === 'return'
+        ? Math.min(1, outstandingQuantity(item.name))
         : 1,
     }
   }
-}
-
-function setDraftQuantity(name: string, value: string | number) {
-  const quantity = normalizeQuantity(value)
-  const max = modalAction.value === 'return' ? outstandingQuantity(name) : Number.POSITIVE_INFINITY
-  draftQuantities.value = {
-    ...draftQuantities.value,
-    [name]: Math.min(quantity, max),
+  else if (item.isOther) {
+    customItemName.value = ''
   }
 }
 
-function adjustDraftQuantity(name: string, delta: number) {
-  setDraftQuantity(name, (draftQuantities.value[name] || 0) + delta)
+function setDraftQuantity(key: string, value: string | number) {
+  const quantity = normalizeQuantity(value)
+  const max = modalAction.value === 'return' ? outstandingQuantity(key) : Number.POSITIVE_INFINITY
+  draftQuantities.value = {
+    ...draftQuantities.value,
+    [key]: Math.min(quantity, max),
+  }
+}
+
+function adjustDraftQuantity(key: string, delta: number) {
+  setDraftQuantity(key, (draftQuantities.value[key] || 0) + delta)
 }
 
 async function submitModal() {
@@ -973,7 +1006,7 @@ function formatDateTime(value: string | null | undefined) {
       aria-modal="true"
       @keydown.esc="closeActionModal"
     >
-      <div class="w-full max-w-2xl rounded-lg bg-white shadow-xl">
+      <div class="flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col rounded-lg bg-white shadow-xl">
         <div class="flex items-center justify-between border-b border-gray-100 px-5 py-4">
           <h2 class="text-lg font-semibold text-gray-900">{{ modalTitle }}</h2>
           <button
@@ -985,26 +1018,43 @@ function formatDateTime(value: string | null | undefined) {
           </button>
         </div>
 
-        <div class="space-y-5 px-5 py-4">
+        <div class="min-h-0 space-y-5 overflow-y-auto px-5 py-4">
           <div>
             <h3 class="mb-3 text-sm font-medium text-gray-700">選擇物品</h3>
             <div class="grid gap-3 sm:grid-cols-2">
-              <label
+              <div
                 v-for="item in selectableItems"
-                :key="item.name"
-                class="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 px-4 py-3 hover:bg-gray-50"
+                :key="item.key"
+                class="rounded-lg border border-gray-200 px-4 py-3 hover:bg-gray-50"
               >
+                <label class="flex cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    :checked="!!selectedItems[item.key]"
+                    class="h-4 w-4 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+                    @change="toggleItem(item, ($event.target as HTMLInputElement).checked)"
+                  />
+                  <span class="text-sm font-medium text-gray-800">{{ item.name }}</span>
+                  <span v-if="modalAction === 'return'" class="ml-auto text-xs text-gray-500">
+                    可歸還 {{ outstandingQuantity(item.name) }}
+                  </span>
+                </label>
                 <input
-                  type="checkbox"
-                  :checked="!!selectedItems[item.name]"
-                  class="h-4 w-4 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-                  @change="toggleItem(item.name, ($event.target as HTMLInputElement).checked)"
+                  v-if="item.isOther && selectedItems[item.key]"
+                  v-model="customItemName"
+                  type="text"
+                  maxlength="100"
+                  aria-label="其他物品名稱"
+                  placeholder="請輸入物品名稱"
+                  class="mt-3 h-9 w-full rounded-md border border-gray-300 px-3 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                 />
-                <span class="text-sm font-medium text-gray-800">{{ item.name }}</span>
-                <span v-if="modalAction === 'return'" class="ml-auto text-xs text-gray-500">
-                  可歸還 {{ outstandingQuantity(item.name) }}
-                </span>
-              </label>
+                <p
+                  v-if="item.isOther && selectedItems[item.key] && !customItemName.trim()"
+                  class="mt-1.5 text-xs text-red-600"
+                >
+                  請輸入其他物品名稱後再送出。
+                </p>
+              </div>
             </div>
           </div>
 
@@ -1014,11 +1064,11 @@ function formatDateTime(value: string | null | undefined) {
             </div>
             <div
               v-for="item in selectedLineItems"
-              :key="item.name"
+              :key="item.key"
               class="flex items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 last:border-b-0"
             >
               <div>
-                <p class="text-sm font-medium text-gray-900">{{ item.name }}</p>
+                <p class="text-sm font-medium text-gray-900">{{ item.displayName }}</p>
                 <p v-if="item.max !== undefined" class="text-xs text-gray-500">
                   最多可歸還 {{ item.max }}
                 </p>
@@ -1027,22 +1077,22 @@ function formatDateTime(value: string | null | undefined) {
                 <button
                   type="button"
                   class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-gray-300 text-gray-600 hover:bg-gray-50"
-                  @click="adjustDraftQuantity(item.name, -1)"
+                  @click="adjustDraftQuantity(item.key, -1)"
                 >
                   <LucideMinus class="h-4 w-4" />
                 </button>
                 <input
-                  :value="draftQuantities[item.name] || 0"
+                  :value="draftQuantities[item.key] || 0"
                   type="number"
                   min="0"
                   :max="item.max"
                   class="h-8 w-20 rounded-md border border-gray-300 px-2 text-center text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                  @input="setDraftQuantity(item.name, ($event.target as HTMLInputElement).value)"
+                  @input="setDraftQuantity(item.key, ($event.target as HTMLInputElement).value)"
                 />
                 <button
                   type="button"
                   class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-gray-300 text-gray-600 hover:bg-gray-50"
-                  @click="adjustDraftQuantity(item.name, 1)"
+                  @click="adjustDraftQuantity(item.key, 1)"
                 >
                   <LucidePlus class="h-4 w-4" />
                 </button>

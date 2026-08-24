@@ -1,0 +1,15 @@
+export interface CoordinationMeetingFile {
+  id: string
+  fileId?: string
+  name?: string | null
+  filename?: string | null
+  size?: number | null
+  mimeType?: string | null
+}
+
+export interface CoordinationMeetingRecord {
+  id: string
+  meetingAt?: string | null
+  operationsFile?: CoordinationMeetingFile | null
+  status?: 'completed' | 'awaiting_signature' | string
+}

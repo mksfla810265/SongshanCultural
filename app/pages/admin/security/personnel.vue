@@ -2,6 +2,7 @@
 import dayjs from 'dayjs'
 import ActivityDateNavigator from '~/components/admin/ActivityDateNavigator.vue'
 import { getVenueNames } from '~~/shared/constants/venues'
+import type { CoordinationMeetingRecord } from '~~/shared/types/coordination-meeting'
 
 definePageMeta({ layout: 'admin' })
 
@@ -28,6 +29,7 @@ interface SecurityPersonnelActivity {
   activityType?: string | null
   admissionType?: string | null
   personnel?: PersonnelEntry[]
+  coordinationMeetings?: CoordinationMeetingRecord[]
 }
 
 const today = dayjs().format('YYYY-MM-DD')
@@ -313,6 +315,10 @@ function personnelRows(activity: SecurityPersonnelActivity) {
           </div>
 
           <p v-else class="text-sm text-gray-500">無負責人員名單</p>
+        </div>
+
+        <div class="border-t border-gray-100 px-5 py-4">
+          <ReadOnlyCoordinationMeetings :meetings="activity.coordinationMeetings || []" />
         </div>
       </div>
     </div>

@@ -123,6 +123,7 @@ export async function proxyToBackend(
     const responseHeaders = response.headers
     const headersToForward = [
       'content-type',
+      'cache-control',
       'x-total-count',
       'x-page',
       'x-per-page',

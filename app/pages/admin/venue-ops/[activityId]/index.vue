@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
+import type { CoordinationMeetingRecord } from '~~/shared/types/coordination-meeting'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
 
 definePageMeta({ layout: 'admin' })
@@ -62,6 +63,7 @@ interface ActivityDetail {
   fireProtectionPlanExempt?: boolean
   attachments?: ActivityAttachment[]
   assignments?: ActivityAssignment[]
+  coordinationMeetings?: CoordinationMeetingRecord[]
 }
 
 type LicensePlateSource = Array<string | {
@@ -470,6 +472,8 @@ async function downloadLicensePlates() {
 
         <p v-else-if="!activity.fireProtectionPlanExempt" class="text-sm text-gray-500">尚無附件</p>
       </section>
+
+      <ReadOnlyCoordinationMeetings :meetings="activity.coordinationMeetings || []" />
 
       <section>
         <h2 class="mb-3 text-base font-semibold text-gray-900">下載項目</h2>
