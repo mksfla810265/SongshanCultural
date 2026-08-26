@@ -295,22 +295,19 @@ function buildMailTemplate(activity: AssignedActivity, accountValue = mailTempla
   const organizationName = activity.organizationName?.trim() || '活動單位'
   const account = accountValue.trim()
   const password = passwordValue.trim()
-  const loginUrl = import.meta.client ? `${window.location.origin}/login` : '/login'
+  const loginUrl = 'https://vms.hellodog.online/login'
 
   return [
     `親愛的 ${organizationName} 您好：`,
     '',
-    '為利後續活動資料填寫，以下提供您的系統登入資訊：',
-    '',
+    '以下提供您的系統登入資訊，敬請於OO月OO日前登入並填寫完成：',
     `帳號：${account}`,
     `密碼：${password}`,
     `登入網址：${loginUrl}`,
     '',
-    '活動單位無需自行變更密碼，後續請使用維運人員提供的最新帳號密碼登入。',
-    '若登入或填寫過程中有任何問題，請再與我們聯繫。',
-    '',
-    '感謝您的配合。',
-    '松菸文創園區',
+    '此帳號密碼僅供本次活動申請使用，請妥善保管並自負保密責任。',
+    '若登入或填寫過程中有任何問題，請再與維運承辦人。',
+    '技術會議資訊如下：',
   ].join('\n')
 }
 

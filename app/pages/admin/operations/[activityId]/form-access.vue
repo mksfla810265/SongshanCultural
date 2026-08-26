@@ -81,7 +81,7 @@ const backRoute = computed(() => {
 
 function openModal() {
   if (!activity.value?.canStartRevision) return
-  selectedBlocks.value = []
+  selectedBlocks.value = openBlocks.value.map(block => block.key)
   showReopenModal.value = true
 }
 
@@ -308,7 +308,11 @@ function statusClass(value?: string | null) {
             <div class="flex items-start justify-between gap-4 border-b border-gray-100 px-6 py-5">
               <div>
                 <h2 class="text-xl font-semibold text-gray-950">啟動重新填寫</h2>
-                <p class="mt-1 text-sm text-gray-500">選擇這次要讓活動單位重新輸入的區塊。</p>
+                <p class="mt-1 text-sm text-gray-500">
+                  {{ openBlocks.length
+                    ? '已帶入目前開放的區塊；確認後會記錄為新一次發起。'
+                    : '選擇這次要讓活動單位重新輸入的區塊。' }}
+                </p>
               </div>
               <button type="button" class="rounded-md p-2 text-gray-400 hover:bg-gray-100" @click="closeModal">
                 <LucideX class="h-5 w-5" />
