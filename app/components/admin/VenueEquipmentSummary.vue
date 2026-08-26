@@ -162,7 +162,7 @@ function normalizeQuantity(value: unknown) {
               v-if="venue.requiresSignatures"
               class="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700"
             >
-              點交需活動單位、維運、場務簽名
+              點交需活動單位、場務簽名
             </span>
           </div>
         </div>

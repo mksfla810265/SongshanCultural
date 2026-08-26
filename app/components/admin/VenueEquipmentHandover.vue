@@ -2,7 +2,7 @@
 import { inlineApiErrorMessage } from '~/utils/apiError'
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 
-type SignatureKey = 'applicant' | 'operations' | 'venueOps'
+type SignatureKey = 'applicant' | 'venueOps'
 type HandoverMode = 'handover' | 'return'
 
 interface EquipmentItem {
@@ -84,10 +84,9 @@ const props = defineProps<{
   backTo: string | Record<string, any>
 }>()
 
-const signatureKeys: SignatureKey[] = ['applicant', 'operations', 'venueOps']
+const signatureKeys: SignatureKey[] = ['applicant', 'venueOps']
 const signatureUnits = [
   { key: 'applicant', label: '活動單位' },
-  { key: 'operations', label: '維運單位' },
   { key: 'venueOps', label: '場務單位' },
 ]
 
@@ -267,7 +266,6 @@ function normalizeQuantity(value: unknown) {
 function blankSignatures(): Record<SignatureKey, string> {
   return {
     applicant: '',
-    operations: '',
     venueOps: '',
   }
 }
@@ -275,7 +273,6 @@ function blankSignatures(): Record<SignatureKey, string> {
 function blankSignatureSaved(): Record<SignatureKey, boolean> {
   return {
     applicant: false,
-    operations: false,
     venueOps: false,
   }
 }
@@ -283,7 +280,6 @@ function blankSignatureSaved(): Record<SignatureKey, boolean> {
 function blankSignatureSavedAt(): Record<SignatureKey, string | null> {
   return {
     applicant: null,
-    operations: null,
     venueOps: null,
   }
 }
@@ -291,7 +287,6 @@ function blankSignatureSavedAt(): Record<SignatureKey, string | null> {
 function normalizeSignatures(source?: Partial<Record<SignatureKey, string>>) {
   return {
     applicant: source?.applicant || '',
-    operations: source?.operations || '',
     venueOps: source?.venueOps || '',
   }
 }
@@ -304,14 +299,12 @@ function normalizeSignatureSaved(
   if (completed) {
     return {
       applicant: true,
-      operations: true,
       venueOps: true,
     }
   }
 
   return {
     applicant: !!source?.applicant || !!currentSignatures.applicant,
-    operations: !!source?.operations || !!currentSignatures.operations,
     venueOps: !!source?.venueOps || !!currentSignatures.venueOps,
   }
 }
@@ -335,7 +328,6 @@ function normalizeSignatureSavedAt(
 function signatureLabel(key: string) {
   const labels: Record<string, string> = {
     applicant: '活動單位',
-    operations: '維運單位',
     venueOps: '場務單位',
   }
   return labels[key] || key
@@ -371,7 +363,7 @@ function saveDisabledReason(venue: NormalizedVenue) {
   if (canSave(venue)) return ''
   if (!confirmed.value[venue.venueId]) return '請先勾選「完成場地設備點交確認」。'
   if (venue.hasEquipment && !areAllSignaturesSaved(signatureSaved.value[venue.venueId] || blankSignatureSaved())) {
-    return '請先在三方簽名區逐一按「儲存」，完成簽名上傳。'
+    return '請先在雙方簽名區逐一按「儲存」，完成簽名上傳。'
   }
   return ''
 }
@@ -387,14 +379,14 @@ function returnDisabledReason(venue: NormalizedVenue) {
   if (isReturnCompleted(venue) || canSaveReturn(venue)) return ''
   if (!isHandoverCompleted(venue)) return '請先完成場地設備點交。'
   if (!areAllSignaturesSaved(returnSignatureSaved.value[venue.venueId] || blankSignatureSaved())) {
-    return '請先在點回三方簽名區逐一按「儲存」，完成簽名上傳。'
+    return '請先在點回雙方簽名區逐一按「儲存」，完成簽名上傳。'
   }
   if (!cleanupConfirmed.value[venue.venueId]) return '請先勾選「完成場地點回確認」。'
   return ''
 }
 
 function areAllSignaturesSaved(source: Record<SignatureKey, boolean>) {
-  return !!source.applicant && !!source.operations && !!source.venueOps
+  return !!source.applicant && !!source.venueOps
 }
 
 function hasAllReturnSignatures(venueId: string) {
@@ -689,7 +681,7 @@ function formatDateTime(value: string | null | undefined) {
                 {{ venue.equipment.length }} 筆設備
               </span>
               <span class="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
-                點回需三方簽名
+                點回需活動單位、場務單位簽名
               </span>
             </div>
           </div>
@@ -701,7 +693,7 @@ function formatDateTime(value: string | null | undefined) {
               場地設備點交
             </h3>
             <p class="mt-1 text-xs text-gray-500">
-              進場前確認設備清單、數量與三方簽名。
+              進場前確認設備清單、數量與雙方簽名。
             </p>
           </div>
 
@@ -851,22 +843,13 @@ function formatDateTime(value: string | null | undefined) {
           </p>
 
           <template v-if="isHandoverCompleted(venue)">
-            <div class="border-t border-gray-100 pt-5">
-              <h3 class="text-sm font-semibold text-gray-900">
-                場地點回
-              </h3>
-              <p class="mt-1 text-xs text-gray-500">
-                撤場後確認清潔、設備功能與損毀異常狀況，並完成三方點回簽名。
-              </p>
-            </div>
-
-            <div class="space-y-3">
+            <div class="space-y-3 border-t border-gray-100 pt-5">
               <div>
                 <h3 class="text-sm font-semibold text-gray-900">
-                  點回簽名
+                  場地點回及簽名
                 </h3>
                 <p class="mt-1 text-xs text-gray-500">
-                  活動單位、維運單位及場務單位皆須逐一儲存簽名，完成後才能進行最終確認。
+                  撤場後確認清潔、設備功能與損毀異常狀況，並完成雙方點回簽名。活動單位及場務單位皆須逐一儲存簽名，完成後才能進行最終確認。
                 </p>
               </div>
               <UnitSignatureSet
@@ -901,7 +884,7 @@ function formatDateTime(value: string | null | undefined) {
                   <span class="text-red-600">*</span>
                 </span>
                 <span class="mt-1 block text-xs text-gray-600">
-                  三方點回簽名皆已儲存，且場地已完成清潔、設備功能正常，無損毀異常狀況
+                  雙方點回簽名皆已儲存，且場地已完成清潔、設備功能正常，無損毀異常狀況
                 </span>
               </span>
             </label>

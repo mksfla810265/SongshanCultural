@@ -18,7 +18,6 @@ const props = withDefaults(
     modelValue: () => ({}),
     units: () => [
       { key: 'applicant', label: '活動單位' },
-      { key: 'operations', label: '維運單位' },
       { key: 'venueOps', label: '場務單位' },
     ],
     disabled: false,
