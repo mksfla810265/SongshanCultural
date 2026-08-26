@@ -111,9 +111,9 @@ const { data: personnelSection } = useFetch<PersonnelSectionPayload>(
 )
 
 const venueText = computed(() => {
-  if (activity.value?.venueName) return activity.value.venueName
   const names = getVenueNames(activity.value?.venueIds || [])
-  return names.length ? names.join('、') : '-'
+  if (names.length) return names.join('、')
+  return activity.value?.venueName || '-'
 })
 
 const personnelRows = computed(() => {

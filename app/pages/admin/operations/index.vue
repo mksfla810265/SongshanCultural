@@ -187,9 +187,9 @@ function toggleAllOrganizations() {
 }
 
 function venueText(activity: AssignedActivity) {
-  if (activity.venueName) return activity.venueName
   const names = getVenueNames(activity.venueIds || [])
-  return names.length ? names.join('、') : '-'
+  if (names.length) return names.join('、')
+  return activity.venueName || '-'
 }
 
 function normalizeContactRows(entries?: PersonnelEntry[] | null) {

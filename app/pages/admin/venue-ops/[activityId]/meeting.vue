@@ -2,6 +2,7 @@
 import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
 import FormDateInput from '~/components/form/FormDateInput.vue'
 import { inlineApiErrorMessage } from '~/utils/apiError'
+import { getVenueNames } from '~~/shared/constants/venues'
 
 definePageMeta({ layout: 'admin' })
 
@@ -11,6 +12,7 @@ interface ActivityDetail {
   id: string
   activityName?: string | null
   organizationName?: string | null
+  venueIds?: string[] | null
   venueName?: string | null
   venueNames?: string[] | null
   activityStartDate?: string | null
@@ -99,7 +101,12 @@ watchEffect(() => {
   if (!detail) return
 
   meetingTime.value = toDatetimeLocal(detail.coordinationMeeting?.meetingAt) || meetingTime.value
-  venue.value = detail.venueNames?.length ? detail.venueNames.join('、') : detail.venueName || ''
+  const venueNames = getVenueNames(detail.venueIds || [])
+  venue.value = venueNames.length
+    ? venueNames.join('、')
+    : detail.venueNames?.length
+      ? detail.venueNames.join('、')
+      : detail.venueName || ''
   activityPeriod.value = detail.activityStartDate && detail.activityEndDate
     ? `${detail.activityStartDate} ~ ${detail.activityEndDate}`
     : ''
