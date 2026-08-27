@@ -437,7 +437,7 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
           : 'text-gray-700 hover:bg-gray-50'"
       >
         <LucideHistory class="h-4 w-4" />
-        歷史歷程
+        歷史紀錄
       </NuxtLink>
     </div>
 

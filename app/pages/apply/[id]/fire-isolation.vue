@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
-import DateTimeRangePicker from '~/components/form/DateTimeRangePicker.vue'
-import { getVenueById } from '~~/shared/constants/venues'
+import DateTimePeriodPicker from '~/components/form/DateTimePeriodPicker.vue'
+import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 import { fireIsolationSchema, type FireIsolationForm } from '~~/shared/schemas'
 import { calculateFireIsolationCompletionPercent } from '~~/shared/utils/fire-isolation-progress'
 
@@ -10,6 +10,7 @@ definePageMeta({ layout: 'applicant' })
 
 const route = useRoute()
 const applicationId = route.params.id as string
+const notificationStore = useNotificationStore()
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/fire-isolation`)
 const { data: basicInfo } = await useFetch(`/api/applications/${applicationId}/basic-info`)
@@ -42,11 +43,70 @@ function normalizeYesNo(value: unknown): 'yes' | 'no' | '' {
   return value === 'yes' || value === 'no' ? value : ''
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 const existingFireIsolation = existing.value && typeof existing.value === 'object'
   ? existing.value as Partial<FireIsolationForm>
   : null
 const existingSiteManager = existingFireIsolation?.siteManager
 const existingReasons = existingFireIsolation?.reasons
+
+const selectedVenues = computed(() => {
+  const info = basicInfo.value as { venueIds?: unknown } | null
+  if (!Array.isArray(info?.venueIds)) return []
+
+  return info.venueIds
+    .filter((venueId): venueId is string => typeof venueId === 'string' && venueId.trim().length > 0)
+    .map((venueId) => {
+      const normalizedVenueId = normalizeVenueId(venueId)
+      return {
+        venueId: normalizedVenueId,
+        venueName: getVenueById(normalizedVenueId)?.name ?? normalizedVenueId,
+      }
+    })
+    .filter((venue, index, venues) => venues.findIndex(item => item.venueId === venue.venueId) === index)
+})
+
+function normalizePeriods(value: unknown) {
+  if (!Array.isArray(value)) return []
+
+  return value
+    .filter(isRecord)
+    .map(period => ({
+      startTime: normalizeDateTimeLocal(period.startTime),
+      endTime: normalizeDateTimeLocal(period.endTime),
+    }))
+}
+
+function initialIsolationSchedules(): FireIsolationForm['isolationSchedules'] {
+  const rawSchedules = Array.isArray(existingFireIsolation?.isolationSchedules)
+    ? existingFireIsolation.isolationSchedules
+    : []
+  const storedSchedules = new Map(rawSchedules
+    .filter(isRecord)
+    .map((schedule) => {
+      const venueId = normalizeVenueId(normalizeString(schedule.venueId))
+      return [venueId, normalizePeriods(schedule.periods)] as const
+    })
+    .filter(([venueId]) => venueId))
+  const legacyPeriod = {
+    startTime: normalizeDateTimeLocal(existingFireIsolation?.isolationStartTime),
+    endTime: normalizeDateTimeLocal(existingFireIsolation?.isolationEndTime),
+  }
+
+  return selectedVenues.value.map((venue, venueIndex) => {
+    const storedPeriods = storedSchedules.get(venue.venueId) ?? []
+    const periods = storedPeriods.length > 0
+      ? storedPeriods
+      : venueIndex === 0 && (legacyPeriod.startTime || legacyPeriod.endTime)
+        ? [legacyPeriod]
+        : [{ startTime: '', endTime: '' }]
+
+    return { ...venue, periods }
+  })
+}
 
 const initialValues: FireIsolationForm = {
   needsFireIsolation: typeof existingFireIsolation?.needsFireIsolation === 'boolean'
@@ -58,8 +118,7 @@ const initialValues: FireIsolationForm = {
     name: normalizeString(existingSiteManager?.name),
     phone: normalizeString(existingSiteManager?.phone),
   },
-  isolationStartTime: normalizeDateTimeLocal(existingFireIsolation?.isolationStartTime),
-  isolationEndTime: normalizeDateTimeLocal(existingFireIsolation?.isolationEndTime),
+  isolationSchedules: initialIsolationSchedules(),
   reasons: {
     dustAndConstruction: existingReasons?.dustAndConstruction === true,
     smokeAndFlash: existingReasons?.smokeAndFlash === true,
@@ -72,7 +131,7 @@ const initialValues: FireIsolationForm = {
   safetyResponsibility: existingFireIsolation?.safetyResponsibility === true,
 }
 
-const { handleSubmit, values } = useForm<FireIsolationForm>({
+const { errors, handleSubmit, setFieldValue, submitCount, values } = useForm<FireIsolationForm>({
   validationSchema,
   initialValues,
 })
@@ -83,40 +142,52 @@ const basicInfoActivityName = computed(() => {
 })
 
 const basicInfoActivityLocation = computed(() => {
-  const info = basicInfo.value as { venueIds?: unknown } | null
-  const venueIds = Array.isArray(info?.venueIds)
-    ? info.venueIds.filter((venueId): venueId is string => typeof venueId === 'string')
-    : []
-
-  return venueIds
-    .map(venueId => getVenueById(venueId)?.name ?? venueId)
+  return selectedVenues.value
+    .map(venue => venue.venueName)
     .join('、')
 })
+
+const isolationMinDate = computed(() => {
+  const info = basicInfo.value as { moveInStartDate?: unknown } | null
+  return normalizeString(info?.moveInStartDate).slice(0, 10)
+})
+
+const isolationMaxDate = computed(() => {
+  const info = basicInfo.value as { moveOutEndDate?: unknown } | null
+  return normalizeString(info?.moveOutEndDate).slice(0, 10)
+})
+
+function reconcileIsolationSchedules() {
+  const existingSchedules = Array.isArray(values.isolationSchedules) ? values.isolationSchedules : []
+  const scheduleLookup = new Map(existingSchedules.map(schedule => [normalizeVenueId(schedule.venueId), schedule]))
+  const nextSchedules = selectedVenues.value.map((venue) => {
+    const current = scheduleLookup.get(venue.venueId)
+    return {
+      ...venue,
+      periods: current?.periods?.length
+        ? current.periods
+        : [{ startTime: '', endTime: '' }],
+    }
+  })
+
+  if (JSON.stringify(nextSchedules) !== JSON.stringify(existingSchedules)) {
+    setFieldValue('isolationSchedules', nextSchedules)
+  }
+}
 
 // Auto-fill from basic info
 watchEffect(() => {
   if (values.needsFireIsolation !== true) return
 
-  values.activityName = basicInfoActivityName.value
-  values.activityLocation = basicInfoActivityLocation.value
+  setFieldValue('activityName', basicInfoActivityName.value)
+  setFieldValue('activityLocation', basicInfoActivityLocation.value)
+  reconcileIsolationSchedules()
 })
 
 // Fields
 const needsFireIsolation = useField<boolean | null>('needsFireIsolation')
 const siteManagerName = useField<string>('siteManager.name')
 const siteManagerPhone = useField<string>('siteManager.phone')
-const isolationStartTime = useField<string>('isolationStartTime')
-const isolationEndTime = useField<string>('isolationEndTime')
-const isolationTimeRange = computed({
-  get: () => ({
-    start: isolationStartTime.value.value ?? '',
-    end: isolationEndTime.value.value ?? '',
-  }),
-  set: (range: { start: string, end: string }) => {
-    isolationStartTime.value.value = range.start
-    isolationEndTime.value.value = range.end
-  },
-})
 const reasonDust = useField<boolean>('reasons.dustAndConstruction')
 const reasonSmoke = useField<boolean>('reasons.smokeAndFlash')
 const reasonOther = useField<string>('reasons.other')
@@ -125,6 +196,103 @@ const woodworkFloorProtection = useField<boolean>('woodworkFloorProtection')
 const hasSmokeEffects = useField<string>('hasSmokeEffects')
 const smokeEffectFireExtinguisher = useField<boolean>('smokeEffectFireExtinguisher')
 const safetyResponsibility = useField<boolean>('safetyResponsibility')
+const incompletePeriodPrompts = ref<Set<string>>(new Set())
+
+function periodPromptKey(scheduleIndex: number, periodIndex: number) {
+  return `${scheduleIndex}-${periodIndex}`
+}
+
+function isPeriodFilled(period: { startTime: string, endTime: string }) {
+  return Boolean(period.startTime && period.endTime && period.endTime > period.startTime)
+}
+
+function hasIncompletePeriodPrompt(scheduleIndex: number, periodIndex: number) {
+  return incompletePeriodPrompts.value.has(periodPromptKey(scheduleIndex, periodIndex))
+}
+
+function setIncompletePeriodPrompt(scheduleIndex: number, periodIndex: number, visible: boolean) {
+  const prompts = new Set(incompletePeriodPrompts.value)
+  const key = periodPromptKey(scheduleIndex, periodIndex)
+  if (visible) prompts.add(key)
+  else prompts.delete(key)
+  incompletePeriodPrompts.value = prompts
+}
+
+function updateIsolationPeriod(
+  scheduleIndex: number,
+  periodIndex: number,
+  value: { start: string, end: string },
+) {
+  const updatedPeriod = { startTime: value.start, endTime: value.end }
+  const schedules = values.isolationSchedules.map((schedule, currentScheduleIndex) => ({
+    ...schedule,
+    periods: currentScheduleIndex === scheduleIndex
+      ? schedule.periods.map((period, currentPeriodIndex) => currentPeriodIndex === periodIndex
+          ? updatedPeriod
+          : period)
+      : schedule.periods,
+  }))
+  setFieldValue('isolationSchedules', schedules)
+  if (isPeriodFilled(updatedPeriod)) {
+    setIncompletePeriodPrompt(scheduleIndex, periodIndex, false)
+  }
+}
+
+function addIsolationPeriod(scheduleIndex: number) {
+  const schedule = values.isolationSchedules[scheduleIndex]
+  const previousPeriodIndex = (schedule?.periods.length ?? 0) - 1
+  const previousPeriod = schedule?.periods[previousPeriodIndex]
+  if (!previousPeriod || !isPeriodFilled(previousPeriod)) {
+    if (previousPeriodIndex >= 0) {
+      setIncompletePeriodPrompt(scheduleIndex, previousPeriodIndex, true)
+    }
+    notificationStore.add(
+      'warning',
+      '無法新增隔離時段',
+      '請先完整填寫目前時段的開始與結束時間，再新增下一段。',
+      4000,
+    )
+    return
+  }
+
+  const schedules = values.isolationSchedules.map((schedule, currentIndex) => currentIndex === scheduleIndex
+    ? { ...schedule, periods: [...schedule.periods, { startTime: '', endTime: '' }] }
+    : schedule)
+  setFieldValue('isolationSchedules', schedules)
+}
+
+function removeIsolationPeriod(scheduleIndex: number, periodIndex: number) {
+  const schedules = values.isolationSchedules.map((schedule, currentIndex) => currentIndex === scheduleIndex
+    ? { ...schedule, periods: schedule.periods.filter((_, index) => index !== periodIndex) }
+    : schedule)
+  setFieldValue('isolationSchedules', schedules)
+  incompletePeriodPrompts.value = new Set()
+}
+
+function unavailableIsolationPeriods(scheduleIndex: number, periodIndex: number) {
+  const schedule = values.isolationSchedules[scheduleIndex]
+  if (!schedule) return []
+
+  return schedule.periods
+    .filter((_, index) => index !== periodIndex)
+    .filter(period => period.startTime && period.endTime)
+    .map(period => ({ start: period.startTime, end: period.endTime }))
+}
+
+function periodError(scheduleIndex: number, periodIndex: number) {
+  const startKey = `isolationSchedules[${scheduleIndex}].periods[${periodIndex}].startTime`
+  const endKey = `isolationSchedules[${scheduleIndex}].periods[${periodIndex}].endTime`
+  const errorBag = errors.value as Record<string, string | undefined>
+  return errorBag[startKey]
+    ?? errorBag[endKey]
+    ?? errorBag[startKey.replaceAll('[', '.').replaceAll(']', '')]
+    ?? errorBag[endKey.replaceAll('[', '.').replaceAll(']', '')]
+    ?? ''
+}
+
+function shouldShowPeriodValidation(scheduleIndex: number, periodIndex: number) {
+  return submitCount.value > 0 || hasIncompletePeriodPrompt(scheduleIndex, periodIndex)
+}
 
 const fireIsolationProgressData = computed(() => ({
   needsFireIsolation: values.needsFireIsolation,
@@ -132,8 +300,7 @@ const fireIsolationProgressData = computed(() => ({
     name: values.siteManager?.name,
     phone: values.siteManager?.phone,
   },
-  isolationStartTime: values.isolationStartTime,
-  isolationEndTime: values.isolationEndTime,
+  isolationSchedules: values.isolationSchedules,
   hasWoodwork: values.hasWoodwork,
   woodworkFloorProtection: values.woodworkFloorProtection,
   hasSmokeEffects: values.hasSmokeEffects,
@@ -158,10 +325,11 @@ watch(
 )
 
 // Auto-save
-async function saveFn(data: FireIsolationForm) {
-  await $fetch(`/api/applications/${applicationId}/fire-isolation`, {
+async function saveFn(data: FireIsolationForm, validateStep = false) {
+  const { isolationStartTime: _legacyStart, isolationEndTime: _legacyEnd, ...payload } = data
+  await $fetch(`/api/applications/${applicationId}/fire-isolation${validateStep ? '?validate=1' : ''}`, {
     method: 'PUT',
-    body: data,
+    body: payload,
   })
 }
 
@@ -176,7 +344,7 @@ const completionPercent = computed(() =>
 
 // Navigation
 const onSubmit = handleSubmit(async (formValues) => {
-  await saveFn(formValues)
+  await saveFn(formValues, true)
   navigateTo(`/apply/${applicationId}/vehicle`)
 })
 </script>
@@ -282,17 +450,79 @@ const onSubmit = handleSubmit(async (formValues) => {
 
         <!-- 隔離時間 -->
         <FormSection title="隔離時間" access-key="fire-isolation.period" class="mt-6">
-          <FormField label="隔離起迄時間" name="isolationStartTime" required>
-            <DateTimeRangePicker
-              v-model="isolationTimeRange"
-              :allowed-hours="fireIsolationAllowedHours"
-              :allowed-minutes-by-hour="fireIsolationAllowedMinutesByHour"
-              required
-            />
-            <p v-if="isolationEndTime.errorMessage.value" class="mt-1 text-xs text-error">
-              {{ isolationEndTime.errorMessage.value }}
-            </p>
-          </FormField>
+          <div
+            v-if="values.isolationSchedules.length === 0"
+            class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            此申請案尚未選擇租用場地，請先回到「基本資料」選擇場地。
+          </div>
+
+          <div v-else class="space-y-5">
+            <article
+              v-for="(schedule, scheduleIndex) in values.isolationSchedules"
+              :key="schedule.venueId"
+              class="overflow-hidden rounded-xl border border-gray-200 bg-white"
+            >
+              <header class="flex items-center gap-3 border-b border-gray-100 bg-gray-50 px-4 py-3.5">
+                <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-teal-100 text-teal-700">
+                  <LucideMapPin class="size-4" />
+                </span>
+                <div>
+                  <p class="text-xs font-medium text-gray-500">租用場地 {{ scheduleIndex + 1 }}</p>
+                  <h3 class="text-sm font-semibold text-gray-900">{{ schedule.venueName }}</h3>
+                </div>
+              </header>
+
+              <div class="space-y-4 p-4">
+                <div
+                  v-for="(period, periodIndex) in schedule.periods"
+                  :key="`${schedule.venueId}-${periodIndex}`"
+                  class="rounded-xl border p-4 transition"
+                  :class="shouldShowPeriodValidation(scheduleIndex, periodIndex) && periodError(scheduleIndex, periodIndex)
+                    ? 'border-red-400 bg-red-50/60 ring-2 ring-red-100'
+                    : 'border-gray-200 bg-gray-50/60'"
+                >
+                  <div class="mb-2 flex items-center justify-between gap-3">
+                    <label class="text-sm font-semibold text-gray-800">
+                      隔離時段 {{ periodIndex + 1 }} <span class="text-red-500">*</span>
+                    </label>
+                    <button
+                      v-if="schedule.periods.length > 1"
+                      type="button"
+                      class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
+                      :aria-label="`刪除 ${schedule.venueName} 隔離時段 ${periodIndex + 1}`"
+                      @click="removeIsolationPeriod(scheduleIndex, periodIndex)"
+                    >
+                      <LucideTrash2 class="size-3.5" />
+                      刪除
+                    </button>
+                  </div>
+
+                  <DateTimePeriodPicker
+                    :model-value="{ start: period.startTime, end: period.endTime }"
+                    :unavailable-periods="unavailableIsolationPeriods(scheduleIndex, periodIndex)"
+                    :min-date="isolationMinDate"
+                    :max-date="isolationMaxDate"
+                    :allowed-hours="fireIsolationAllowedHours"
+                    :allowed-minutes-by-hour="fireIsolationAllowedMinutesByHour"
+                    @update:model-value="updateIsolationPeriod(scheduleIndex, periodIndex, $event)"
+                  />
+                  <p v-if="shouldShowPeriodValidation(scheduleIndex, periodIndex) && periodError(scheduleIndex, periodIndex)" class="mt-1.5 text-xs text-error">
+                    {{ periodError(scheduleIndex, periodIndex) }}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-medium text-teal-700 hover:bg-teal-100"
+                  @click="addIsolationPeriod(scheduleIndex)"
+                >
+                  <LucidePlus class="size-4" />
+                  新增隔離時段
+                </button>
+              </div>
+            </article>
+          </div>
 
           <div class="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3.5">
             <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white text-amber-600 ring-1 ring-inset ring-amber-200">

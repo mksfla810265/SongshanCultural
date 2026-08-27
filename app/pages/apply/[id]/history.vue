@@ -22,7 +22,7 @@ const statusClass = computed(() => {
   <div class="space-y-6">
     <div>
       <p class="text-sm font-medium text-teal-700">申請案 #{{ applicationId }}</p>
-      <h1 class="mt-1 text-2xl font-bold text-gray-900">歷史歷程</h1>
+      <h1 class="mt-1 text-2xl font-bold text-gray-900">歷史紀錄</h1>
       <p class="mt-1 text-sm text-gray-500">查看表單開放、送出、重填與核准紀錄。</p>
     </div>
 

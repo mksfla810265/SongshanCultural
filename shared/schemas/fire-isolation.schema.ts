@@ -1,6 +1,17 @@
 import { z } from 'zod'
 import { isAvailableFireIsolationDateTime } from '../utils/fire-isolation-progress'
 
+const isolationPeriodSchema = z.object({
+  startTime: z.string().default(''),
+  endTime: z.string().default(''),
+})
+
+const isolationScheduleSchema = z.object({
+  venueId: z.string().min(1, '缺少場地資訊'),
+  venueName: z.string().optional(),
+  periods: z.array(isolationPeriodSchema).default([]),
+})
+
 export const fireIsolationSchema = z.object({
   needsFireIsolation: z.boolean()
     .nullable()
@@ -14,6 +25,9 @@ export const fireIsolationSchema = z.object({
     phone: z.string().min(1, '請輸入手機號碼'),
   }).optional(),
 
+  isolationSchedules: z.array(isolationScheduleSchema).default([]),
+
+  // 舊案件的單一時段欄位，讀取時會轉入第一個場地。
   isolationStartTime: z.string().optional(),
   isolationEndTime: z.string().optional(),
 
@@ -53,33 +67,75 @@ export const fireIsolationSchema = z.object({
     })
   }
 
-  if (!data.isolationStartTime?.trim()) {
+  if (data.isolationSchedules.length === 0) {
     context.addIssue({
       code: z.ZodIssueCode.custom,
-      path: ['isolationStartTime'],
-      message: '請選擇隔離開始時間',
-    })
-  } else if (!isAvailableFireIsolationDateTime(data.isolationStartTime)) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['isolationStartTime'],
-      message: '消防隔離服務時間限每日 07:00 至 23:00',
+      path: ['isolationSchedules'],
+      message: '請為每個租用場地填寫消防隔離時段',
     })
   }
 
-  if (!data.isolationEndTime?.trim()) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['isolationEndTime'],
-      message: '請選擇隔離結束時間',
+  const seenVenueIds = new Set<string>()
+  data.isolationSchedules.forEach((schedule, scheduleIndex) => {
+    if (seenVenueIds.has(schedule.venueId)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['isolationSchedules', scheduleIndex, 'venueId'],
+        message: '同一場地不可重複填寫',
+      })
+    }
+    seenVenueIds.add(schedule.venueId)
+
+    if (schedule.periods.length === 0) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['isolationSchedules', scheduleIndex, 'periods'],
+        message: '請至少新增一段隔離時間',
+      })
+    }
+
+    schedule.periods.forEach((period, periodIndex) => {
+      const startPath = ['isolationSchedules', scheduleIndex, 'periods', periodIndex, 'startTime']
+      const endPath = ['isolationSchedules', scheduleIndex, 'periods', periodIndex, 'endTime']
+      const startDate = period.startTime.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? ''
+      const endDate = period.endTime.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? ''
+
+      if (!period.startTime.trim()) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: startPath, message: '請完整填寫此隔離時段' })
+      } else if (!isAvailableFireIsolationDateTime(period.startTime)) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: startPath, message: '消防隔離服務時間限每日 07:00 至 23:00' })
+      }
+
+      if (!period.endTime.trim()) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: endPath, message: '請完整填寫此隔離時段' })
+      } else if (!isAvailableFireIsolationDateTime(period.endTime)) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: endPath, message: '消防隔離服務時間限每日 07:00 至 23:00' })
+      } else if (period.startTime && period.endTime <= period.startTime) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: endPath, message: '隔離結束時間必須晚於開始時間' })
+      } else if (startDate && endDate && startDate !== endDate) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: endPath, message: '隔離開始與結束時間必須為同一天' })
+      }
+
     })
-  } else if (!isAvailableFireIsolationDateTime(data.isolationEndTime)) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['isolationEndTime'],
-      message: '消防隔離服務時間限每日 07:00 至 23:00',
+
+    const completedPeriods = schedule.periods
+      .map((period, periodIndex) => ({ ...period, periodIndex }))
+      .filter(period => period.startTime && period.endTime)
+      .sort((first, second) => first.startTime.localeCompare(second.startTime))
+
+    completedPeriods.forEach((period, index) => {
+      const overlapsPreviousPeriod = completedPeriods
+        .slice(0, index)
+        .some(previous => period.startTime < previous.endTime)
+      if (overlapsPreviousPeriod) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['isolationSchedules', scheduleIndex, 'periods', period.periodIndex, 'startTime'],
+          message: '同一場地的隔離時段不可重疊',
+        })
+      }
     })
-  }
+  })
 
   if (data.hasWoodwork !== 'yes' && data.hasWoodwork !== 'no') {
     context.addIssue({

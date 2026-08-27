@@ -52,6 +52,15 @@ interface ActivityDetail {
   }>
   caseProgress?: ActivityCaseProgress
   fireProtectionPlanExempt?: boolean
+  fireIsolation?: {
+    needsFireIsolation?: boolean | null
+    siteManager?: { name?: string | null, phone?: string | null } | null
+    isolationSchedules?: Array<{
+      venueId?: string | null
+      venueName?: string | null
+      periods?: Array<{ startTime?: string | null, endTime?: string | null }> | null
+    }> | null
+  } | null
   attachments?: ActivityAttachment[]
 }
 
@@ -402,6 +411,12 @@ async function downloadLicensePlates() {
           <p v-else class="text-sm font-medium text-gray-700">-</p>
         </div>
       </section>
+
+      <FireIsolationSummary
+        :fire-isolation="activity.fireIsolation"
+        :move-in-start-date="activity.moveInStartDate"
+        :move-out-end-date="activity.moveOutEndDate"
+      />
 
       <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
         <h2 class="mb-4 text-base font-semibold text-gray-900">活動進階資訊</h2>

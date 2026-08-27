@@ -6,7 +6,6 @@ import {
   formatAmps,
   resolveSmallEquipmentPower,
 } from '~~/shared/utils/electricity-equipment'
-import { handleCaseClosureLockedError } from '~/utils/apiError'
 
 definePageMeta({ layout: 'admin' })
 
@@ -82,7 +81,6 @@ interface PowerEstimateGroup {
 
 const route = useRoute()
 const activityId = computed(() => route.params.activityId as string)
-const notificationStore = useNotificationStore()
 const missingText = '申請單位無填寫'
 
 const { data: activity, status: activityStatus, error: activityError } = useFetch<ActivityDetail>(
@@ -95,7 +93,6 @@ const {
   data: powerRecords,
   status: powerStatus,
   error: powerError,
-  refresh: refreshPowerRecords,
 } = useFetch<PowerRecord[]>(
   computed(() => `/api/admin/venue-ops/${activityId.value}/power`),
   { default: () => [] },
@@ -107,7 +104,6 @@ const applicantSignature = ref('')
 const managementSignature = ref('')
 const disconnectElectricianSignature = ref('')
 const disconnectFacilitySignature = ref('')
-const submitting = ref(false)
 const activeTab = ref<'connect' | 'disconnect' | 'shared'>('connect')
 
 const connectRecord = computed(() => powerRecords.value.find(record => record.mode === 'connect'))
@@ -217,7 +213,6 @@ const electricianLicenseAttachment = computed(() => {
   ) ?? null
 })
 
-const primaryPowerEstimate = computed(() => powerEstimates.value[0] ?? null)
 const isLoading = computed(() =>
   activityStatus.value === 'pending'
   || electricityStatus.value === 'pending'
@@ -249,48 +244,6 @@ const completedSignatureCount = computed(() => [
   applicantSignature.value,
   managementSignature.value,
 ].filter(Boolean).length)
-
-async function handleSave() {
-  if (!allSignaturesComplete.value || submitting.value) return
-
-  submitting.value = true
-  try {
-    await $fetch(`/api/admin/venue-ops/${activityId.value}/power`, {
-      method: 'POST',
-      body: {
-        mode: 'connect',
-        electricianName: electricity.value?.electricianName ?? null,
-        electricianPhone: electricity.value?.electricianPhone ?? null,
-        phaseR: primaryPowerEstimate.value?.phaseR ?? electricity.value?.phaseR ?? null,
-        phaseS: primaryPowerEstimate.value?.phaseS ?? electricity.value?.phaseS ?? null,
-        phaseT: primaryPowerEstimate.value?.phaseT ?? electricity.value?.phaseT ?? null,
-        needs24Hour: electricity.value?.needs24Hour === true,
-        needsOutdoor: electricity.value?.needsOutdoorPower === true,
-        electricianSignature: electricianSignature.value,
-        facilitySignature: facilitySignature.value,
-        applicantSignature: applicantSignature.value,
-        managementSignature: managementSignature.value,
-      },
-    })
-
-    await $fetch(`/api/admin/venue-ops/${activityId.value}/power`, {
-      method: 'POST',
-      body: {
-        mode: 'disconnect',
-        electricianSignature: disconnectElectricianSignature.value,
-        facilitySignature: disconnectFacilitySignature.value,
-      },
-    })
-    await refreshPowerRecords()
-    notificationStore.add('success', '接拆電簽名已儲存', '六個簽名已全部完成儲存。')
-  } catch (error: any) {
-    if (handleCaseClosureLockedError(error)) return
-
-    notificationStore.add('error', '儲存失敗', error?.data?.message ?? '接拆電簽名暫時無法儲存，請稍後再試。')
-  } finally {
-    submitting.value = false
-  }
-}
 </script>
 
 <template>
@@ -499,13 +452,12 @@ async function handleSave() {
       <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div class="mb-6">
           <h2 class="text-lg font-bold text-slate-900">接拆電簽名檔</h2>
-          <p class="mt-1 text-sm text-slate-500">共六個簽名：接電與拆電各有兩位檢核人，申請單位及管理單位簽名由兩個階段共用。</p>
+          <p class="mt-1 text-sm text-slate-500">本頁僅供維運檢視由場務端完成的六個簽名檔。</p>
         </div>
 
         <div class="mb-6 grid gap-2 rounded-xl bg-slate-100 p-1.5 sm:grid-cols-3">
           <button
             type="button"
-            :disabled="submitting"
             class="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors"
             :class="activeTab === 'connect' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
             @click="activeTab = 'connect'"
@@ -516,7 +468,6 @@ async function handleSave() {
           </button>
           <button
             type="button"
-            :disabled="submitting"
             class="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors"
             :class="activeTab === 'disconnect' ? 'bg-white text-orange-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
             @click="activeTab = 'disconnect'"
@@ -527,14 +478,13 @@ async function handleSave() {
           </button>
           <button
             type="button"
-            :disabled="submitting"
             class="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors"
             :class="activeTab === 'shared' ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
             @click="activeTab = 'shared'"
           >
             <LucideCircleCheck v-if="sharedSignaturesComplete" class="h-4 w-4 text-emerald-600" />
             <LucideUsers v-else class="h-4 w-4" />
-            申請單位及管理單位
+            申請單位及場務單位
           </button>
         </div>
 
@@ -549,8 +499,8 @@ async function handleSave() {
               </div>
             </div>
             <div class="grid gap-6 lg:grid-cols-2">
-              <SignaturePad v-model="electricianSignature" label="申請單位的接電檢核人" fluid />
-              <SignaturePad v-model="facilitySignature" label="園區設備承商接電檢核人" fluid />
+              <SignaturePad v-model="electricianSignature" label="申請單位的接電檢核人" fluid disabled />
+              <SignaturePad v-model="facilitySignature" label="園區設備承商接電檢核人" fluid disabled />
             </div>
         </div>
 
@@ -565,8 +515,8 @@ async function handleSave() {
               </div>
             </div>
             <div class="grid gap-6 lg:grid-cols-2">
-              <SignaturePad v-model="disconnectElectricianSignature" label="申請單位的拆電檢核人" fluid />
-              <SignaturePad v-model="disconnectFacilitySignature" label="園區設備承商拆電檢核人" fluid />
+              <SignaturePad v-model="disconnectElectricianSignature" label="申請單位的拆電檢核人" fluid disabled />
+              <SignaturePad v-model="disconnectFacilitySignature" label="園區設備承商拆電檢核人" fluid disabled />
             </div>
         </div>
 
@@ -576,33 +526,23 @@ async function handleSave() {
                 <LucideUsers class="h-4 w-4 text-sky-700" />
               </span>
               <div>
-                <h3 class="font-bold text-slate-900">申請單位及管理單位簽名檔</h3>
+                <h3 class="font-bold text-slate-900">申請單位及場務單位簽名檔</h3>
                 <p class="mt-0.5 text-xs text-slate-500">這兩個簽名由接電與拆電紀錄共用。</p>
               </div>
             </div>
             <div class="grid gap-6 lg:grid-cols-2">
-              <SignaturePad v-model="applicantSignature" label="申請單位" fluid />
-              <SignaturePad v-model="managementSignature" label="管理單位" fluid />
+              <SignaturePad v-model="applicantSignature" label="申請單位" fluid disabled />
+              <SignaturePad v-model="managementSignature" label="場務單位" fluid disabled />
             </div>
         </div>
 
-        <div class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:flex sm:items-center sm:justify-between sm:gap-6">
+        <div class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
           <div>
             <p class="text-sm font-semibold text-slate-800">簽名進度：{{ completedSignatureCount }} / 6</p>
             <p class="mt-1 text-xs" :class="allSignaturesComplete ? 'text-emerald-700' : 'text-slate-500'">
-              {{ allSignaturesComplete ? '六個簽名均已完成，可以儲存。' : '需完成全部六個簽名後方可儲存。' }}
+              {{ allSignaturesComplete ? '六個簽名均已完成。' : '尚有簽名未完成，請由場務單位於場務端處理。' }}
             </p>
           </div>
-          <button
-            type="button"
-            :disabled="!allSignaturesComplete || submitting"
-            class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-teal-700 px-6 py-3 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 sm:mt-0 sm:w-auto"
-            @click="handleSave"
-          >
-            <LucideLoader2 v-if="submitting" class="h-4 w-4 animate-spin" />
-            <LucideSave v-else class="h-4 w-4" />
-            {{ submitting ? '儲存中' : '儲存全部簽名' }}
-          </button>
         </div>
       </section>
     </template>

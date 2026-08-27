@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { getVenueById } from '~~/shared/constants/venues'
-import { isAvailableFireIsolationDateTime } from '~~/shared/utils/fire-isolation-progress'
+import { areFireIsolationSchedulesComplete } from '~~/shared/utils/fire-isolation-progress'
 import { isFireProtectionPlanExempt } from '~~/shared/utils/fire-protection-progress'
 import { vehicleRuleKeys } from '~~/shared/utils/vehicle-progress'
 import {
@@ -61,7 +61,7 @@ interface PreviewFieldContext {
   sectionData: Record<string, unknown>
 }
 
-type PreviewFieldKind = 'text' | 'yesNo' | 'choice' | 'confirmation' | 'dateTime' | 'file' | 'fileList'
+type PreviewFieldKind = 'text' | 'yesNo' | 'choice' | 'confirmation' | 'dateTime' | 'file' | 'fileList' | 'fireIsolationSchedules'
 
 interface PreviewFieldDefinition {
   key: string
@@ -408,6 +408,66 @@ function formatFireReasons(value: unknown) {
   })
 }
 
+function formatFireIsolationPeriod(startValue: unknown, endValue: unknown) {
+  const formattedStart = formatDateTime(startValue) || '未填寫'
+  const formattedEnd = formatDateTime(endValue) || '未填寫'
+  if (!hasText(startValue) || !hasText(endValue)) return `${formattedStart} ～ ${formattedEnd}`
+
+  const startMatch = startValue.trim().replace(' ', 'T').match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/)
+  const endMatch = endValue.trim().replace(' ', 'T').match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/)
+  if (startMatch?.[1] && startMatch[1] === endMatch?.[1] && endMatch[2]) {
+    return `${formattedStart} ～ ${endMatch[2]}`
+  }
+
+  return `${formattedStart} ～ ${formattedEnd}`
+}
+
+function formatFireIsolationSchedules(value: unknown) {
+  if (!Array.isArray(value)) return ''
+
+  return value.map((schedule) => {
+    if (!isRecord(schedule)) return ''
+    const venueId = hasText(schedule.venueId) ? schedule.venueId.trim() : ''
+    const venueName = hasText(schedule.venueName)
+      ? schedule.venueName.trim()
+      : getVenueById(venueId)?.name ?? venueId ?? '未指定場地'
+    const periods = Array.isArray(schedule.periods) ? schedule.periods : []
+    const periodLines = periods.map((period, index) => {
+      if (!isRecord(period)) return ''
+      return `  時段 ${index + 1}：${formatFireIsolationPeriod(period.startTime, period.endTime)}`
+    }).filter(Boolean)
+
+    return [venueName || '未指定場地', ...periodLines].join('\n')
+  }).filter(Boolean).join('\n\n')
+}
+
+function fireIsolationScheduleEntries(value: unknown) {
+  if (!Array.isArray(value)) return []
+
+  return value.map((schedule, scheduleIndex) => {
+    if (!isRecord(schedule)) return null
+    const venueId = hasText(schedule.venueId) ? schedule.venueId.trim() : ''
+    const venueName = hasText(schedule.venueName)
+      ? schedule.venueName.trim()
+      : getVenueById(venueId)?.name ?? venueId ?? '未指定場地'
+    const periods = (Array.isArray(schedule.periods) ? schedule.periods : [])
+      .map((period, periodIndex) => isRecord(period)
+        ? {
+            key: `${venueId || scheduleIndex}-${periodIndex}`,
+            label: `時段 ${periodIndex + 1}`,
+            value: formatFireIsolationPeriod(period.startTime, period.endTime),
+          }
+        : null)
+      .filter(period => period !== null)
+
+    return {
+      key: venueId || String(scheduleIndex),
+      venueName: venueName || '未指定場地',
+      periods,
+    }
+  }).filter(schedule => schedule !== null)
+}
+
 function sectionContext(sectionKey: keyof ApplicationPayload): PreviewFieldContext {
   const app = application.value ?? {}
   const rawSection = app[sectionKey]
@@ -648,8 +708,7 @@ const sectionDefinitions: PreviewSectionDefinition[] = [
       { key: 'activityLocation', label: '活動地點', visible: visibleWhen('needsFireIsolation', true) },
       { key: 'siteManager.name', label: '現場負責人姓名', required: requiredWhen('needsFireIsolation', true), visible: visibleWhen('needsFireIsolation', true) },
       { key: 'siteManager.phone', label: '現場負責人手機號碼', required: requiredWhen('needsFireIsolation', true), visible: visibleWhen('needsFireIsolation', true) },
-      { key: 'isolationStartTime', label: '隔離開始時間', kind: 'dateTime', required: requiredWhen('needsFireIsolation', true), visible: visibleWhen('needsFireIsolation', true), complete: isAvailableFireIsolationDateTime },
-      { key: 'isolationEndTime', label: '隔離結束時間', kind: 'dateTime', required: requiredWhen('needsFireIsolation', true), visible: visibleWhen('needsFireIsolation', true), complete: isAvailableFireIsolationDateTime },
+      { key: 'isolationSchedules', label: '各場地消防隔離時段', kind: 'fireIsolationSchedules', required: requiredWhen('needsFireIsolation', true), visible: visibleWhen('needsFireIsolation', true), complete: areFireIsolationSchedulesComplete, format: formatFireIsolationSchedules, fullWidth: true },
       { key: 'hasWoodwork', label: '是否有木作施工', kind: 'yesNo', required: requiredWhen('needsFireIsolation', true), visible: visibleWhen('needsFireIsolation', true) },
       { key: 'woodworkFloorProtection', label: '木作施工地面保護確認', kind: 'confirmation', required: requiredWhen('hasWoodwork', 'yes'), visible: visibleWhen('hasWoodwork', 'yes') },
       { key: 'hasSmokeEffects', label: '是否使用特效煙霧', kind: 'yesNo', required: requiredWhen('needsFireIsolation', true), visible: visibleWhen('needsFireIsolation', true) },
@@ -1009,6 +1068,43 @@ async function submitApplication() {
                       class="text-sm font-medium text-gray-500"
                     >
                       未提供（非必填）
+                    </p>
+                  </div>
+
+                  <div v-else-if="field.kind === 'fireIsolationSchedules'" class="mt-3 grid gap-3 lg:grid-cols-2">
+                    <article
+                      v-for="schedule in fireIsolationScheduleEntries(fieldValue(field, sectionContext(section.key)))"
+                      :key="schedule.key"
+                      class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
+                    >
+                      <header class="flex items-center gap-2.5 border-b border-teal-100 bg-teal-50/70 px-3.5 py-2.5">
+                        <span class="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-teal-700 ring-1 ring-teal-100">
+                          <LucideMapPin class="size-3.5" />
+                        </span>
+                        <h4 class="text-sm font-semibold text-gray-900">{{ schedule.venueName }}</h4>
+                        <span class="ml-auto text-xs text-gray-500">{{ schedule.periods.length }} 個時段</span>
+                      </header>
+
+                      <ol v-if="schedule.periods.length" class="divide-y divide-gray-100 px-3.5">
+                        <li
+                          v-for="period in schedule.periods"
+                          :key="period.key"
+                          class="grid grid-cols-[auto_1fr] items-center gap-3 py-2.5"
+                        >
+                          <span class="rounded-md bg-gray-100 px-2 py-1 text-xs font-semibold text-gray-600">
+                            {{ period.label }}
+                          </span>
+                          <span class="text-sm font-medium tabular-nums text-gray-800">{{ period.value }}</span>
+                        </li>
+                      </ol>
+                      <p v-else class="px-3.5 py-3 text-sm font-medium text-red-700">尚未填寫隔離時段</p>
+                    </article>
+
+                    <p
+                      v-if="fireIsolationScheduleEntries(fieldValue(field, sectionContext(section.key))).length === 0"
+                      class="text-sm font-medium text-red-700 lg:col-span-2"
+                    >
+                      尚未填寫各場地的消防隔離時段
                     </p>
                   </div>
 
