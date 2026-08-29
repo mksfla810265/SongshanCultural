@@ -72,7 +72,7 @@ const credentialUnlockItem = ref<AssignmentItem | null>(null)
 const personnelPassword = ref('')
 const credentialUnlockingId = ref<string | null>(null)
 const credentialErrorMessage = ref('')
-const credentialModalPanel = ref<HTMLElement | null>(null)
+const credentialPasswordInput = ref<HTMLInputElement | null>(null)
 const revealedApplicantPasswords = reactive<Record<string, string>>({})
 const copiedCredentialKey = ref('')
 
@@ -253,7 +253,7 @@ function openCredentialUnlockModal(item: AssignmentItem) {
   personnelPassword.value = ''
   credentialErrorMessage.value = ''
 
-  nextTick(() => credentialModalPanel.value?.focus())
+  nextTick(() => credentialPasswordInput.value?.focus())
 }
 
 function closeCredentialUnlockModal(force = false) {
@@ -709,7 +709,6 @@ async function saveAssignment() {
           @keydown.esc="closeCredentialUnlockModal()"
         >
           <form
-            ref="credentialModalPanel"
             class="modal-panel w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-black/5"
             tabindex="-1"
             @submit.prevent="unlockApplicantCredentials"
@@ -744,6 +743,7 @@ async function saveAssignment() {
               <label class="mt-4 block">
                 <span class="mb-1.5 block text-sm font-medium text-gray-700">人員密碼</span>
                 <input
+                  ref="credentialPasswordInput"
                   v-model="personnelPassword"
                   required
                   type="password"
