@@ -339,7 +339,7 @@ async function onSubmit() {
           <p class="text-sm leading-6 text-neutral-700">
             <span class="font-medium text-neutral-800">各場地平配圖、技術資料請自行</span>
             <a
-              href="https://www.songshanculturalpark.org/news/5aa23380-9b06-47ce-bf57-0c61564538c5"
+              href="https://drive.google.com/drive/folders/1pdxPqGuas6OizoLIDlX_kqImHStelg8V"
               target="_blank"
               rel="noopener noreferrer"
               class="font-medium text-teal-700 underline decoration-teal-200 underline-offset-2 hover:text-teal-900"

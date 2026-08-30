@@ -28,6 +28,7 @@ interface ApplicantPowerEstimate {
   key?: string | null
   venueId?: string | null
   venueName?: string | null
+  breakerAmps?: number | null
   phaseR?: number | null
   phaseS?: number | null
   phaseT?: number | null
@@ -366,6 +367,12 @@ const completedSignatureCount = computed(() => [
                 class="rounded-xl border border-slate-200 p-4"
               >
                 <h4 class="text-sm font-bold text-slate-900">{{ group.venueName }}</h4>
+                <dl class="mt-3">
+                  <div class="rounded-lg bg-slate-100 p-3">
+                    <dt class="text-xs text-slate-600">預計配置無熔絲開關規格</dt>
+                    <dd class="mt-1 font-bold text-slate-900">{{ displayValue(group.estimate?.breakerAmps, ' A') }}</dd>
+                  </div>
+                </dl>
                 <dl class="mt-3 grid gap-3 sm:grid-cols-3">
                   <div class="rounded-lg bg-teal-50 p-3">
                     <dt class="text-xs text-teal-700">R 相</dt>

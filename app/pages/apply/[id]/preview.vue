@@ -317,7 +317,7 @@ function formatPowerEstimates(value: unknown) {
   return value.map((estimate) => {
     if (!isRecord(estimate)) return ''
     const venueName = String(estimate.venueName ?? getVenueById(String(estimate.venueId ?? ''))?.name ?? estimate.venueId ?? '')
-    return `${venueName}｜R 相 ${estimate.phaseR ?? '—'} A｜S 相 ${estimate.phaseS ?? '—'} A｜T 相 ${estimate.phaseT ?? '—'} A`
+    return `${venueName}｜無熔絲開關 ${estimate.breakerAmps ?? '—'} A｜R 相 ${estimate.phaseR ?? '—'} A｜S 相 ${estimate.phaseS ?? '—'} A｜T 相 ${estimate.phaseT ?? '—'} A`
   }).filter(Boolean).join('\n')
 }
 
@@ -325,9 +325,9 @@ function completePowerEstimates(value: unknown) {
   if (!Array.isArray(value) || value.length === 0) return false
   return value.every(estimate =>
     isRecord(estimate)
-    && [estimate.phaseR, estimate.phaseS, estimate.phaseT].every((phase) => {
-      if (phase === '' || phase === null || phase === undefined) return false
-      const number = Number(phase)
+    && [estimate.breakerAmps, estimate.phaseR, estimate.phaseS, estimate.phaseT].every((value) => {
+      if (value === '' || value === null || value === undefined) return false
+      const number = Number(value)
       return Number.isFinite(number) && number >= 0
     }),
   )

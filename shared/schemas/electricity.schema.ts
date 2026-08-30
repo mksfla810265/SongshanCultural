@@ -14,6 +14,7 @@ export const powerEstimateSchema = z.object({
   key: z.string(),
   venueId: z.string(),
   venueName: z.string(),
+  breakerAmps: optionalNumber,
   phaseR: optionalNumber,
   phaseS: optionalNumber,
   phaseT: optionalNumber,

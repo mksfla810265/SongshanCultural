@@ -1,4 +1,5 @@
 interface PowerEstimateProgressItem {
+  breakerAmps?: number | string | null
   phaseR?: number | string | null
   phaseS?: number | string | null
   phaseT?: number | string | null
@@ -64,6 +65,7 @@ export function calculateElectricityCompletionPercent(
       hasText(data.electricianPhone),
       hasText(data.electricianLicenseFileId),
       ...(data.powerEstimates ?? []).flatMap(item => [
+        hasNumber(item.breakerAmps),
         hasNumber(item.phaseR),
         hasNumber(item.phaseS),
         hasNumber(item.phaseT),

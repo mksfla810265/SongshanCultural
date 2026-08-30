@@ -119,6 +119,7 @@ function buildExpectedPowerEstimates(saved: PowerEstimate[] = []) {
         key: venueId,
         venueId,
         venueName: getPowerSupplyGroup(venueId)?.venueName || getVenueName(venueId),
+        breakerAmps: savedItem?.breakerAmps,
         phaseR: savedItem?.phaseR,
         phaseS: savedItem?.phaseS,
         phaseT: savedItem?.phaseT,
@@ -174,6 +175,7 @@ function cleanElectricityPayload(data: ElectricityForm): ElectricityForm {
     phaseT: normalizeNumber(data.phaseT) as number | undefined,
     powerEstimates: (data.powerEstimates ?? []).map(item => ({
       ...item,
+      breakerAmps: normalizeNumber(item.breakerAmps) as number | undefined,
       phaseR: normalizeNumber(item.phaseR) as number | undefined,
       phaseS: normalizeNumber(item.phaseS) as number | undefined,
       phaseT: normalizeNumber(item.phaseT) as number | undefined,
@@ -251,6 +253,7 @@ const electricityProgressData = computed(() => ({
   electricianPhone: values.electricianPhone,
   electricianLicenseFileId: values.electricianLicenseFileId,
   powerEstimates: (values.powerEstimates ?? []).map(item => ({
+    breakerAmps: item.breakerAmps,
     phaseR: item.phaseR,
     phaseS: item.phaseS,
     phaseT: item.phaseT,
@@ -327,6 +330,50 @@ function updatePowerEstimatePhase(
   )
 
   setFieldValue('powerEstimates', powerEstimates)
+}
+
+function updatePowerEstimateBreaker(index: number, event: Event) {
+  const rawValue = (event.target as HTMLInputElement).value
+  const breakerAmps = rawValue === '' ? undefined : Number(rawValue)
+  const powerEstimates = (values.powerEstimates ?? []).map((estimate, estimateIndex) =>
+    estimateIndex === index ? { ...estimate, breakerAmps } : estimate,
+  )
+
+  setFieldValue('powerEstimates', powerEstimates)
+}
+
+function parseAvailableAmps(value: string | null | undefined) {
+  const match = value?.replaceAll(',', '').match(/(\d+(?:\.\d+)?)\s*A/i)
+  if (!match) return undefined
+
+  const amps = Number(match[1])
+  return Number.isFinite(amps) ? amps : undefined
+}
+
+function getVenueMaxAvailableAmps(venue: VenuePowerSupplyGroup) {
+  const availableAmps = venue.supplies
+    .map(supply => parseAvailableAmps(supply.maxAvailablePower))
+    .filter((amps): amps is number => amps !== undefined)
+
+  return availableAmps.length > 0 ? Math.max(...availableAmps) : undefined
+}
+
+function validatePowerEstimateBreaker(index: number, venue: VenuePowerSupplyGroup) {
+  const breakerAmps = values.powerEstimates?.[index]?.breakerAmps
+  const maxAvailableAmps = getVenueMaxAvailableAmps(venue)
+  if (isMissingNumber(breakerAmps) || maxAvailableAmps === undefined) return
+  if (Number(breakerAmps) <= maxAvailableAmps) return
+
+  const powerEstimates = (values.powerEstimates ?? []).map((estimate, estimateIndex) =>
+    estimateIndex === index ? { ...estimate, breakerAmps: undefined } : estimate,
+  )
+  setFieldValue('powerEstimates', powerEstimates)
+  notificationStore.add(
+    'warning',
+    '超過場地最大可用電力',
+    `${venue.venueName}的無熔絲開關規格不可超過 ${maxAvailableAmps} A，已清除輸入值。`,
+    7000,
+  )
 }
 
 function displayPowerSupplyValue(value: string | null | undefined) {
@@ -480,12 +527,18 @@ function getElectricityValidationMessages(data: ElectricityForm) {
 
     const powerEstimateMessages = (payload.powerEstimates ?? [])
       .map((item, index) => {
+        const missingBreaker = isMissingNumber(item.breakerAmps)
         const missingPhases = phaseDefinitions
           .filter(phase => isMissingNumber(item[phase.key]))
           .map(phase => phase.label)
 
-        return missingPhases.length > 0
-          ? `- ${getPowerEstimateLabel(item, index)}：${formatItems(missingPhases)}`
+        const missingFields = [
+          ...(missingBreaker ? ['預計配置無熔絲開關規格'] : []),
+          ...missingPhases,
+        ]
+
+        return missingFields.length > 0
+          ? `- ${getPowerEstimateLabel(item, index)}：${formatItems(missingFields)}`
           : ''
       })
       .filter(Boolean)
@@ -583,9 +636,13 @@ function getApiValidationMessages(error: any) {
 }
 
 function getFieldLabel(path: string) {
-  const powerEstimateMatch = path.match(/^powerEstimates\[(\d+)]\.(phaseR|phaseS|phaseT)$/)
+  const powerEstimateMatch = path.match(/^powerEstimates\[(\d+)]\.(breakerAmps|phaseR|phaseS|phaseT)$/)
   if (powerEstimateMatch) {
     const index = Number(powerEstimateMatch[1])
+    if (powerEstimateMatch[2] === 'breakerAmps') {
+      const estimate = values.powerEstimates?.[index]
+      return `${estimate ? getPowerEstimateLabel(estimate, index) : `第 ${index + 1} 筆`} 預計配置無熔絲開關規格`
+    }
     const phase = phaseDefinitions.find(item => item.key === powerEstimateMatch[2])
     const estimate = values.powerEstimates?.[index]
     return `${estimate ? getPowerEstimateLabel(estimate, index) : `第 ${index + 1} 筆`} ${phase?.label ?? ''}`
@@ -830,21 +887,39 @@ const onSubmit = handleSubmit(
 
                   <div class="overflow-hidden rounded-xl border border-teal-200 bg-gradient-to-br from-teal-50/80 to-white">
                     <div class="border-b border-teal-100 px-4 py-4 sm:px-5">
-                      <h4 class="text-sm font-bold text-gray-900">預計配置無熔絲開關規格(單位 安培)</h4>
-                      <p class="mt-1 text-xs text-gray-500">請分別填寫 R、S、T 各相預估用電量。</p>
+                      <h4 class="text-sm font-bold text-gray-900">請填寫以下預估用電量</h4>
                     </div>
 
                     <div
                       v-for="({ estimate, index }) in getVenuePowerEstimates(venue.venueId)"
                       :key="estimate.key"
-                      class="grid grid-cols-1 gap-3 p-4 sm:p-5 md:grid-cols-3"
+                      class="space-y-4 p-4 sm:p-5"
                     >
-                      <div
-                        v-for="phase in phaseDefinitions"
-                        :key="phase.key"
-                        class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm"
+                      <FormField
+                        label="預計配置無熔絲開關規格"
+                        :name="`powerEstimates[${index}].breakerAmps`"
+                        required
                       >
+                        <div class="relative max-w-sm">
+                          <input
+                            :value="estimate.breakerAmps ?? ''"
+                            type="number"
+                            min="0"
+                            :max="getVenueMaxAvailableAmps(venue)"
+                            step="0.1"
+                            class="w-full rounded-lg border border-gray-300 px-3 py-2.5 pr-10 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                            placeholder="請填寫無熔絲開關規格"
+                            @input="updatePowerEstimateBreaker(index, $event)"
+                            @blur="validatePowerEstimateBreaker(index, venue)"
+                          />
+                          <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-gray-400">A</span>
+                        </div>
+                      </FormField>
+
+                      <div class="grid grid-cols-1 gap-3 md:grid-cols-3">
                         <FormField
+                          v-for="phase in phaseDefinitions"
+                          :key="phase.key"
                           :label="phase.label"
                           :name="`powerEstimates[${index}].${phase.key}`"
                           required

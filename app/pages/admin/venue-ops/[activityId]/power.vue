@@ -6,7 +6,7 @@ import {
   formatAmps,
   resolveSmallEquipmentPower,
 } from '~~/shared/utils/electricity-equipment'
-import { handleCaseClosureLockedError } from '~/utils/apiError'
+import { apiErrorMessage, handleCaseClosureLockedError } from '~/utils/apiError'
 
 definePageMeta({ layout: 'admin' })
 
@@ -29,6 +29,7 @@ interface ApplicantPowerEstimate {
   key?: string | null
   venueId?: string | null
   venueName?: string | null
+  breakerAmps?: number | null
   phaseR?: number | null
   phaseS?: number | null
   phaseT?: number | null
@@ -70,6 +71,35 @@ interface PowerEstimateGroup {
   estimate: ApplicantPowerEstimate | null
 }
 
+interface PowerEstimateUpdatePayload {
+  venueId: string
+  breakerAmps: number
+  phaseR: number
+  phaseS: number
+  phaseT: number
+}
+
+interface PowerEstimateUpdateResponse extends PowerEstimateUpdatePayload {
+  maxAvailableAmps: number
+}
+
+type PowerEstimateField = Exclude<keyof PowerEstimateUpdatePayload, 'venueId'>
+type PowerEstimateInputValue = string | number
+
+interface VenuePowerSupply {
+  connector?: string | null
+  maxAvailablePower?: string | null
+}
+
+interface VenuePowerSupplyGroup {
+  venueId: string
+  supplies?: VenuePowerSupply[]
+}
+
+interface VenuePowerSupplyResponse {
+  venues?: VenuePowerSupplyGroup[]
+}
+
 interface PowerRecord {
   id: string
   mode: 'connect' | 'disconnect'
@@ -86,7 +116,9 @@ type PowerSignatureKey = 'electricianSignature' | 'facilitySignature' | 'applica
 const route = useRoute()
 const activityId = computed(() => route.params.activityId as string)
 const applicantDataMissingText = '活動單位未填妥'
+const authStore = useAuthStore()
 const notificationStore = useNotificationStore()
+const canEditPowerEstimate = computed(() => authStore.roles.includes('venue_ops'))
 
 const { data: activity, status: activityStatus, error: activityError } = useFetch<ActivityDetail>(
   computed(() => `/api/admin/venue-ops/activities/${activityId.value}`),
@@ -95,8 +127,16 @@ const {
   data: electricity,
   status: electricityStatus,
   error: electricityError,
+  refresh: refreshElectricity,
 } = useFetch<ApplicantElectricity | null>(
   computed(() => `/api/applications/${activityId.value}/electricity`),
+)
+const {
+  data: powerSupplyData,
+  status: powerSupplyStatus,
+  error: powerSupplyError,
+} = useFetch<VenuePowerSupplyResponse>(
+  computed(() => `/api/applications/${activityId.value}/venue-power-supplies`),
 )
 const {
   data: powerRecords,
@@ -115,10 +155,35 @@ const managementSignature = ref('')
 const disconnectElectricianSignature = ref('')
 const disconnectFacilitySignature = ref('')
 const savingSignatureKey = ref<string | null>(null)
+const editingPowerEstimateGroup = ref<PowerEstimateGroup | null>(null)
+const powerEstimateForm = reactive<Record<PowerEstimateField, PowerEstimateInputValue>>({
+  breakerAmps: '',
+  phaseR: '',
+  phaseS: '',
+  phaseT: '',
+})
+const powerEstimateFormError = ref('')
+const savingPowerEstimate = ref(false)
+const breakerInputRef = ref<HTMLInputElement | null>(null)
 const activeTab = ref<'connect' | 'disconnect' | 'shared'>('connect')
+let powerEstimateModalTrigger: HTMLElement | null = null
+let originalBodyOverflow = ''
+
+const phaseInputDefinitions: Array<{ key: Exclude<PowerEstimateField, 'breakerAmps'>, label: string }> = [
+  { key: 'phaseR', label: 'R相預估用電量' },
+  { key: 'phaseS', label: 'S相預估用電量' },
+  { key: 'phaseT', label: 'T相預估用電量' },
+]
+const powerEstimateFieldLabels: Record<PowerEstimateField, string> = {
+  breakerAmps: '預計配置無熔絲開關規格',
+  phaseR: 'R相預估用電量',
+  phaseS: 'S相預估用電量',
+  phaseT: 'T相預估用電量',
+}
 
 const connectRecord = computed(() => powerRecords.value.find(record => record.mode === 'connect'))
 const disconnectRecord = computed(() => powerRecords.value.find(record => record.mode === 'disconnect'))
+const isPowerEstimateModalOpen = computed(() => editingPowerEstimateGroup.value !== null)
 
 watch(connectRecord, (record) => {
   if (!record) return
@@ -147,6 +212,30 @@ function displayValue(value: unknown, suffix = '') {
 
 function attachmentDownloadUrl(fileId: string) {
   return `/api/files/${encodeURIComponent(fileId)}/download`
+}
+
+function parseAvailableAmps(value: string | null | undefined) {
+  const match = value?.replaceAll(',', '').match(/(\d+(?:\.\d+)?)\s*A/i)
+  if (!match) return undefined
+
+  const amps = Number(match[1])
+  return Number.isFinite(amps) ? amps : undefined
+}
+
+function maxAvailableAmpsForVenue(venueId: string) {
+  const venue = (powerSupplyData.value?.venues ?? []).find(item =>
+    normalizeVenueId(item.venueId) === normalizeVenueId(venueId),
+  )
+  const supplies = venue?.supplies ?? []
+  if (!supplies.some(supply => supply.connector?.trim() === '大美規快速接頭')) {
+    return undefined
+  }
+
+  const availableAmps = supplies
+    .map(supply => parseAvailableAmps(supply.maxAvailablePower))
+    .filter((amps): amps is number => amps !== undefined)
+
+  return availableAmps.length > 0 ? Math.max(...availableAmps) : undefined
 }
 
 const powerEstimates = computed(() =>
@@ -298,7 +387,195 @@ const isLoading = computed(() =>
   || electricityStatus.value === 'pending'
   || powerStatus.value === 'pending',
 )
-const loadError = computed(() => activityError.value || electricityError.value || powerError.value)
+const loadError = computed(() =>
+  activityError.value
+  || electricityError.value
+  || powerError.value,
+)
+
+function canOpenPowerEstimateModal(group: PowerEstimateGroup) {
+  return Boolean(
+    canEditPowerEstimate.value
+    && group.estimate
+    && powerSupplyStatus.value !== 'pending'
+    && !powerSupplyError.value
+    && maxAvailableAmpsForVenue(group.venueId) !== undefined,
+  )
+}
+
+function editableNumber(value: number | null | undefined) {
+  return hasValue(value) ? String(value) : ''
+}
+
+function powerEstimateInputText(value: PowerEstimateInputValue) {
+  // Vue 會自動把 type="number" 的 v-model 改成 number；空值則仍可能是字串。
+  return String(value).trim()
+}
+
+function openPowerEstimateModal(group: PowerEstimateGroup, event: MouseEvent) {
+  if (!canOpenPowerEstimateModal(group) || !group.estimate) return
+
+  powerEstimateModalTrigger = event.currentTarget instanceof HTMLElement
+    ? event.currentTarget
+    : null
+  powerEstimateForm.breakerAmps = editableNumber(group.estimate.breakerAmps)
+  powerEstimateForm.phaseR = editableNumber(group.estimate.phaseR)
+  powerEstimateForm.phaseS = editableNumber(group.estimate.phaseS)
+  powerEstimateForm.phaseT = editableNumber(group.estimate.phaseT)
+  powerEstimateFormError.value = ''
+  editingPowerEstimateGroup.value = group
+
+  nextTick(() => breakerInputRef.value?.focus())
+}
+
+function closePowerEstimateModal() {
+  if (savingPowerEstimate.value) return
+
+  editingPowerEstimateGroup.value = null
+  powerEstimateFormError.value = ''
+  const trigger = powerEstimateModalTrigger
+  powerEstimateModalTrigger = null
+  nextTick(() => trigger?.focus())
+}
+
+function clearOverLimitBreaker(group: PowerEstimateGroup, maxAvailableAmps: number) {
+  powerEstimateForm.breakerAmps = ''
+  powerEstimateFormError.value = `預計配置無熔絲開關規格不可超過 ${maxAvailableAmps} A。`
+  notificationStore.add(
+    'warning',
+    '超過場地最大可用電力',
+    `${group.venueName}的無熔絲開關規格不可超過 ${maxAvailableAmps} A，已清除輸入值。`,
+    7000,
+  )
+  nextTick(() => breakerInputRef.value?.focus())
+}
+
+function validatePowerEstimateBreaker() {
+  const group = editingPowerEstimateGroup.value
+  const rawValue = powerEstimateInputText(powerEstimateForm.breakerAmps)
+  if (!group || !rawValue) return
+
+  const breakerAmps = Number(rawValue)
+  const maxAvailableAmps = maxAvailableAmpsForVenue(group.venueId)
+  if (!Number.isFinite(breakerAmps) || breakerAmps < 0 || maxAvailableAmps === undefined) return
+  if (breakerAmps <= maxAvailableAmps) return
+
+  clearOverLimitBreaker(group, maxAvailableAmps)
+}
+
+function buildPowerEstimatePayload(): PowerEstimateUpdatePayload | undefined {
+  const group = editingPowerEstimateGroup.value
+  if (!group) return undefined
+
+  const values = {} as Record<PowerEstimateField, number>
+  for (const field of Object.keys(powerEstimateFieldLabels) as PowerEstimateField[]) {
+    const rawValue = powerEstimateInputText(powerEstimateForm[field])
+    const value = Number(rawValue)
+    if (!rawValue || !Number.isFinite(value) || value < 0) {
+      powerEstimateFormError.value = `${powerEstimateFieldLabels[field]}必須填寫大於或等於 0 的安培數。`
+      return undefined
+    }
+    values[field] = value
+  }
+
+  const maxAvailableAmps = maxAvailableAmpsForVenue(group.venueId)
+  if (maxAvailableAmps === undefined) {
+    powerEstimateFormError.value = '目前無法取得場地最大可用電力，請稍後再試。'
+    return undefined
+  }
+  if (values.breakerAmps > maxAvailableAmps) {
+    clearOverLimitBreaker(group, maxAvailableAmps)
+    return undefined
+  }
+
+  return {
+    venueId: group.venueId,
+    ...values,
+  }
+}
+
+function powerEstimateApiErrorMessage(error: any) {
+  const validationErrors = error?.response?._data?.data?.errors
+    ?? error?.response?._data?.errors
+    ?? error?.data?.data?.errors
+    ?? error?.data?.errors
+
+  if (validationErrors && typeof validationErrors === 'object') {
+    for (const messages of Object.values(validationErrors)) {
+      if (Array.isArray(messages) && typeof messages[0] === 'string') return messages[0]
+      if (typeof messages === 'string') return messages
+    }
+  }
+
+  return apiErrorMessage(error) ?? '目前無法儲存，請稍後再試。'
+}
+
+async function savePowerEstimate() {
+  const group = editingPowerEstimateGroup.value
+  if (
+    !canEditPowerEstimate.value
+    || !group?.estimate
+    || savingPowerEstimate.value
+    || powerSupplyStatus.value === 'pending'
+    || powerSupplyError.value
+    || maxAvailableAmpsForVenue(group.venueId) === undefined
+  ) return
+
+  powerEstimateFormError.value = ''
+  try {
+    const payload = buildPowerEstimatePayload()
+    if (!payload) return
+
+    savingPowerEstimate.value = true
+    const savedEstimate = await $fetch<PowerEstimateUpdateResponse>(`/api/admin/venue-ops/${activityId.value}/power-estimate`, {
+      method: 'POST',
+      body: payload,
+    })
+
+    Object.assign(group.estimate, {
+      breakerAmps: savedEstimate.breakerAmps,
+      phaseR: savedEstimate.phaseR,
+      phaseS: savedEstimate.phaseS,
+      phaseT: savedEstimate.phaseT,
+    })
+
+    savingPowerEstimate.value = false
+    closePowerEstimateModal()
+    notificationStore.add('success', '預估用電量已儲存', `${group.venueName}的無熔絲開關規格與 R、S、T 相資料已更新。`)
+
+    // 畫面已先使用儲存 API 的回傳值更新；重新讀取失敗時不應誤報成儲存失敗。
+    await refreshElectricity().catch(() => undefined)
+  } catch (error: any) {
+    if (handleCaseClosureLockedError(error)) return
+
+    powerEstimateFormError.value = powerEstimateApiErrorMessage(error)
+  } finally {
+    savingPowerEstimate.value = false
+  }
+}
+
+function handlePowerEstimateModalKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && isPowerEstimateModalOpen.value) {
+    closePowerEstimateModal()
+  }
+}
+
+watch(isPowerEstimateModalOpen, (open) => {
+  if (!import.meta.client) return
+
+  if (open) {
+    originalBodyOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+  } else {
+    document.body.style.overflow = originalBodyOverflow
+  }
+})
+
+onMounted(() => window.addEventListener('keydown', handlePowerEstimateModalKeydown))
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handlePowerEstimateModalKeydown)
+  if (import.meta.client) document.body.style.overflow = originalBodyOverflow
+})
 
 function signatureStateKey(mode: PowerSignatureMode, key: PowerSignatureKey) {
   return `${mode}:${key}`
@@ -539,8 +816,10 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
                   <LucideGauge class="h-5 w-5 text-sky-700" />
                 </span>
                 <div>
-                  <h2 class="font-bold text-slate-900">預計配置無熔絲開關規格</h2>
-                  <p class="mt-0.5 text-xs text-slate-500">每個場地填寫一組 R、S、T 相預估用電量，單位為安培</p>
+                  <h2 class="font-bold text-slate-900">預估用電量與無熔絲開關規格</h2>
+                  <p class="mt-0.5 text-xs text-slate-500">
+                    {{ canEditPowerEstimate ? '點選場地的編輯按鈕，可一次修改無熔絲開關規格與 R、S、T 相資料' : '無熔絲開關規格與 R、S、T 相資料皆為唯讀' }}
+                  </p>
                 </div>
               </div>
               <span class="w-fit rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
@@ -549,17 +828,44 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
             </div>
 
             <div class="space-y-5 p-5 sm:p-6">
+              <div
+                v-if="canEditPowerEstimate && powerSupplyError"
+                class="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+              >
+                <LucideCircleAlert class="mt-0.5 h-4 w-4 shrink-0" />
+                場地電力上限載入失敗，暫時無法編輯預估用電量；其他接拆電功能仍可使用。
+              </div>
               <article
                 v-for="group in powerEstimateGroups"
                 :key="group.venueId"
                 class="overflow-hidden rounded-xl border border-slate-200"
               >
-                <div class="flex items-center gap-2 bg-slate-50 px-4 py-3">
-                  <LucideMapPin class="h-4 w-4 text-teal-700" />
-                  <h3 class="text-sm font-bold text-slate-900">{{ group.venueName }}</h3>
+                <div class="flex items-center justify-between gap-3 bg-slate-50 px-4 py-3">
+                  <div class="flex min-w-0 items-center gap-2">
+                    <LucideMapPin class="h-4 w-4 shrink-0 text-teal-700" />
+                    <h3 class="truncate text-sm font-bold text-slate-900">{{ group.venueName }}</h3>
+                  </div>
+                  <button
+                    v-if="canEditPowerEstimate && group.estimate"
+                    type="button"
+                    class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+                    :disabled="!canOpenPowerEstimateModal(group)"
+                    :title="powerSupplyStatus === 'pending' ? '正在載入場地電力上限' : maxAvailableAmpsForVenue(group.venueId) === undefined ? '此場地沒有可供檢核的最大可用電力資料' : '編輯預估用電量'"
+                    @click="openPowerEstimateModal(group, $event)"
+                  >
+                    <LucideLoader2 v-if="powerSupplyStatus === 'pending'" class="h-3.5 w-3.5 animate-spin" />
+                    <LucidePencil v-else class="h-3.5 w-3.5" />
+                    編輯
+                  </button>
                 </div>
 
                 <div v-if="group.estimate" class="bg-white p-4">
+                  <dl class="mb-4">
+                    <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <dt class="text-xs font-semibold text-slate-600">預計配置無熔絲開關規格</dt>
+                      <dd class="mt-2 text-xl font-bold text-slate-800">{{ displayValue(group.estimate.breakerAmps, ' A') }}</dd>
+                    </div>
+                  </dl>
                   <dl class="grid gap-3 sm:grid-cols-3">
                     <div class="rounded-xl border border-teal-100 bg-teal-50/60 p-4">
                       <dt class="text-xs font-semibold text-slate-600">R相預估用電量</dt>
@@ -574,12 +880,19 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
                       <dd class="mt-2 text-xl font-bold text-amber-700">{{ displayValue(group.estimate.phaseT, ' A') }}</dd>
                     </div>
                   </dl>
+                  <p
+                    v-if="canEditPowerEstimate && powerSupplyStatus !== 'pending' && !powerSupplyError && maxAvailableAmpsForVenue(group.venueId) === undefined"
+                    class="mt-3 flex items-start gap-1.5 text-xs leading-5 text-amber-700"
+                  >
+                    <LucideTriangleAlert class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    此場地沒有可供檢核的最大可用電力資料，暫時無法編輯。
+                  </p>
                 </div>
                 <div v-else class="flex items-center gap-3 border-t border-amber-100 bg-amber-50 px-4 py-4">
                   <LucideTriangleAlert class="h-5 w-5 shrink-0 text-amber-600" />
                   <div>
                     <p class="text-sm font-semibold text-amber-900">{{ applicantDataMissingText }}</p>
-                    <p class="mt-0.5 text-xs text-amber-700">此場地尚未填寫 R相、S相、T相預估用電量。</p>
+                    <p class="mt-0.5 text-xs text-amber-700">此場地尚未填寫無熔絲開關規格與 R相、S相、T相預估用電量。</p>
                   </div>
                 </div>
               </article>
@@ -749,7 +1062,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
               <p class="text-xs font-semibold uppercase tracking-wide">資料來源</p>
             </div>
             <p class="mt-3 text-sm leading-6 text-slate-600">
-              本頁內容來自活動單位提交的用電需求表，僅供場務於接拆電作業前確認。
+              資料原始內容來自活動單位提交的用電需求表；{{ canEditPowerEstimate ? '場務可依現場配置一次調整無熔絲開關規格與 R、S、T 相資料。' : '目前帳號僅能檢視本頁資料。' }}
             </p>
           </section>
         </aside>
@@ -903,5 +1216,134 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
         </div>
       </section>
     </template>
+
+    <Teleport to="body">
+      <Transition name="modal-fade">
+        <div
+          v-if="editingPowerEstimateGroup"
+          class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="power-estimate-modal-title"
+          :aria-describedby="powerEstimateFormError ? 'power-estimate-form-error' : undefined"
+          @mousedown.self="closePowerEstimateModal"
+        >
+          <form
+            class="modal-panel flex max-h-[calc(100vh-2rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            novalidate
+            @submit.prevent="savePowerEstimate"
+          >
+            <header class="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
+              <div>
+                <h2 id="power-estimate-modal-title" class="text-lg font-bold text-slate-900">編輯預估用電量</h2>
+                <p class="mt-1 text-sm text-slate-500">{{ editingPowerEstimateGroup.venueName }}</p>
+              </div>
+              <button
+                type="button"
+                class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                aria-label="關閉編輯視窗"
+                :disabled="savingPowerEstimate"
+                @click="closePowerEstimateModal"
+              >
+                <LucideX class="h-5 w-5" />
+              </button>
+            </header>
+
+            <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+              <label class="block" for="power-estimate-breaker-amps">
+                <span class="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-slate-800">
+                  <span>預計配置無熔絲開關規格 <span class="text-red-500">*</span></span>
+                  <span class="text-xs font-medium text-sky-700">
+                    場地上限 {{ maxAvailableAmpsForVenue(editingPowerEstimateGroup.venueId) }} A
+                  </span>
+                </span>
+                <div class="relative mt-2">
+                  <input
+                    id="power-estimate-breaker-amps"
+                    ref="breakerInputRef"
+                    v-model="powerEstimateForm.breakerAmps"
+                    type="number"
+                    inputmode="decimal"
+                    min="0"
+                    :max="maxAvailableAmpsForVenue(editingPowerEstimateGroup.venueId)"
+                    step="any"
+                    required
+                    class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-10 text-sm text-slate-900 shadow-sm outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-not-allowed disabled:bg-slate-100"
+                    placeholder="請填寫無熔絲開關規格"
+                    :disabled="savingPowerEstimate"
+                    :aria-invalid="powerEstimateFormError ? 'true' : undefined"
+                    :aria-describedby="powerEstimateFormError ? 'power-estimate-breaker-help power-estimate-form-error' : 'power-estimate-breaker-help'"
+                    @blur="validatePowerEstimateBreaker"
+                  >
+                  <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-slate-400">A</span>
+                </div>
+                <span id="power-estimate-breaker-help" class="mt-1.5 block text-xs text-slate-500">不可超過此場地的最大可用電力。</span>
+              </label>
+
+              <div class="grid gap-4 sm:grid-cols-3">
+                <label
+                  v-for="phase in phaseInputDefinitions"
+                  :key="phase.key"
+                  class="block"
+                  :for="`power-estimate-${phase.key}`"
+                >
+                  <span class="text-sm font-semibold text-slate-800">
+                    {{ phase.label }} <span class="text-red-500">*</span>
+                  </span>
+                  <div class="relative mt-2">
+                    <input
+                      :id="`power-estimate-${phase.key}`"
+                      v-model="powerEstimateForm[phase.key]"
+                      type="number"
+                      inputmode="decimal"
+                      min="0"
+                      step="any"
+                      required
+                      class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-10 text-sm text-slate-900 shadow-sm outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-not-allowed disabled:bg-slate-100"
+                      :placeholder="phase.label"
+                      :disabled="savingPowerEstimate"
+                      :aria-invalid="powerEstimateFormError ? 'true' : undefined"
+                      :aria-describedby="powerEstimateFormError ? 'power-estimate-form-error' : undefined"
+                    >
+                    <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-slate-400">A</span>
+                  </div>
+                </label>
+              </div>
+
+              <div
+                v-if="powerEstimateFormError"
+                id="power-estimate-form-error"
+                class="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                role="alert"
+                aria-live="polite"
+              >
+                <LucideCircleAlert class="mt-0.5 h-4 w-4 shrink-0" />
+                {{ powerEstimateFormError }}
+              </div>
+            </div>
+
+            <footer class="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 bg-slate-50 px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+              <button
+                type="button"
+                class="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="savingPowerEstimate"
+                @click="closePowerEstimateModal"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                class="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-sky-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-sky-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+                :disabled="savingPowerEstimate"
+              >
+                <LucideLoader2 v-if="savingPowerEstimate" class="h-4 w-4 animate-spin" />
+                <LucideSave v-else class="h-4 w-4" />
+                {{ savingPowerEstimate ? '儲存中' : '儲存修改' }}
+              </button>
+            </footer>
+          </form>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>

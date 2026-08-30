@@ -467,8 +467,9 @@ const onSubmit = handleSubmit(
         <FormField v-else label="消防防護計畫檔案" name="evacuationPlanFileId" access-key="fire-protection.evacuation-plan" required>
           <template #action>
             <a
-              href="/templates/fire-protection-plan-template.docx"
-              download="消防防護計畫範本.docx"
+              href="https://docs.google.com/document/d/1n1U7G1ZlYActw8Wppjc7-qRmSK9ZTwTz/edit?usp=drive_link&amp;ouid=102839767151823011358&amp;rtpof=true&amp;sd=true"
+              target="_blank"
+              rel="noopener noreferrer"
               class="inline-flex shrink-0 items-center gap-1 text-sm font-medium text-teal-700 underline decoration-teal-300 underline-offset-4 transition-colors hover:text-teal-800 hover:decoration-teal-500"
             >
               <LucideDownload class="h-4 w-4" />
