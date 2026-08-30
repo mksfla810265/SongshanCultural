@@ -5,6 +5,8 @@ import type { CoordinationMeetingFile, CoordinationMeetingRecord } from '~~/shar
 const props = withDefaults(defineProps<{
   meetings?: CoordinationMeetingRecord[]
   title?: string
+  attachmentsPurged?: boolean
+  attachmentsPurgeMessage?: string | null
 }>(), {
   meetings: () => [],
   title: '技術會議紀錄',
@@ -47,12 +49,15 @@ function viewUrl(file: CoordinationMeetingFile) {
             第 {{ props.meetings.length - index }} 次技術會議
           </p>
           <p class="mt-0.5 text-xs text-gray-500">{{ formatDateTime(meeting.meetingAt) }}</p>
-          <p v-if="!meeting.operationsFile" class="mt-1 text-xs text-amber-700">
+          <p v-if="props.attachmentsPurged" class="mt-1 text-xs font-medium text-amber-700">
+            {{ props.attachmentsPurgeMessage || '已超過結案兩個月後，資料已被刪除' }}
+          </p>
+          <p v-else-if="!meeting.operationsFile" class="mt-1 text-xs text-amber-700">
             尚未上傳簽署完成的會議紀錄
           </p>
         </div>
 
-        <div v-if="meeting.operationsFile" class="flex shrink-0">
+        <div v-if="meeting.operationsFile && !props.attachmentsPurged" class="flex shrink-0">
           <a
             :href="viewUrl(meeting.operationsFile)"
             target="_blank"

@@ -71,6 +71,8 @@ interface ActivityDetail {
     }> | null
   } | null
   attachments?: ActivityAttachment[]
+  attachmentsPurged?: boolean
+  attachmentsPurgeMessage?: string | null
   assignments?: ActivityAssignment[]
   coordinationMeetings?: CoordinationMeetingRecord[]
 }
@@ -456,7 +458,14 @@ async function downloadLicensePlates() {
           </div>
         </div>
 
-        <div v-if="activity.attachments?.length" class="grid gap-2 lg:grid-cols-2">
+        <p
+          v-if="activity.attachmentsPurged"
+          class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800"
+        >
+          {{ activity.attachmentsPurgeMessage || '已超過結案兩個月後，資料已被刪除' }}
+        </p>
+
+        <div v-else-if="activity.attachments?.length" class="grid gap-2 lg:grid-cols-2">
           <div
             v-for="attachment in activity.attachments"
             :key="`${attachment.label}-${attachment.id}`"
@@ -488,7 +497,11 @@ async function downloadLicensePlates() {
         <p v-else-if="!activity.fireProtectionPlanExempt" class="text-sm text-gray-500">尚無附件</p>
       </section>
 
-      <ReadOnlyCoordinationMeetings :meetings="activity.coordinationMeetings || []" />
+      <ReadOnlyCoordinationMeetings
+        :meetings="activity.coordinationMeetings || []"
+        :attachments-purged="activity.attachmentsPurged"
+        :attachments-purge-message="activity.attachmentsPurgeMessage"
+      />
 
       <section>
         <h2 class="mb-3 text-base font-semibold text-gray-900">下載項目</h2>

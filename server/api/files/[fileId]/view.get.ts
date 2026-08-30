@@ -9,6 +9,7 @@ interface FilePayload {
   name?: string
   mimeType?: string
   url?: string
+  missing?: boolean
 }
 
 function absoluteFileUrl(url: string | undefined, apiBaseUrl: string) {
@@ -32,6 +33,10 @@ export default defineEventHandler(async (event) => {
   const payload = await proxyToBackend(event, `/files/${fileId}`) as FilePayload
   const apiBaseUrl = useRuntimeConfig().apiBaseUrl as string
   const fileUrl = absoluteFileUrl(payload.url, apiBaseUrl)
+
+  if (payload.missing) {
+    throw createError({ statusCode: 404, message: '已超過結案兩個月後，資料已被刪除' })
+  }
 
   if (!fileUrl) {
     throw createError({ statusCode: 404, message: '檔案不存在' })

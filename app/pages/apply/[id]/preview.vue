@@ -15,6 +15,8 @@ interface ApplicationPayload extends Record<string, unknown> {
   submittedAt?: string | null
   formLocked?: boolean
   sectionLocks?: Record<string, boolean>
+  attachmentsPurged?: boolean
+  attachmentsPurgeMessage?: string | null
   basicInfo?: Record<string, unknown> | null
   venueLayout?: Record<string, unknown> | null
   personnel?: Record<string, unknown> | null
@@ -113,6 +115,10 @@ const showConfirm = ref(false)
 const fileMetadata = ref<Record<string, FileMetadata>>({})
 
 const formLocked = computed(() => Boolean(application.value?.formLocked))
+const attachmentsPurged = computed(() => Boolean(application.value?.attachmentsPurged))
+const attachmentsPurgeMessage = computed(() =>
+  application.value?.attachmentsPurgeMessage || '已超過結案兩個月後，資料已被刪除',
+)
 const isSubmitted = computed(() => Boolean(application.value?.submittedAt))
 const applicationStatusLabel = computed(() => {
   const labels: Record<string, string> = {
@@ -805,7 +811,7 @@ function collectFileIds(value: unknown, parentKey = '', ids = new Set<string>())
 const applicationFileIds = computed(() => [...collectFileIds(application.value)])
 
 async function loadFileMetadata() {
-  if (!import.meta.client || applicationFileIds.value.length === 0) return
+  if (!import.meta.client || attachmentsPurged.value || applicationFileIds.value.length === 0) return
 
   const entries = await Promise.all(applicationFileIds.value.map(async (fileId) => {
     try {
@@ -908,6 +914,15 @@ async function submitApplication() {
         </div>
       </div>
     </header>
+
+    <div
+      v-if="attachmentsPurged"
+      class="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-4 text-amber-800"
+      role="status"
+    >
+      <LucideArchiveX class="mt-0.5 h-5 w-5 shrink-0" />
+      <p class="font-semibold">{{ attachmentsPurgeMessage }}</p>
+    </div>
 
     <div
       v-if="isSubmitted && formLocked"
@@ -1032,7 +1047,7 @@ async function submitApplication() {
                     </span>
                   </div>
 
-                  <div v-if="field.kind === 'file'" class="mt-2">
+                  <div v-if="field.kind === 'file' && !attachmentsPurged" class="mt-2">
                     <button
                       v-for="fileId in normalizeFileIds(fieldValue(field, sectionContext(section.key)))"
                       :key="fileId"
@@ -1052,7 +1067,14 @@ async function submitApplication() {
                     </p>
                   </div>
 
-                  <div v-else-if="field.kind === 'fileList'" class="mt-2 flex flex-wrap gap-2">
+                  <p
+                    v-else-if="field.kind === 'file' && attachmentsPurged"
+                    class="mt-2 text-sm font-medium text-amber-700"
+                  >
+                    {{ attachmentsPurgeMessage }}
+                  </p>
+
+                  <div v-else-if="field.kind === 'fileList' && !attachmentsPurged" class="mt-2 flex flex-wrap gap-2">
                     <button
                       v-for="fileId in normalizeFileIds(fieldValue(field, sectionContext(section.key)))"
                       :key="fileId"
@@ -1070,6 +1092,13 @@ async function submitApplication() {
                       未提供（非必填）
                     </p>
                   </div>
+
+                  <p
+                    v-else-if="field.kind === 'fileList' && attachmentsPurged"
+                    class="mt-2 text-sm font-medium text-amber-700"
+                  >
+                    {{ attachmentsPurgeMessage }}
+                  </p>
 
                   <div v-else-if="field.kind === 'fireIsolationSchedules'" class="mt-3 grid gap-3 lg:grid-cols-2">
                     <article

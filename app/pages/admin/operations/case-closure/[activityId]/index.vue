@@ -60,6 +60,8 @@ type CaseClosureDetail = {
   closureStatus: ClosureStatus | LegacyClosureStatus
   caseSummary?: CaseSummarySection[]
   closureHistory?: ClosureHistoryItem[]
+  attachmentsPurged?: boolean
+  attachmentsPurgeMessage?: string | null
 }
 
 type PrintableClosureRecord = {
@@ -312,6 +314,14 @@ async function printClosureRecord() {
             </span>
           </div>
         </div>
+      </div>
+
+      <div
+        v-if="caseData.attachmentsPurged"
+        class="mb-6 flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-800"
+      >
+        <LucideArchiveX class="mt-0.5 h-5 w-5 shrink-0" />
+        <p class="font-semibold">{{ caseData.attachmentsPurgeMessage || '已超過結案兩個月後，資料已被刪除' }}</p>
       </div>
 
       <section class="mb-6 rounded-lg border border-gray-200 bg-white p-5 shadow-sm">

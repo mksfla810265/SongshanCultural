@@ -12,6 +12,7 @@ interface FilePayload {
   url?: string
   downloadUrl?: string
   uploadedAt?: string
+  missing?: boolean
 }
 
 function absoluteFileUrl(url: string | undefined, apiBaseUrl: string) {
@@ -34,6 +35,6 @@ export default defineEventHandler(async (event) => {
     ...payload,
     name: payload.name ?? payload.filename ?? payload.id ?? payload.fileId,
     url: absoluteFileUrl(payload.url, apiBaseUrl),
-    downloadUrl: `/api/files/${payload.id ?? payload.fileId ?? fileId}/download`,
+    downloadUrl: payload.missing ? undefined : `/api/files/${payload.id ?? payload.fileId ?? fileId}/download`,
   }
 })
