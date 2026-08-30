@@ -1426,6 +1426,8 @@ POST /audit/log
 | `warehouse_5` | 五號倉庫 | ✓ | - | ✓ |
 | `multi_function_hall` | 多功能展演廳 | ✓ | - | ✓ |
 | `north_tobacco_factory` | 北向製菸工廠 | ✓ | ✓ | - |
+| `north_tobacco_factory_east` | 北向製菸工廠(東) | ✓ | ✓ | - |
+| `north_tobacco_factory_west` | 北向製菸工廠(西) | ✓ | ✓ | - |
 | `south_tobacco_factory` | 南向製菸工廠 | ✓ | ✓ | - |
 | `creative_space` | 創意空間 | - | ✓ | - |
 | `male_bathhouse` | 男澡堂 | - | ✓ | - |

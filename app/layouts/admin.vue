@@ -114,6 +114,7 @@ const navGroups = computed<NavItem[]>(() => {
       resource: 'business',
       children: [
         { label: '場地實際使用時間表', icon: 'door-open', to: '/admin/business/usage-times', resource: 'business' },
+        { label: '場地使用率', icon: 'bar-chart-2', to: '/admin/business/venue-utilization', resource: 'business' },
       ],
     })
   }

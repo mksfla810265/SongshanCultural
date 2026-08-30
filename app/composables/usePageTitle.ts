@@ -26,6 +26,7 @@ const STATIC_PAGE_TITLES: Record<string, string> = {
   '/admin/business': '場地實際使用時間表',
   '/admin/business/accounts': '帳號管理',
   '/admin/business/usage-times': '場地實際使用時間表',
+  '/admin/business/venue-utilization': '場地使用率',
   '/admin/business/verify': '活動單位申請與查詢',
   '/admin/daily': '每日活動',
   '/admin/visitor-count': '人流統計',
