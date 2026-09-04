@@ -339,13 +339,16 @@ const completedSignatureCount = computed(() => [
                 <dt class="text-xs text-slate-400">證明文件</dt>
                 <dd class="mt-1">
                   <a
-                    v-if="electricity.electricianLicenseFileId && !electricianLicenseAttachment?.missing"
+                    v-if="electricity.electricianLicenseFileId && electricianLicenseAttachment && !electricianLicenseAttachment.missing"
                     :href="attachmentDownloadUrl(electricity.electricianLicenseFileId)"
                     class="inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 hover:text-teal-900"
                   >
                     <LucideFileDown class="h-4 w-4" />
                     {{ electricianLicenseAttachment?.name || '下載證明文件' }}
                   </a>
+                  <span v-else-if="electricianLicenseAttachment?.missing" class="text-sm font-semibold text-amber-700">
+                    附件已於結案後清除
+                  </span>
                   <span v-else class="text-sm font-semibold text-amber-700">{{ missingText }}</span>
                 </dd>
               </div>

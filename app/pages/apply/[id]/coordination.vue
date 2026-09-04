@@ -5,6 +5,7 @@ definePageMeta({ layout: 'applicant' })
 
 interface FilePayload {
   id: string
+  missing?: boolean
 }
 
 interface MeetingRecord {
@@ -76,13 +77,20 @@ function downloadUrl(fileId: string) {
           </div>
 
           <a
-            v-if="meeting.operationsFile"
+            v-if="meeting.operationsFile && !meeting.operationsFile.missing"
             :href="downloadUrl(meeting.operationsFile.id)"
             class="inline-flex items-center justify-center gap-2 rounded-md border border-teal-200 px-3 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50"
           >
             <LucideDownload class="h-4 w-4" />
             下載文件
           </a>
+          <div
+            v-else-if="meeting.operationsFile?.missing"
+            class="inline-flex items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm font-medium text-amber-700"
+          >
+            <LucideFileX2 class="h-4 w-4" />
+            附件已於結案後清除
+          </div>
           <div
             v-else
             class="inline-flex items-center gap-2 rounded-md bg-amber-50 px-3 py-2 text-sm font-medium text-amber-700"

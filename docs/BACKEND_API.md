@@ -1037,8 +1037,34 @@ POST /admin/electrical/power-usage
 ```
 GET /admin/business/activities/{application}/door-access
 GET /admin/business/advertising?organizationName={name}
+GET /admin/business/venue-utilization?period={month|year}&year={YYYY}&month={1-12}
 POST /admin/business/advertising
 POST /admin/business/verify
+```
+
+##### venue-utilization response
+
+區域使用率公式為 `usedVenueDays / (period.totalDays * venueCount) * 100`。北向製菸工廠與文創大街的整區申請會展開至東、西兩個實體場地，同一實體場地同日重疊只計一次。
+
+```json
+{
+  "period": { "type": "year", "year": 2026, "month": null, "totalDays": 365 },
+  "venues": [
+    { "venueId": "warehouse-1", "venueName": "一號倉庫", "usedDays": 100, "availableDays": 265, "totalDays": 365, "utilizationRate": 27.4 }
+  ],
+  "areas": [
+    {
+      "areaId": "warehouse",
+      "areaName": "倉庫區",
+      "venueCount": 5,
+      "usedVenueDays": 500,
+      "availableVenueDays": 1325,
+      "totalVenueDays": 1825,
+      "utilizationRate": 27.4,
+      "venues": []
+    }
+  ]
+}
 ```
 
 ##### door-access response（業務唯讀）
@@ -1435,6 +1461,8 @@ POST /audit/log
 | `art_alley` | 藝巷空間 | ✓ | ✓ | - |
 | `art_different` | 藝異空間 | ✓ | ✓ | - |
 | `art_thought` | 藝思空間 | ✓ | ✓ | - |
+| `art_realm_space` | 藝境空間 | ✓ | - | - |
+| `cultural_exchange_center` | 文創交流中心 | ✓ | - | - |
 | `inspection_room` | 檢查室 | - | - | - |
 
 ### 8.2 室外場地（outdoor）
@@ -1447,6 +1475,8 @@ POST /audit/log
 | `cultural_street_west` | 文創大街(西側) |
 | `coconut_avenue` | 椰林大道 |
 | `coconut_entrance` | 椰林口 |
+| `office_courtyard` | 辦公廳舍中庭 |
+| `ecological_pond_boardwalk` | 生態池木棧道 |
 | `maple_avenue` | 楓香大道 |
 | `small_circle` | 小圓環 |
 | `songshan_entrance` | 松菸口 |
@@ -1523,6 +1553,7 @@ POST /audit/log
 ### Admin - Business
 - `GET /admin/business/activities/{application}/door-access`
 - `GET|POST /admin/business/advertising`
+- `GET /admin/business/venue-utilization`
 - `POST /admin/business/verify`
 - `DELETE /admin/activity-units/{application}`
 

@@ -795,13 +795,16 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
               <div>
                 <p class="text-xs font-medium text-slate-400">證明文件</p>
                 <a
-                  v-if="electricity.electricianLicenseFileId && !electricianLicenseAttachment?.missing"
+                  v-if="electricity.electricianLicenseFileId && electricianLicenseAttachment && !electricianLicenseAttachment.missing"
                   :href="attachmentDownloadUrl(electricity.electricianLicenseFileId)"
                   class="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 transition-colors hover:text-teal-900"
                 >
                   <LucideFileDown class="h-4 w-4" />
                   {{ electricianLicenseAttachment?.name || '下載證明文件' }}
                 </a>
+                <p v-else-if="electricianLicenseAttachment?.missing" class="mt-2 text-sm font-semibold text-amber-700">
+                  附件已於結案後清除
+                </p>
                 <p v-else class="mt-2 text-sm font-semibold text-amber-700">
                   {{ applicantDataMissingText }}
                 </p>

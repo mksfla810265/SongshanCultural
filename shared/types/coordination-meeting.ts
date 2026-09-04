@@ -5,6 +5,7 @@ export interface CoordinationMeetingFile {
   filename?: string | null
   size?: number | null
   mimeType?: string | null
+  missing?: boolean
 }
 
 export interface CoordinationMeetingRecord {

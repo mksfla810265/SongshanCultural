@@ -10,6 +10,7 @@ interface FilePayload {
   name: string
   size: number
   mimeType?: string | null
+  missing?: boolean
 }
 
 interface MeetingRecord {
@@ -357,13 +358,16 @@ async function uploadMeetingFile(meeting: MeetingRecord, file: File) {
                 <p v-if="formatSize(meeting.operationsFile.size)" class="text-xs text-gray-400">
                   {{ formatSize(meeting.operationsFile.size) }}
                 </p>
+                <p v-if="meeting.operationsFile.missing" class="mt-1 text-xs font-medium text-amber-700">
+                  附件已於結案後清除
+                </p>
               </template>
               <p v-else class="text-sm text-amber-700">尚未上傳簽署完成的技術會議紀錄</p>
             </div>
 
             <div class="flex shrink-0 flex-wrap items-center gap-2">
               <a
-                v-if="meeting.operationsFile"
+                v-if="meeting.operationsFile && !meeting.operationsFile.missing"
                 :href="`/api/files/${encodeURIComponent(meeting.operationsFile.id)}/download`"
                 class="inline-flex items-center gap-1 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:border-teal-300 hover:text-teal-700"
               >
@@ -371,6 +375,7 @@ async function uploadMeetingFile(meeting: MeetingRecord, file: File) {
                 下載
               </a>
               <label
+                v-if="!meeting.operationsFile?.missing"
                 :for="`operations-meeting-file-${meeting.id}`"
                 class="inline-flex cursor-pointer items-center gap-1 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
                 :class="uploadingMeetingId !== null ? 'pointer-events-none opacity-50' : ''"
@@ -382,6 +387,7 @@ async function uploadMeetingFile(meeting: MeetingRecord, file: File) {
                   : meeting.operationsFile ? '替換紀錄' : '上傳紀錄' }}
               </label>
               <input
+                v-if="!meeting.operationsFile?.missing"
                 :id="`operations-meeting-file-${meeting.id}`"
                 type="file"
                 accept="application/pdf,.pdf"

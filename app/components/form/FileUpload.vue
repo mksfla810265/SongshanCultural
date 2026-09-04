@@ -1,6 +1,7 @@
 <script setup lang="ts">
 export interface FileInfo {
   id?: string
+  fileId?: string
   name: string
   size: number
   mimeType?: string
@@ -8,6 +9,7 @@ export interface FileInfo {
   downloadUrl?: string
   progress?: number
   error?: string
+  missing?: boolean
 }
 
 const props = withDefaults(
@@ -103,11 +105,11 @@ function isPdfFile(file: FileInfo) {
 }
 
 function canPreviewPdf(file: FileInfo) {
-  return isPdfFile(file) && Boolean(file.id || file.url) && !file.error && file.progress !== 0
+  return !file.missing && isPdfFile(file) && Boolean(file.id || file.url) && !file.error && file.progress !== 0
 }
 
 function canDownloadFile(file: FileInfo) {
-  return Boolean(file.id || file.url || file.downloadUrl) && !file.error && file.progress !== 0
+  return !file.missing && Boolean(file.id || file.url || file.downloadUrl) && !file.error && file.progress !== 0
 }
 
 function previewFile(file: FileInfo) {
@@ -225,6 +227,7 @@ function removeFile(index: number) {
   <div class="space-y-3">
     <!-- Drop zone -->
     <div
+      v-if="!files.some(file => file.missing)"
       data-readonly-block
       class="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed px-6 py-8 transition-colors"
       :class="
@@ -284,6 +287,7 @@ function removeFile(index: number) {
           </div>
 
           <p v-if="file.error" class="text-xs text-red-600">{{ file.error }}</p>
+          <p v-if="file.missing" class="text-xs font-medium text-amber-700">附件已於結案後清除</p>
         </div>
 
         <button
@@ -309,6 +313,7 @@ function removeFile(index: number) {
         </button>
 
         <button
+          v-if="!file.missing"
           type="button"
           class="rounded p-1 text-gray-400 transition-colors hover:bg-gray-100 hover:text-red-600"
           title="移除檔案"
