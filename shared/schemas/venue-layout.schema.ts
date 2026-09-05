@@ -44,35 +44,49 @@ export const venueLayoutSchema = z.object({
     stageAudience: z.boolean().default(false),
   }).optional(),
 }).superRefine((data, context) => {
-  if (data.hasQueuingPlan !== 'yes') return
-
-  if (data.estimatedDailyAttendance === '') {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['estimatedDailyAttendance'],
-      message: '請填寫本次活動預估人次。',
-    })
-    return
+  if (data.hasQueuingPlan === 'yes') {
+    if (data.estimatedDailyAttendance === '') {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['estimatedDailyAttendance'],
+        message: '請填寫本次活動預估人次。',
+      })
+    } else if (!Number.isInteger(data.estimatedDailyAttendance)) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['estimatedDailyAttendance'],
+        message: '請輸入整數人次。',
+      })
+    } else if (data.estimatedDailyAttendance < 1) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['estimatedDailyAttendance'],
+        message: '預估人次須至少為 1 人。',
+      })
+    } else if (data.estimatedDailyAttendance > 4_294_967_295) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['estimatedDailyAttendance'],
+        message: '預估人次超出可填寫範圍。',
+      })
+    }
   }
 
-  if (!Number.isInteger(data.estimatedDailyAttendance)) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['estimatedDailyAttendance'],
-      message: '請輸入整數人次。',
-    })
-  } else if (data.estimatedDailyAttendance < 1) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['estimatedDailyAttendance'],
-      message: '預估人次須至少為 1 人。',
-    })
-  } else if (data.estimatedDailyAttendance > 4_294_967_295) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['estimatedDailyAttendance'],
-      message: '預估人次超出可填寫範圍。',
-    })
+  if (data.outdoorMarket?.hasRainPlan) {
+    if (!data.outdoorMarket.rainCancellationPolicy?.trim()) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['outdoorMarket', 'rainCancellationPolicy'],
+        message: '請填寫雨天取消政策。',
+      })
+    }
+    if (!data.outdoorMarket.cancellationAnnouncementLocation?.trim()) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['outdoorMarket', 'cancellationAnnouncementLocation'],
+        message: '請填寫取消公告發佈位置。',
+      })
+    }
   }
 })
 

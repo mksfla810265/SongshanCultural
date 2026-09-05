@@ -573,36 +573,38 @@ const onSubmit = handleSubmit(
           :collapsible="false"
         >
           <div class="space-y-4">
-            <label class="flex items-start gap-3 rounded-lg border border-gray-200 p-3 hover:bg-gray-50">
-              <input
-                type="checkbox"
-                v-model="outdoorRainPlan.value.value"
-                class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-              />
-              <span class="text-sm text-gray-700">已備妥雨天備案</span>
-            </label>
+            <div>
+              <label class="flex items-start gap-3 rounded-lg border border-gray-200 p-3 hover:bg-gray-50">
+                <input
+                  type="checkbox"
+                  v-model="outdoorRainPlan.value.value"
+                  class="mt-0.5 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+                />
+                <span class="text-sm text-gray-700">已備妥雨天備案</span>
+              </label>
 
-            <ConditionalField :visible="outdoorRainPlan.value.value">
-              <div class="ml-7 space-y-4">
-                <FormField label="雨天取消政策" name="outdoorMarket.rainCancellationPolicy">
-                  <textarea
-                    v-model="outdoorRainPolicy.value.value"
-                    rows="2"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                    placeholder="請說明雨天取消或異動的方案"
-                  />
-                </FormField>
+              <ConditionalField :visible="outdoorRainPlan.value.value">
+                <div class="ml-7 mt-4 space-y-4">
+                  <FormField label="雨天取消政策" name="outdoorMarket.rainCancellationPolicy" required>
+                    <textarea
+                      v-model="outdoorRainPolicy.value.value"
+                      rows="2"
+                      class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                      placeholder="請說明雨天取消或異動的方案"
+                    />
+                  </FormField>
 
-                <FormField label="取消公告發佈位置" name="outdoorMarket.cancellationAnnouncementLocation">
-                  <input
-                    v-model="outdoorCancellationLocation.value.value"
-                    type="text"
-                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                    placeholder="例如：官方網站、Facebook粉專"
-                  />
-                </FormField>
-              </div>
-            </ConditionalField>
+                  <FormField label="取消公告發佈位置" name="outdoorMarket.cancellationAnnouncementLocation" required>
+                    <input
+                      v-model="outdoorCancellationLocation.value.value"
+                      type="text"
+                      class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                      placeholder="例如：官方網站、Facebook粉專"
+                    />
+                  </FormField>
+                </div>
+              </ConditionalField>
+            </div>
 
             <label class="flex items-start gap-3 rounded-lg border border-gray-200 p-3 hover:bg-gray-50">
               <input
