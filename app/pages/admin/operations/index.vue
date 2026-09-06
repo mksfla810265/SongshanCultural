@@ -528,7 +528,7 @@ async function copyMailTemplate() {
               </span>
               <div class="mt-2 flex flex-wrap justify-start gap-2 sm:justify-end">
                 <button
-                  v-if="isActivityAssignee(activity)"
+                  v-if="isActivityAssignee(activity) && (activity.caseProgress?.applicantSubmitted || activity.applicationStatus === 'approved')"
                   type="button"
                   class="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                   :class="activity.applicationStatus === 'approved'
