@@ -28,6 +28,7 @@ export interface User {
   account: string
   email?: string | null
   role: Role
+  mustChangePassword?: boolean
   roles?: Role[]
   phone?: string | null
 }

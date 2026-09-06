@@ -10,7 +10,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   // Applicant pages always revalidate the server-side session. A case can be
   // closed while the applicant still has a valid JWT in this browser.
-  if (isApplyRoute || !authStore.isAuthenticated) {
+  if (isApplyRoute || !authStore.isAuthenticated || authStore.role !== 'applicant') {
     const { refreshSession } = useAuth()
     await refreshSession()
   }

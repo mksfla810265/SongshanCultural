@@ -51,6 +51,39 @@ const editForm = reactive<Pick<AccountForm, 'roles'>>({
 })
 
 const isCreateOpen = ref(false)
+const authStore = useAuthStore()
+const { refreshSession } = useAuth()
+const resettingUser = ref<StaffUser | null>(null)
+const resetPasswordValue = ref('')
+const resetError = ref('')
+const resetting = ref(false)
+
+function openResetModal(user: StaffUser) {
+  resettingUser.value = user
+  resetPasswordValue.value = ''
+  resetError.value = ''
+}
+
+async function resetPassword() {
+  if (!resettingUser.value || resetting.value) return
+  resetting.value = true
+  resetError.value = ''
+  try {
+    const id = resettingUser.value.id
+    await $fetch(`/api/admin/staff/${id}/reset-password`, {
+      method: 'POST', body: { password: resetPasswordValue.value },
+    })
+    resettingUser.value = null
+    resetPasswordValue.value = ''
+    showToast('success', '密碼已重置，人員登入後須修改密碼。')
+    if (id === authStore.userId) await refreshSession()
+  } catch (error: any) {
+    resetError.value = error?.data?.data?.message ?? error?.data?.message ?? '重置密碼失敗。'
+  } finally {
+    resetting.value = false
+  }
+}
+
 const editingUser = ref<StaffUser | null>(null)
 const saving = ref(false)
 const updatingUserId = ref<string | null>(null)
@@ -305,14 +338,17 @@ async function toggleActive(user: StaffUser, checked: boolean) {
             </span>
             <span class="min-w-8">{{ staffUser.isActive ? '啟用' : '停用' }}</span>
           </label>
-          <button
-            type="button"
-            class="inline-flex w-fit items-center justify-center gap-2 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-            @click="openEditModal(staffUser)"
-          >
-            <LucideShieldCheck class="h-4 w-4" />
+          <div class="flex flex-col gap-2">
+            <button
+              type="button"
+              class="inline-flex w-fit items-center justify-center gap-2 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              @click="openEditModal(staffUser)"
+            >
+              <LucideShieldCheck class="h-4 w-4" />
             編輯權限
-          </button>
+            </button>
+            <button type="button" class="w-fit rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50" @click="openResetModal(staffUser)">重置密碼</button>
+          </div>
         </div>
 
         <p v-if="!(staff || []).length" class="px-5 py-10 text-center text-sm text-gray-500">
@@ -322,6 +358,20 @@ async function toggleActive(user: StaffUser, checked: boolean) {
     </div>
 
     <Teleport to="body">
+      <div v-if="resettingUser" class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 px-4" role="dialog" aria-modal="true" aria-labelledby="reset-password-title">
+        <form class="w-full max-w-md space-y-4 rounded-lg bg-white p-6 shadow-xl" @submit.prevent="resetPassword">
+          <h3 id="reset-password-title" class="text-lg font-semibold">重置密碼：{{ resettingUser.name }}</h3>
+          <p class="text-sm text-gray-600">設定此帳號的初始密碼。人員登入後必須修改密碼才能繼續使用。</p>
+          <label class="block text-sm">初始密碼
+            <input v-model="resetPasswordValue" type="password" autocomplete="new-password" required maxlength="128" class="mt-1 w-full rounded border border-gray-300 px-3 py-2">
+          </label>
+          <p v-if="resetError" role="alert" class="text-sm text-red-600">{{ resetError }}</p>
+          <div class="flex justify-end gap-2">
+            <button type="button" :disabled="resetting" class="rounded border px-4 py-2" @click="resettingUser = null; resetPasswordValue = ''">取消</button>
+            <button :disabled="resetting" class="rounded bg-teal-700 px-4 py-2 text-white disabled:opacity-50">{{ resetting ? '重置中…' : '確認重置' }}</button>
+          </div>
+        </form>
+      </div>
       <Transition name="modal-fade">
         <div
           v-if="isCreateOpen"
