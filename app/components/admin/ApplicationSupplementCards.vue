@@ -18,6 +18,7 @@ dayjs.extend(utc)
 
 const props = withDefaults(defineProps<ApplicationSupplement & {
   title?: string
+  slotTitle?: string
   activityName?: string
 }>(), {
   title: '場地檢查與建議事項',
@@ -81,22 +82,29 @@ function displayTime(value?: string | null) {
 
 <template>
   <section>
-    <h2 class="mb-3 text-base font-semibold text-gray-900">{{ props.title }}</h2>
-    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      <slot />
+    <div :class="props.slotTitle ? 'grid gap-4 lg:grid-cols-3' : ''">
+      <div v-if="props.slotTitle" class="grid grid-rows-[auto_1fr]">
+        <h2 class="mb-3 text-base font-semibold text-gray-900">{{ props.slotTitle }}</h2>
+        <slot />
+      </div>
 
-      <DialogRoot v-for="card in cards" :key="card.key">
-        <DialogTrigger as-child>
-          <button
-            type="button"
-            class="rounded-lg border border-gray-200 bg-white p-5 text-left shadow-sm transition-all hover:border-teal-200 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
-          >
-            <LucideCalendarClock v-if="card.key === 'inspection'" class="h-6 w-6 text-teal-600" />
-            <LucideMessageSquare v-else class="h-6 w-6 text-teal-600" />
-            <h3 class="mt-3 font-semibold text-gray-900">{{ card.label }}</h3>
-            <p class="mt-1 text-sm text-gray-500">{{ card.description }}</p>
-          </button>
-        </DialogTrigger>
+      <div class="grid grid-rows-[auto_1fr]" :class="props.slotTitle ? 'lg:col-span-2' : ''">
+        <h2 class="mb-3 text-base font-semibold text-gray-900">{{ props.title }}</h2>
+        <div class="grid gap-4 sm:grid-cols-2" :class="props.slotTitle ? '' : 'lg:grid-cols-3'">
+          <slot v-if="!props.slotTitle" />
+
+          <DialogRoot v-for="card in cards" :key="card.key">
+            <DialogTrigger as-child>
+              <button
+                type="button"
+                class="rounded-lg border border-gray-200 bg-white p-5 text-left shadow-sm transition-all hover:border-teal-200 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600"
+              >
+                <LucideCalendarClock v-if="card.key === 'inspection'" class="h-6 w-6 text-teal-600" />
+                <LucideMessageSquare v-else class="h-6 w-6 text-teal-600" />
+                <h3 class="mt-3 font-semibold text-gray-900">{{ card.label }}</h3>
+                <p class="mt-1 text-sm text-gray-500">{{ card.description }}</p>
+              </button>
+            </DialogTrigger>
 
         <DialogPortal>
           <DialogOverlay class="fixed inset-0 z-[100] bg-gray-950/50" />
@@ -151,8 +159,10 @@ function displayTime(value?: string | null) {
               </DialogClose>
             </footer>
           </DialogContent>
-        </DialogPortal>
-      </DialogRoot>
+            </DialogPortal>
+          </DialogRoot>
+        </div>
+      </div>
     </div>
   </section>
 </template>

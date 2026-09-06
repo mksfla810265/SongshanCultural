@@ -482,7 +482,7 @@ async function downloadLicensePlates() {
 
       <ApplicationSupplementCards
         :key="activityId"
-        title="下載項目"
+        slot-title="下載項目"
         :activity-name="activity.activityName"
         :inspection="activity.inspection"
         :faq="activity.faq"
