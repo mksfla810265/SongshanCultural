@@ -5,5 +5,6 @@ export default defineEventHandler(async (event) => {
 
   return proxyToBackend(event, `/admin/venue-ops/${activityId}/safety/${inspectionType}`, {
     method: 'DELETE',
+    query: getQuery(event) as Record<string, string>,
   })
 })

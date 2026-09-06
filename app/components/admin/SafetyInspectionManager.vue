@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FormDateInput from '~/components/form/FormDateInput.vue'
 import SignaturePad from '~/components/form/SignaturePad.vue'
+import FileUpload, { type FileInfo } from '~/components/form/FileUpload.vue'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
 
 type InspectionType = 'initial' | 'reinspection'
@@ -28,6 +29,8 @@ interface ChecklistItem {
 
 interface SafetyRecord {
   id: string
+  inspectionNumber: number
+  photoFileIds: string[]
   inspectionType: InspectionType
   passed: boolean
   checklist: Partial<Record<ChecklistKey, Partial<ChecklistItem>>>
@@ -56,6 +59,7 @@ interface ChecklistDefinition {
 }
 
 interface InspectionForm {
+  photos: FileInfo[]
   checklist: Record<ChecklistKey, ChecklistItem>
   reinspectionAt: string
   otherNotes: string
@@ -90,6 +94,7 @@ function blankChecklist(): Record<ChecklistKey, ChecklistItem> {
 
 function blankForm(): InspectionForm {
   return {
+    photos: [],
     checklist: blankChecklist(),
     reinspectionAt: '',
     otherNotes: '',
@@ -114,31 +119,37 @@ const {
   transform: normalizeRecords,
 })
 
-const forms = reactive<Record<InspectionType, InspectionForm>>({
-  initial: blankForm(),
-  reinspection: blankForm(),
-})
-const activeInspection = ref<InspectionType>('initial')
+const forms = reactive<Record<number, InspectionForm>>({ 0: blankForm() })
+const activeNumber = ref(0)
+const activeInspection = computed<InspectionType>(() => activeNumber.value === 0 ? 'initial' : 'reinspection')
+function inspectionLabel(number: number) {
+  if (number === 0) return '初檢'
+  const digits = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九']
+  const label = number < 10 ? digits[number] : number < 20 ? `十${digits[number % 10]}` : number < 100 ? `${digits[Math.floor(number / 10)]}十${digits[number % 10]}` : String(number)
+  return `第${label}次複檢`
+}
+const activeLabel = computed(() => inspectionLabel(activeNumber.value))
 const submitting = ref(false)
 const submitError = ref('')
 const submitSuccess = ref('')
-const resetTarget = ref<InspectionType | null>(null)
+const resetTarget = ref<number | null>(null)
 const resetting = ref(false)
 const resetError = ref('')
 
 const initialRecord = computed(() => records.value?.find(record => record.inspectionType === 'initial') ?? null)
-const reinspectionRecord = computed(() => records.value?.find(record => record.inspectionType === 'reinspection') ?? null)
-const initialFailedKeys = computed(() => initialRecord.value?.failureReasons ?? [])
-const canReinspect = computed(() => initialFailedKeys.value.length > 0)
-const activeForm = computed(() => forms[activeInspection.value])
-const activeRecord = computed(() => activeInspection.value === 'initial' ? initialRecord.value : reinspectionRecord.value)
+const reinspectionRecords = computed(() => (records.value ?? []).filter(record => record.inspectionNumber > 0).sort((a, b) => a.inspectionNumber - b.inspectionNumber))
+const latestRecord = computed(() => reinspectionRecords.value.at(-1) ?? initialRecord.value)
+const nextNumber = computed(() => (latestRecord.value?.inspectionNumber ?? 0) + 1)
+const canReinspect = computed(() => Boolean(latestRecord.value?.failureReasons.length))
+const previousRecord = computed(() => records.value?.find(record => record.inspectionNumber === activeNumber.value - 1) ?? null)
+const activeForm = computed(() => forms[activeNumber.value]!)
+const uploadingPhotos = computed(() => activeForm.value.photos.some(photo => !photo.error && !photo.id))
+const activeRecord = computed(() => records.value?.find(record => record.inspectionNumber === activeNumber.value) ?? null)
 const isReadOnly = computed(() => Boolean(activeRecord.value))
-const canModifyActive = computed(() => activeInspection.value === 'initial'
-  ? Boolean(initialRecord.value && !reinspectionRecord.value)
-  : Boolean(reinspectionRecord.value))
+const canModifyActive = computed(() => Boolean(activeRecord.value && activeRecord.value.id === latestRecord.value?.id))
 const visibleDefinitions = computed(() => activeInspection.value === 'initial'
   ? checklistDefinitions
-  : checklistDefinitions.filter(item => initialFailedKeys.value.includes(item.key)))
+  : checklistDefinitions.filter(item => previousRecord.value?.failureReasons.includes(item.key)))
 const activeFailedKeys = computed(() => visibleDefinitions.value
   .filter(item => activeForm.value.checklist[item.key].status === 'failed')
   .map(item => item.key))
@@ -193,15 +204,16 @@ const missingRequirements = computed(() => {
   const missing = visibleDefinitions.value.flatMap(definition => checklistItemIssues.value[definition.key]
     .map(issue => `${definition.label}：${issue}`))
 
-  if (activeInspection.value === 'initial' && hasActiveFailures.value && !activeForm.value.reinspectionAt) {
+  if (hasActiveFailures.value && !activeForm.value.reinspectionAt) {
     missing.push('請設定預定複檢日期')
   }
   if (!activeForm.value.signatures.applicant) missing.push('請完成申請單位簽名')
   if (!activeForm.value.signatures.venueOps) missing.push('請完成場務簽名')
+  if (activeForm.value.photos.some(photo => !photo.id || photo.error || (photo.progress !== undefined && photo.progress < 100))) missing.push('請等待照片上傳完成，或移除上傳失敗的照片')
 
   return missing
 })
-const canSubmit = computed(() => !isReadOnly.value && missingRequirements.value.length === 0)
+const canSubmit = computed(() => !recordsError.value && !submitting.value && !isReadOnly.value && missingRequirements.value.length === 0)
 
 function checklistNumber(key: ChecklistKey) {
   return checklistDefinitions.findIndex(definition => definition.key === key) + 1
@@ -227,6 +239,8 @@ function normalizeRecords(value: unknown): SafetyRecord[] {
     const source = record as SafetyRecord
     return {
       ...source,
+      inspectionNumber: source.inspectionNumber ?? (source.inspectionType === 'reinspection' ? 1 : 0),
+      photoFileIds: source.photoFileIds ?? [],
       inspectionType: source.inspectionType === 'reinspection' ? 'reinspection' : 'initial',
       checklist: source.checklist && typeof source.checklist === 'object' ? source.checklist : {},
       failureReasons: Array.isArray(source.failureReasons) ? source.failureReasons : [],
@@ -234,10 +248,11 @@ function normalizeRecords(value: unknown): SafetyRecord[] {
   })
 }
 
-function hydrateForm(type: InspectionType, record: SafetyRecord | null) {
+function hydrateForm(number: number, record: SafetyRecord | null) {
   if (!record) return
 
-  const form = forms[type]
+  const form = forms[number] ?? (forms[number] = blankForm())
+  form.photos = record.photoFileIds.map(id => ({ id, name: '檢查照片', size: 0 }))
   for (const definition of checklistDefinitions) {
     const saved = record.checklist[definition.key]
     form.checklist[definition.key] = {
@@ -257,24 +272,20 @@ function hydrateForm(type: InspectionType, record: SafetyRecord | null) {
 }
 
 watch(records, () => {
-  hydrateForm('initial', initialRecord.value)
-  hydrateForm('reinspection', reinspectionRecord.value)
+  for (const record of records.value ?? []) hydrateForm(record.inspectionNumber, record)
 }, { immediate: true })
 
-watch(canReinspect, (enabled) => {
-  if (!enabled && activeInspection.value === 'reinspection') activeInspection.value = 'initial'
-})
-
-function selectInspection(type: InspectionType) {
-  if (type === 'reinspection' && !canReinspect.value) return
-  activeInspection.value = type
+function selectInspection(number: number) {
+  if (submitting.value || resetting.value || uploadingPhotos.value) return
+  forms[number] ??= blankForm()
+  activeNumber.value = number
   submitError.value = ''
   submitSuccess.value = ''
 }
 
 function openResetModal() {
   if (!canModifyActive.value) return
-  resetTarget.value = activeInspection.value
+  resetTarget.value = activeNumber.value
   resetError.value = ''
 }
 
@@ -285,8 +296,9 @@ function closeResetModal() {
 }
 
 async function confirmReset() {
-  const inspectionType = resetTarget.value
-  if (!inspectionType) return
+  const number = resetTarget.value
+  if (number === null || resetting.value) return
+  const inspectionType = number === 0 ? 'initial' : 'reinspection'
 
   resetting.value = true
   resetError.value = ''
@@ -294,22 +306,19 @@ async function confirmReset() {
   submitSuccess.value = ''
 
   try {
-    await $fetch(`${recordsEndpoint.value}/${inspectionType}`, { method: 'DELETE' })
+    await $fetch(`${recordsEndpoint.value}/${inspectionType}`, {
+      method: 'DELETE', query: { inspectionNumber: number, recordId: activeRecord.value?.id },
+    })
 
-    forms[inspectionType].signatures = {
+    forms[number]!.signatures = {
       applicant: '',
       venueOps: '',
     }
-    if (inspectionType === 'initial') {
-      records.value = (records.value ?? []).filter(record => record.inspectionType !== 'initial')
-      activeInspection.value = 'initial'
-    }
-    else {
-      records.value = (records.value ?? []).filter(record => record.inspectionType !== 'reinspection')
-    }
+    delete forms[number + 1]
+    records.value = (records.value ?? []).filter(record => record.inspectionNumber !== number)
 
     resetTarget.value = null
-    submitSuccess.value = `${inspectionType === 'initial' ? '初檢' : '複檢'}已開放修改，請調整內容並由雙方重新簽名後儲存。`
+    submitSuccess.value = `${inspectionLabel(number)}已開放修改，請調整內容並由雙方重新簽名後儲存。`
   }
   catch (cause) {
     resetError.value = responseMessage(cause)
@@ -390,8 +399,10 @@ async function submitInspection() {
       method: 'POST',
       body: {
         inspectionType: activeInspection.value,
+        inspectionNumber: activeNumber.value,
+        photoFileIds: activeForm.value.photos.map(photo => photo.id),
         checklist,
-        reinspectionAt: activeInspection.value === 'initial' && hasActiveFailures.value
+        reinspectionAt: hasActiveFailures.value
           ? activeForm.value.reinspectionAt
           : null,
         otherNotes: activeForm.value.otherNotes.trim() || null,
@@ -403,16 +414,27 @@ async function submitInspection() {
     if (!normalizedRecord) throw new TypeError('安全檢查 API 未回傳已儲存紀錄')
 
     records.value = [
-      ...(records.value ?? []).filter(record => record.inspectionType !== normalizedRecord.inspectionType),
+      ...(records.value ?? []).filter(record => record.inspectionNumber !== normalizedRecord.inspectionNumber),
       normalizedRecord,
     ]
-    submitSuccess.value = `${activeInspection.value === 'initial' ? '初檢' : '複檢'}紀錄已儲存。`
+    submitSuccess.value = `${activeLabel.value}紀錄已儲存。`
   }
   catch (cause) {
     submitError.value = responseMessage(cause)
   }
   finally {
     submitting.value = false
+  }
+}
+
+async function openPhoto(photo: FileInfo) {
+  try {
+    const file = await $fetch<FileInfo>(`/api/files/${photo.id}`)
+    const url = file.url ?? file.downloadUrl
+    if (url) await navigateTo(url, { external: true, open: { target: '_blank', windowFeatures: { noopener: true } } })
+    else submitError.value = '照片檔案不存在或已移除。'
+  } catch (cause) {
+    submitError.value = responseMessage(cause)
   }
 }
 </script>
@@ -442,7 +464,7 @@ async function submitInspection() {
           @click="openResetModal"
         >
           <LucidePencil class="h-4 w-4" />
-          修改{{ activeInspection === 'initial' ? '初檢' : '複檢' }}
+          修改{{ activeLabel }}
         </button>
       </header>
 
@@ -455,7 +477,8 @@ async function submitInspection() {
           type="button"
           class="rounded-xl border p-4 text-left transition-colors"
           :class="activeInspection === 'initial' ? 'border-teal-600 bg-teal-50' : 'border-gray-200 bg-white hover:border-teal-300'"
-          @click="selectInspection('initial')"
+          :disabled="submitting || resetting || uploadingPhotos"
+          @click="selectInspection(0)"
         >
           <div class="flex items-center justify-between gap-3">
             <span class="font-semibold text-gray-900">初檢</span>
@@ -467,35 +490,42 @@ async function submitInspection() {
         </button>
 
         <button
+          v-for="record in reinspectionRecords"
+          :key="record.id"
           type="button"
-          :disabled="!canReinspect"
+          :disabled="submitting || resetting || uploadingPhotos"
           class="rounded-xl border p-4 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-55"
-          :class="activeInspection === 'reinspection' ? 'border-amber-600 bg-amber-50' : 'border-gray-200 bg-white hover:border-amber-300'"
-          @click="selectInspection('reinspection')"
+          :class="activeNumber === record.inspectionNumber ? 'border-amber-600 bg-amber-50' : 'border-gray-200 bg-white hover:border-amber-300'"
+          @click="selectInspection(record.inspectionNumber)"
         >
           <div class="flex items-center justify-between gap-3">
-            <span class="font-semibold text-gray-900">複檢</span>
-            <span class="rounded-full px-2 py-1 text-xs" :class="reinspectionRecord ? 'bg-white text-amber-700' : 'bg-gray-100 text-gray-500'">
-              {{ canReinspect ? inspectionResult(reinspectionRecord) : (initialRecord ? '無須複檢' : '初檢後開放') }}
+            <span class="font-semibold text-gray-900">{{ inspectionLabel(record.inspectionNumber) }}</span>
+            <span class="rounded-full bg-white px-2 py-1 text-xs text-amber-700">
+              {{ inspectionResult(record) }}
             </span>
           </div>
           <p class="mt-2 text-sm text-gray-500">
-            {{ initialRecord && !canReinspect ? '初檢全部符合，無須複檢。' : '僅複查初檢列為待改善的項目。' }}
+            {{ formatDateTime(record.timestamp) }}
           </p>
         </button>
+        <button v-if="canReinspect" type="button" :disabled="submitting || resetting || uploadingPhotos" class="rounded-xl border border-dashed border-amber-400 p-4 text-left text-amber-800 disabled:opacity-50" :class="activeNumber === nextNumber ? 'bg-amber-50' : 'bg-white'" @click="selectInspection(nextNumber)">
+          <span class="font-semibold">{{ forms[nextNumber] ? '繼續填寫' : '新增複檢' }}：{{ inspectionLabel(nextNumber) }}</span>
+          <p class="mt-2 text-sm">接續前次 {{ latestRecord?.failureReasons.length }} 項待改善內容。</p>
+        </button>
       </section>
+      <p v-if="latestRecord && !canReinspect" class="mb-4 text-sm text-emerald-700">最新一次檢查已全部符合，無須新增複檢。</p>
 
       <div v-if="activeRecord" class="mb-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-700">
-        <template v-if="activeInspection === 'initial' && reinspectionRecord">
-          複檢已完成，初檢目前不可修改。如需修改初檢，請先進入複檢並使用「修改複檢」。
+        <template v-if="!canModifyActive">
+          {{ activeLabel }}已有後續複檢紀錄，僅可查看；如需調整，請由最新一次檢查開始修改。
         </template>
         <template v-else>
-          {{ activeInspection === 'initial' ? '初檢' : '複檢' }}已儲存並鎖定；如需調整，請使用右上角的「修改{{ activeInspection === 'initial' ? '初檢' : '複檢' }}」。
+          {{ activeLabel }}已儲存並鎖定；如需調整，請使用右上角的「修改{{ activeLabel }}」。
         </template>
       </div>
       <div v-if="activeInspection === 'reinspection'" class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-        本次需複查 {{ visibleDefinitions.length }} 項初檢待改善內容。
-        <span v-if="initialRecord?.reinspectionTime">預定複檢：{{ formatDate(initialRecord.reinspectionTime) }}</span>
+        {{ activeLabel }}需複查 {{ visibleDefinitions.length }} 項前次待改善內容。
+        <span v-if="previousRecord?.reinspectionTime">預定複檢：{{ formatDate(previousRecord.reinspectionTime) }}</span>
       </div>
 
       <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
@@ -593,10 +623,10 @@ async function submitInspection() {
         </ol>
       </section>
 
-      <section v-if="activeInspection === 'initial' && hasActiveFailures" class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-5">
-        <label class="mb-2 block text-sm font-semibold text-amber-900">預定複檢日期</label>
+      <section v-if="hasActiveFailures" class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-5">
+        <label class="mb-2 block text-sm font-semibold text-amber-900">預定下次複檢日期</label>
         <FormDateInput v-model="activeForm.reinspectionAt" required :disabled="isReadOnly" class="w-full" />
-        <p class="mt-2 text-xs text-amber-700">初檢有待改善項目時必填，複檢頁只會列出這些項目。</p>
+        <p class="mt-2 text-xs text-amber-700">有待改善項目時必填，下次複檢只會列出本次尚未改善的項目。</p>
         <p v-if="!isReadOnly && !activeForm.reinspectionAt" class="mt-1 flex items-center gap-1.5 text-xs text-red-600">
           <LucideCircleAlert class="h-3.5 w-3.5" />
           請設定預定複檢日期
@@ -615,11 +645,12 @@ async function submitInspection() {
       </section>
 
       <section class="mt-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 class="mb-1 font-semibold text-gray-900">{{ activeInspection === 'initial' ? '初檢' : '複檢' }}簽名</h2>
+        <h2 class="mb-1 font-semibold text-gray-900">{{ activeLabel }}簽名</h2>
         <p class="mb-4 text-sm text-gray-500">申請單位與場務皆完成簽名後，才可儲存本次檢查。</p>
         <div class="grid items-start gap-4 md:grid-cols-2">
           <div>
             <SignaturePad
+              :key="`applicant-${activeNumber}-${isReadOnly}`"
               v-model="activeForm.signatures.applicant"
               label="申請單位簽名"
               :disabled="isReadOnly"
@@ -632,6 +663,7 @@ async function submitInspection() {
           </div>
           <div>
             <SignaturePad
+              :key="`venueOps-${activeNumber}-${isReadOnly}`"
               v-model="activeForm.signatures.venueOps"
               label="場務簽名"
               :disabled="isReadOnly"
@@ -645,6 +677,14 @@ async function submitInspection() {
         </div>
       </section>
 
+      <section class="mt-4 rounded-xl border border-gray-200 bg-white p-5">
+        <h2 class="mb-3 font-semibold text-gray-900">{{ activeLabel }}照片（選填）</h2>
+        <FileUpload v-if="!isReadOnly" :key="activeNumber" :model-value="activeForm.photos" multiple accept=".jpg,.jpeg,.png,.gif,.webp" :application-id="activityId" @update:model-value="activeForm.photos = Array.isArray($event) ? $event : []" @preview="openPhoto" @download="openPhoto" />
+        <div v-else class="flex flex-wrap gap-3">
+          <button v-for="(photo, index) in activeForm.photos" :key="photo.id" type="button" class="rounded border px-3 py-2 text-sm text-teal-700" @click="openPhoto(photo)">查看照片 {{ index + 1 }}</button>
+          <p v-if="!activeForm.photos.length" class="text-sm text-gray-500">未附照片</p>
+        </div>
+      </section>
       <div v-if="activeRecord?.timestamp" class="mt-3 text-right text-xs text-gray-500">
         最後儲存：{{ formatDateTime(activeRecord.timestamp) }}
       </div>
@@ -659,12 +699,12 @@ async function submitInspection() {
         @click="submitInspection"
       >
         <LucideLoader2 v-if="submitting" class="mr-2 inline h-4 w-4 animate-spin" />
-        儲存{{ activeInspection === 'initial' ? '初檢' : '複檢' }}紀錄
+        儲存{{ activeLabel }}紀錄
       </button>
     </template>
 
     <div
-      v-if="resetTarget"
+      v-if="resetTarget !== null"
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       role="dialog"
       aria-modal="true"
@@ -680,7 +720,7 @@ async function submitInspection() {
           </span>
           <div>
             <h2 id="reset-safety-title" class="text-lg font-semibold text-gray-900">
-              確定要修改{{ resetTarget === 'initial' ? '初檢' : '複檢' }}嗎？
+              確定要修改{{ inspectionLabel(resetTarget) }}嗎？
             </h2>
             <p class="mt-2 text-sm leading-6 text-gray-600">
               確認後會保留原本的檢查內容並開放調整，但申請單位與場務的原簽名都會清除。
