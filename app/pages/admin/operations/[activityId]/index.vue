@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
+import type { ApplicationSupplement } from '~~/shared/types/application-supplement'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
 
 definePageMeta({ layout: 'admin' })
@@ -17,7 +18,7 @@ interface ActivityAttachment {
   missing?: boolean
 }
 
-interface ActivityDetail {
+interface ActivityDetail extends ApplicationSupplement {
   id: string
   activityName?: string
   organizationName?: string
@@ -479,30 +480,33 @@ async function downloadLicensePlates() {
         </div>
       </section>
 
-      <section>
-        <h2 class="mb-3 text-base font-semibold text-gray-900">下載項目</h2>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <button
-            type="button"
-            class="rounded-lg border border-gray-200 bg-white p-5 text-left shadow-sm transition-all hover:border-teal-200 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-gray-200 disabled:hover:shadow-sm"
-            :disabled="!hasLicensePlates"
-            @click="downloadLicensePlates"
-          >
-            <LucideDownload class="h-6 w-6 text-teal-600" />
-            <h3 class="mt-3 font-semibold text-gray-900">下載車輛車牌資料</h3>
-            <p class="mt-1 text-sm text-gray-500">
-              {{ hasLicensePlates ? `共 ${licensePlateRows.length} 筆車牌資料` : '尚無已填寫車牌資料' }}
-            </p>
-            <div v-if="hasLicensePlates" class="mt-2 space-y-0.5 text-xs text-gray-500">
-              <p>車輛負責人員：{{ vehicleContact.responsiblePerson || '-' }}</p>
-              <p>聯絡電話：{{ vehicleContact.contactPhone || '-' }}</p>
-            </div>
-            <p v-if="hasLicensePlates && licensePlateUpdatedAt" class="mt-1 text-xs text-gray-400">
-              最後更新：{{ licensePlateUpdatedAtText }}
-            </p>
-          </button>
-        </div>
-      </section>
+      <ApplicationSupplementCards
+        :key="activityId"
+        title="下載項目"
+        :activity-name="activity.activityName"
+        :inspection="activity.inspection"
+        :faq="activity.faq"
+      >
+        <button
+          type="button"
+          class="rounded-lg border border-gray-200 bg-white p-5 text-left shadow-sm transition-all hover:border-teal-200 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-gray-200 disabled:hover:shadow-sm"
+          :disabled="!hasLicensePlates"
+          @click="downloadLicensePlates"
+        >
+          <LucideDownload class="h-6 w-6 text-teal-600" />
+          <h3 class="mt-3 font-semibold text-gray-900">下載車輛車牌資料</h3>
+          <p class="mt-1 text-sm text-gray-500">
+            {{ hasLicensePlates ? `共 ${licensePlateRows.length} 筆車牌資料` : '尚無已填寫車牌資料' }}
+          </p>
+          <div v-if="hasLicensePlates" class="mt-2 space-y-0.5 text-xs text-gray-500">
+            <p>車輛負責人員：{{ vehicleContact.responsiblePerson || '-' }}</p>
+            <p>聯絡電話：{{ vehicleContact.contactPhone || '-' }}</p>
+          </div>
+          <p v-if="hasLicensePlates && licensePlateUpdatedAt" class="mt-1 text-xs text-gray-400">
+            最後更新：{{ licensePlateUpdatedAtText }}
+          </p>
+        </button>
+      </ApplicationSupplementCards>
 
       <OperationItems
         :activity-id="activityId"

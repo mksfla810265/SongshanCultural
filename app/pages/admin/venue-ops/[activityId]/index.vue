@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
-import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
+import type { ApplicationSupplement } from '~~/shared/types/application-supplement'
 import type { CoordinationMeetingRecord } from '~~/shared/types/coordination-meeting'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
 
@@ -26,7 +26,7 @@ interface ActivityAssignment {
   } | null
 }
 
-interface ActivityDetail {
+interface ActivityDetail extends ApplicationSupplement {
   id: string
   activityName?: string
   organizationName?: string
@@ -47,18 +47,6 @@ interface ActivityDetail {
     name?: string | null
     phone?: string | null
   } | null
-  vehicle?: {
-    responsiblePerson?: string | null
-    contactPhone?: string | null
-    licensePlates?: Array<string | {
-      plateNumber?: string
-    }>
-    updatedAt?: string | null
-  }
-  vehicleUpdatedAt?: string | null
-  licensePlates?: Array<string | {
-    plateNumber?: string
-  }>
   caseProgress?: ActivityCaseProgress
   fireProtectionPlanExempt?: boolean
   fireIsolation?: {
@@ -75,25 +63,6 @@ interface ActivityDetail {
   attachmentsPurgeMessage?: string | null
   assignments?: ActivityAssignment[]
   coordinationMeetings?: CoordinationMeetingRecord[]
-}
-
-type LicensePlateSource = Array<string | {
-  plateNumber?: string
-}>
-
-interface VehicleSection {
-  responsiblePerson?: string | null
-  contactPhone?: string | null
-  licensePlates?: LicensePlateSource
-  updatedAt?: string | null
-  updated_at?: string | null
-}
-
-interface VehicleSectionPayload extends VehicleSection {
-  vehicle?: VehicleSection
-  data?: VehicleSection | {
-    vehicle?: VehicleSection
-  }
 }
 
 interface PersonnelEntry {
@@ -127,10 +96,6 @@ const { data: activity, status, error } = useFetch<ActivityDetail>(
   computed(() => `/api/admin/venue-ops/activities/${activityId.value}`),
 )
 
-const { data: vehicleSection } = useFetch<VehicleSectionPayload>(
-  computed(() => `/api/applications/${activityId.value}/vehicle`),
-)
-
 const { data: personnelSection } = useFetch<PersonnelSectionPayload>(
   computed(() => `/api/applications/${activityId.value}/personnel`),
 )
@@ -152,55 +117,9 @@ const personnelRows = computed(() => {
     .filter((entry) => entry.name || entry.phone || entry.responsibility)
 })
 
-const licensePlateRows = computed(() => normalizeLicensePlates(getLicensePlateSource()))
-
-const vehicleContact = computed(() => {
-  const vehiclePayload = vehicleSection.value
-  const vehicleData = vehiclePayload?.data
-
-  return {
-    responsiblePerson: (
-      activity.value?.vehicle?.responsiblePerson
-      ?? vehiclePayload?.responsiblePerson
-      ?? vehiclePayload?.vehicle?.responsiblePerson
-      ?? vehicleData?.responsiblePerson
-      ?? vehicleData?.vehicle?.responsiblePerson
-      ?? ''
-    ).trim(),
-    contactPhone: (
-      activity.value?.vehicle?.contactPhone
-      ?? vehiclePayload?.contactPhone
-      ?? vehiclePayload?.vehicle?.contactPhone
-      ?? vehicleData?.contactPhone
-      ?? vehicleData?.vehicle?.contactPhone
-      ?? ''
-    ).trim(),
-  }
-})
-
-const hasLicensePlates = computed(() => licensePlateRows.value.length > 0)
-
-const licensePlateUpdatedAt = computed(() =>
-  activity.value?.vehicleUpdatedAt
-  ?? activity.value?.vehicle?.updatedAt
-  ?? vehicleSection.value?.updatedAt
-  ?? vehicleSection.value?.updated_at
-  ?? vehicleSection.value?.vehicle?.updatedAt
-  ?? vehicleSection.value?.vehicle?.updated_at
-  ?? null,
-)
-
-const licensePlateUpdatedAtText = computed(() => formatDateTime(licensePlateUpdatedAt.value))
-
 function dateRange(start?: string, end?: string) {
   if (!start && !end) return '-'
   return `${start || '-'} ~ ${end || '-'}`
-}
-
-function formatDateTime(value?: string | null) {
-  if (!value) return '-'
-  const date = dayjs(value)
-  return date.isValid() ? date.format('YYYY/MM/DD HH:mm') : '-'
 }
 
 function formatSize(bytes?: number) {
@@ -249,73 +168,6 @@ function assigneeNames(activityDetail?: ActivityDetail | null) {
     .filter((name): name is string => Boolean(name)) ?? []
 
   return [...new Set(names)].join('、') || '尚未指派'
-}
-
-function getLicensePlateSource(): LicensePlateSource | undefined {
-  const vehiclePayload = vehicleSection.value
-  const vehicleData = vehiclePayload?.data
-
-  return activity.value?.vehicle?.licensePlates
-    ?? activity.value?.licensePlates
-    ?? vehiclePayload?.licensePlates
-    ?? vehiclePayload?.vehicle?.licensePlates
-    ?? vehicleData?.licensePlates
-    ?? vehicleData?.vehicle?.licensePlates
-}
-
-function normalizeLicensePlates(value: LicensePlateSource | undefined) {
-  if (!Array.isArray(value)) return []
-
-  return value
-    .map((item) => {
-      if (typeof item === 'string') return item.trim()
-      return item?.plateNumber?.trim() ?? ''
-    })
-    .filter(Boolean)
-}
-
-async function downloadLicensePlates() {
-  if (!hasLicensePlates.value || import.meta.server) return
-
-  const XLSX = await import('xlsx')
-  const rows = [
-    ['car_plate_number'],
-    ...licensePlateRows.value.map(plate => [plate]),
-  ]
-  const worksheet = XLSX.utils.aoa_to_sheet(rows)
-  worksheet['!cols'] = [
-    { wch: 20 },
-  ]
-  const workbook = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(workbook, worksheet, 'license_plates')
-  const contactWorksheet = XLSX.utils.aoa_to_sheet([
-    ['responsible_person', vehicleContact.value.responsiblePerson],
-    ['contact_phone', vehicleContact.value.contactPhone],
-  ])
-  contactWorksheet['!cols'] = [
-    { wch: 22 },
-    { wch: 24 },
-  ]
-  XLSX.utils.book_append_sheet(workbook, contactWorksheet, 'contact_info')
-  const data = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' })
-  const blob = new Blob([data], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  const filenameParts = [
-    activity.value?.organizationName,
-    activity.value?.activityName,
-    'car_plates',
-    licensePlateUpdatedAt.value ? dayjs(licensePlateUpdatedAt.value).format('YYYYMMDD_HHmm') : null,
-  ].filter(Boolean)
-
-  link.href = url
-  link.download = `${filenameParts.join('_').replace(/[\\/:*?"<>|]/g, '_')}.xlsx`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(url)
 }
 
 </script>
@@ -503,30 +355,12 @@ async function downloadLicensePlates() {
         :attachments-purge-message="activity.attachmentsPurgeMessage"
       />
 
-      <section>
-        <h2 class="mb-3 text-base font-semibold text-gray-900">下載項目</h2>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <button
-            type="button"
-            class="rounded-lg border border-gray-200 bg-white p-5 text-left shadow-sm transition-all hover:border-teal-200 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-gray-200 disabled:hover:shadow-sm"
-            :disabled="!hasLicensePlates"
-            @click="downloadLicensePlates"
-          >
-            <LucideDownload class="h-6 w-6 text-teal-600" />
-            <h3 class="mt-3 font-semibold text-gray-900">下載車輛車牌資料</h3>
-            <p class="mt-1 text-sm text-gray-500">
-              {{ hasLicensePlates ? `共 ${licensePlateRows.length} 筆車牌資料` : '尚無已填寫車牌資料' }}
-            </p>
-            <div v-if="hasLicensePlates" class="mt-2 space-y-0.5 text-xs text-gray-500">
-              <p>車輛負責人員：{{ vehicleContact.responsiblePerson || '-' }}</p>
-              <p>聯絡電話：{{ vehicleContact.contactPhone || '-' }}</p>
-            </div>
-            <p v-if="hasLicensePlates && licensePlateUpdatedAt" class="mt-1 text-xs text-gray-400">
-              最後更新：{{ licensePlateUpdatedAtText }}
-            </p>
-          </button>
-        </div>
-      </section>
+      <ApplicationSupplementCards
+        :key="activityId"
+        :activity-name="activity.activityName"
+        :inspection="activity.inspection"
+        :faq="activity.faq"
+      />
 
       <OperationItems
         :activity-id="activityId"
