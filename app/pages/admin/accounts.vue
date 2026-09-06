@@ -338,16 +338,23 @@ async function toggleActive(user: StaffUser, checked: boolean) {
             </span>
             <span class="min-w-8">{{ staffUser.isActive ? '啟用' : '停用' }}</span>
           </label>
-          <div class="flex flex-col gap-2">
+          <div class="flex w-fit flex-col gap-2">
             <button
               type="button"
-              class="inline-flex w-fit items-center justify-center gap-2 rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              class="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
               @click="openEditModal(staffUser)"
             >
               <LucideShieldCheck class="h-4 w-4" />
-            編輯權限
+              編輯權限
             </button>
-            <button type="button" class="w-fit rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50" @click="openResetModal(staffUser)">重置密碼</button>
+            <button
+              type="button"
+              class="inline-flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              @click="openResetModal(staffUser)"
+            >
+              <LucideRotateCcw class="h-4 w-4" />
+              重置密碼
+            </button>
           </div>
         </div>
 
