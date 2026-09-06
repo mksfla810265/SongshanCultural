@@ -41,8 +41,6 @@ const inspectionGroups: Array<{
       { key: 'equipmentPickupTime', label: '領取設備時間' },
       { key: 'powerConnectionTime', label: '接電時間' },
       { key: 'networkConnectionTime', label: '接網路時間' },
-      { key: 'adPublishTime', label: '上刊時間' },
-      { key: 'adPublishLocation', label: '上刊位置', text: true },
     ],
   },
   {
@@ -56,8 +54,6 @@ const inspectionGroups: Array<{
     fields: [
       { key: 'networkDisconnectTime', label: '斷網路時間' },
       { key: 'powerDisconnectTime', label: '斷電時間' },
-      { key: 'adUnpublishTime', label: '下刊時間' },
-      { key: 'adUnpublishLocation', label: '下刊位置', text: true },
       { key: 'equipmentReturnTime', label: '歸還設備時間' },
       { key: 'venueReturnTime', label: '場地點回時間' },
     ],

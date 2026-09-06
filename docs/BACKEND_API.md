@@ -694,13 +694,9 @@ POST /applications/{id}/copy
   equipmentPickupTime?: string
   powerConnectionTime?: string      // 最早 10:00
   networkConnectionTime?: string    // 最早 10:00
-  adPublishTime?: string
-  adPublishLocation?: string
   safetyInspectionTime?: string     // 約 30 分鐘
   networkDisconnectTime?: string
   powerDisconnectTime?: string
-  adUnpublishTime?: string
-  adUnpublishLocation?: string
   equipmentReturnTime?: string
   venueReturnTime?: string          // 最晚 22:00
 }

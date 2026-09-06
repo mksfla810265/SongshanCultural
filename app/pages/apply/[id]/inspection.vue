@@ -18,10 +18,6 @@ const hasOutdoor = computed(() => {
   return app?.outdoor?.hasOutdoorInstallations === 'yes'
 })
 
-const hasAdSlot = computed(() => {
-  return false
-})
-
 const validationSchema = toTypedSchema(createInspectionSchema())
 
 const emptyInspectionValues: InspectionForm = {
@@ -30,13 +26,9 @@ const emptyInspectionValues: InspectionForm = {
   equipmentPickupTime: '',
   powerConnectionTime: '',
   networkConnectionTime: '',
-  adPublishTime: '',
-  adPublishLocation: '',
   safetyInspectionTime: '',
   networkDisconnectTime: '',
   powerDisconnectTime: '',
-  adUnpublishTime: '',
-  adUnpublishLocation: '',
   equipmentReturnTime: '',
   venueReturnTime: '',
 }
@@ -47,11 +39,9 @@ const dateTimeFields = new Set<keyof InspectionForm>([
   'equipmentPickupTime',
   'powerConnectionTime',
   'networkConnectionTime',
-  'adPublishTime',
   'safetyInspectionTime',
   'networkDisconnectTime',
   'powerDisconnectTime',
-  'adUnpublishTime',
   'equipmentReturnTime',
   'venueReturnTime',
 ])
@@ -101,13 +91,9 @@ const outdoorHandoverTime = useField<string>('outdoorHandoverTime')
 const equipmentPickupTime = useField<string>('equipmentPickupTime')
 const powerConnectionTime = useField<string>('powerConnectionTime')
 const networkConnectionTime = useField<string>('networkConnectionTime')
-const adPublishTime = useField<string>('adPublishTime')
-const adPublishLocation = useField<string>('adPublishLocation')
 const safetyInspectionTime = useField<string>('safetyInspectionTime')
 const networkDisconnectTime = useField<string>('networkDisconnectTime')
 const powerDisconnectTime = useField<string>('powerDisconnectTime')
-const adUnpublishTime = useField<string>('adUnpublishTime')
-const adUnpublishLocation = useField<string>('adUnpublishLocation')
 const equipmentReturnTime = useField<string>('equipmentReturnTime')
 const venueReturnTime = useField<string>('venueReturnTime')
 
@@ -117,11 +103,9 @@ const inspectionProgressData = computed(() => ({
   equipmentPickupTime: values.equipmentPickupTime,
   powerConnectionTime: values.powerConnectionTime,
   networkConnectionTime: values.networkConnectionTime,
-  adPublishTime: values.adPublishTime,
   safetyInspectionTime: values.safetyInspectionTime,
   networkDisconnectTime: values.networkDisconnectTime,
   powerDisconnectTime: values.powerDisconnectTime,
-  adUnpublishTime: values.adUnpublishTime,
   equipmentReturnTime: values.equipmentReturnTime,
   venueReturnTime: values.venueReturnTime,
 }))
@@ -235,22 +219,6 @@ const onSubmit = handleSubmit(async (formValues) => {
             />
           </FormField>
 
-          <template v-if="hasAdSlot">
-            <FormField label="上刊時間" name="adPublishTime" help-text="有付費宣傳版位時可填寫">
-              <FormDateTimeInput
-                v-model="adPublishTime.value.value"
-              />
-            </FormField>
-
-            <FormField label="上刊位置" name="adPublishLocation">
-              <input
-                v-model="adPublishLocation.value.value"
-                type="text"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                placeholder="請輸入上刊位置"
-              />
-            </FormField>
-          </template>
         </div>
       </FormSection>
 
@@ -277,23 +245,6 @@ const onSubmit = handleSubmit(async (formValues) => {
               v-model="powerDisconnectTime.value.value"
             />
           </FormField>
-
-          <template v-if="hasAdSlot">
-            <FormField label="下刊時間" name="adUnpublishTime">
-              <FormDateTimeInput
-                v-model="adUnpublishTime.value.value"
-              />
-            </FormField>
-
-            <FormField label="下刊位置" name="adUnpublishLocation">
-              <input
-                v-model="adUnpublishLocation.value.value"
-                type="text"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                placeholder="請輸入下刊位置"
-              />
-            </FormField>
-          </template>
 
           <FormField label="歸還設備時間" name="equipmentReturnTime">
             <FormDateTimeInput
