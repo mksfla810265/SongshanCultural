@@ -4,6 +4,7 @@ import type { ApplicationWorkflowHistory } from '~~/shared/types/application-wor
 
 const props = defineProps<{
   history?: ApplicationWorkflowHistory | null
+  showActor?: boolean
 }>()
 
 const blockLabels = new Map(
@@ -59,7 +60,7 @@ function eventClass(type: string) {
             <time class="shrink-0 text-xs text-gray-500">{{ formatDateTime(event.occurredAt) }}</time>
           </div>
           <p class="mt-1 text-sm text-gray-600">{{ event.description }}</p>
-          <p v-if="event.actor?.name" class="mt-2 text-xs text-gray-400">操作人員：{{ event.actor.name }}</p>
+          <p v-if="props.showActor !== false && event.actor?.name" class="mt-2 text-xs text-gray-400">操作人員：{{ event.actor.name }}</p>
 
           <div v-if="event.blocks.length" class="mt-3 flex flex-wrap gap-1.5">
             <span

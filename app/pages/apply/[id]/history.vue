@@ -48,7 +48,7 @@ const statusClass = computed(() => {
         </div>
       </div>
 
-      <ApplicationHistoryTimeline :history="history" />
+      <ApplicationHistoryTimeline :history="history" :show-actor="false" />
     </template>
   </div>
 </template>
