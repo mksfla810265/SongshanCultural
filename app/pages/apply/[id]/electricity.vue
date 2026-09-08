@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { buildDeviceEstimates, deviceLabel } from '~~/shared/utils/power-estimates'
 import { useForm, useField, useFieldArray } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { electricitySchema, type ElectricityForm, type PowerEstimate } from '~~/shared/schemas'
@@ -13,6 +14,7 @@ import { calculateElectricityCompletionPercent } from '~~/shared/utils/electrici
 import type { FileInfo } from '~/components/form/FileUpload.vue'
 
 interface VenuePowerSupply {
+  sourceKey: string
   id: string
   type: 'power_supply_panel' | 'power_supply_box' | 'outlet' | string
   equipmentName: string
@@ -106,25 +108,32 @@ function hasLargeAmericanQuickConnector(group: VenuePowerSupplyGroup | undefined
     ?? false
 }
 
-function buildExpectedPowerEstimates(saved: PowerEstimate[] = []) {
-  return getSelectedVenueIds()
-    .filter(venueId => hasLargeAmericanQuickConnector(getPowerSupplyGroup(venueId)))
-    .map((venueId) => {
-      const savedForVenue = saved.filter(item =>
-        normalizeVenueId(item.venueId) === normalizeVenueId(venueId),
-      )
-      const savedItem = savedForVenue[0]
+function buildExpectedPowerEstimates(saved: PowerEstimate[] = []): PowerEstimate[] {
+  if (!powerSupplyData.value) return saved
+  return buildDeviceEstimates(
+    (powerSupplyData.value.venues ?? []).filter(group => getSelectedVenueIds().includes(normalizeVenueId(group.venueId))),
+    saved,
+  )
+}
 
-      return {
-        key: venueId,
-        venueId,
-        venueName: getPowerSupplyGroup(venueId)?.venueName || getVenueName(venueId),
-        breakerAmps: savedItem?.breakerAmps,
-        phaseR: savedItem?.phaseR,
-        phaseS: savedItem?.phaseS,
-        phaseT: savedItem?.phaseT,
-      }
-    })
+function estimateDeviceLabel(venue: VenuePowerSupplyGroup, estimate: PowerEstimate) {
+  const index = venue.supplies.filter(s => s.connector?.trim() === LARGE_AMERICAN_QUICK_CONNECTOR)
+    .findIndex(s => s.sourceKey === estimate.sourceKey)
+  return index < 0 ? '舊場地預估，尚未指定設備' : deviceLabel(index)
+}
+
+function assignLegacyEstimate(index: number, event: Event) {
+  const sourceKey = (event.target as HTMLSelectElement).value
+  const legacy = values.powerEstimates?.[index]
+  if (!legacy || !sourceKey) return
+  const target = values.powerEstimates?.find(item => item.venueId === legacy.venueId && item.sourceKey === sourceKey)
+  if (!target || [target.breakerAmps, target.phaseR, target.phaseS, target.phaseT].some(v => v != null)) {
+    notificationStore.add('warning', '無法指定', '目標設備已有填寫資料，請先確認並清空後再指定。')
+    return
+  }
+  setFieldValue('powerEstimates', (values.powerEstimates ?? []).filter((_, i) => i !== index).map(item =>
+    item === target ? { ...item, breakerAmps: legacy.breakerAmps, phaseR: legacy.phaseR, phaseS: legacy.phaseS, phaseT: legacy.phaseT } : item,
+  ))
 }
 
 function normalizeElectricityValues(input: unknown): ElectricityForm {
@@ -158,7 +167,7 @@ function normalizeElectricityValues(input: unknown): ElectricityForm {
   }
 }
 
-function normalizeNumber(value: unknown) {
+function normalizeNumber<T>(value: T) {
   return value === '' || value === null ? undefined : value
 }
 
@@ -175,10 +184,10 @@ function cleanElectricityPayload(data: ElectricityForm): ElectricityForm {
     phaseT: normalizeNumber(data.phaseT) as number | undefined,
     powerEstimates: (data.powerEstimates ?? []).map(item => ({
       ...item,
-      breakerAmps: normalizeNumber(item.breakerAmps) as number | undefined,
-      phaseR: normalizeNumber(item.phaseR) as number | undefined,
-      phaseS: normalizeNumber(item.phaseS) as number | undefined,
-      phaseT: normalizeNumber(item.phaseT) as number | undefined,
+      breakerAmps: normalizeNumber(item.breakerAmps) ?? null,
+      phaseR: normalizeNumber(item.phaseR) ?? null,
+      phaseS: normalizeNumber(item.phaseS) ?? null,
+      phaseT: normalizeNumber(item.phaseT) ?? null,
     })),
     equipment24Hour: data.equipment24Hour?.trim() ?? '',
     outdoorEquipment: data.outdoorEquipment?.trim() ?? '',
@@ -350,17 +359,14 @@ function parseAvailableAmps(value: string | null | undefined) {
   return Number.isFinite(amps) ? amps : undefined
 }
 
-function getVenueMaxAvailableAmps(venue: VenuePowerSupplyGroup) {
-  const availableAmps = venue.supplies
-    .map(supply => parseAvailableAmps(supply.maxAvailablePower))
-    .filter((amps): amps is number => amps !== undefined)
-
-  return availableAmps.length > 0 ? Math.max(...availableAmps) : undefined
+function getDeviceMaxAvailableAmps(venue: VenuePowerSupplyGroup, estimate: PowerEstimate) {
+  return parseAvailableAmps(venue.supplies.find(s => s.sourceKey === estimate.sourceKey)?.maxAvailablePower)
 }
 
 function validatePowerEstimateBreaker(index: number, venue: VenuePowerSupplyGroup) {
   const breakerAmps = values.powerEstimates?.[index]?.breakerAmps
-  const maxAvailableAmps = getVenueMaxAvailableAmps(venue)
+  const estimate = values.powerEstimates?.[index]
+  const maxAvailableAmps = estimate ? getDeviceMaxAvailableAmps(venue, estimate) : undefined
   if (isMissingNumber(breakerAmps) || maxAvailableAmps === undefined) return
   if (Number(breakerAmps) <= maxAvailableAmps) return
 
@@ -523,31 +529,6 @@ function getElectricityValidationMessages(data: ElectricityForm) {
     if (!payload.electricianLicenseFileId) electricianMissing.push('證明文件')
     if (electricianMissing.length > 0) {
       messages.push(`電氣技師資料：${formatItems(electricianMissing)}。`)
-    }
-
-    const powerEstimateMessages = (payload.powerEstimates ?? [])
-      .map((item, index) => {
-        const missingBreaker = isMissingNumber(item.breakerAmps)
-        const missingPhases = phaseDefinitions
-          .filter(phase => isMissingNumber(item[phase.key]))
-          .map(phase => phase.label)
-
-        const missingFields = [
-          ...(missingBreaker ? ['預計配置無熔絲開關規格'] : []),
-          ...missingPhases,
-        ]
-
-        return missingFields.length > 0
-          ? `- ${getPowerEstimateLabel(item, index)}：${formatItems(missingFields)}`
-          : ''
-      })
-      .filter(Boolean)
-
-    if (powerEstimateMessages.length > 0) {
-      messages.push([
-        '預計配置無熔絲開關規格：請補齊下列場地的各相預估電力。',
-        ...powerEstimateMessages,
-      ].join('\n'))
     }
   }
 
@@ -887,25 +868,29 @@ const onSubmit = handleSubmit(
 
                   <div class="overflow-hidden rounded-xl border border-teal-200 bg-gradient-to-br from-teal-50/80 to-white">
                     <div class="border-b border-teal-100 px-4 py-4 sm:px-5">
-                      <h4 class="text-sm font-bold text-gray-900">請填寫以下預估用電量</h4>
+                      <h4 class="text-sm font-bold text-gray-900">預估用電量（以下欄位皆為選填）</h4>
                     </div>
 
                     <div
                       v-for="({ estimate, index }) in getVenuePowerEstimates(venue.venueId)"
                       :key="estimate.key"
-                      class="space-y-4 p-4 sm:p-5"
+                      class="space-y-4 border-b border-teal-100 p-4 last:border-b-0 sm:p-5"
                     >
+                      <h5 class="font-bold text-teal-900">{{ estimateDeviceLabel(venue, estimate) }}<span v-if="estimate.sourceKey">（上限 {{ getDeviceMaxAvailableAmps(venue, estimate) ?? '未提供' }} A）</span></h5>
+                      <select v-if="!estimate.sourceKey" class="rounded border p-2" aria-label="指定舊預估的電源設備" @change="assignLegacyEstimate(index, $event)">
+                        <option value="">請選擇要套用的設備</option>
+                        <option v-for="supply in venue.supplies.filter(s => s.connector?.trim() === LARGE_AMERICAN_QUICK_CONNECTOR)" :key="supply.sourceKey" :value="supply.sourceKey">{{ supply.supplyLabel }}</option>
+                      </select>
                       <FormField
                         label="預計配置無熔絲開關規格"
                         :name="`powerEstimates[${index}].breakerAmps`"
-                        required
                       >
                         <div class="relative max-w-sm">
                           <input
                             :value="estimate.breakerAmps ?? ''"
                             type="number"
                             min="0"
-                            :max="getVenueMaxAvailableAmps(venue)"
+                            :max="getDeviceMaxAvailableAmps(venue, estimate)"
                             step="0.1"
                             class="w-full rounded-lg border border-gray-300 px-3 py-2.5 pr-10 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                             placeholder="請填寫無熔絲開關規格"
@@ -922,7 +907,6 @@ const onSubmit = handleSubmit(
                           :key="phase.key"
                           :label="phase.label"
                           :name="`powerEstimates[${index}].${phase.key}`"
-                          required
                         >
                           <div class="relative">
                             <input

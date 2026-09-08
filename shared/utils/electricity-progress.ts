@@ -35,12 +35,6 @@ function hasText(value: unknown) {
   return typeof value === 'string' && value.trim().length > 0
 }
 
-function hasNumber(value: unknown) {
-  if (value === '' || value === null || value === undefined) return false
-  const numericValue = typeof value === 'number' ? value : Number(value)
-  return Number.isFinite(numericValue) && numericValue >= 0
-}
-
 function hasPositiveNumber(value: unknown) {
   if (value === '' || value === null || value === undefined) return false
   const numericValue = typeof value === 'number' ? value : Number(value)
@@ -64,12 +58,6 @@ export function calculateElectricityCompletionPercent(
       hasText(data.electricianName),
       hasText(data.electricianPhone),
       hasText(data.electricianLicenseFileId),
-      ...(data.powerEstimates ?? []).flatMap(item => [
-        hasNumber(item.breakerAmps),
-        hasNumber(item.phaseR),
-        hasNumber(item.phaseS),
-        hasNumber(item.phaseT),
-      ]),
     )
   }
 

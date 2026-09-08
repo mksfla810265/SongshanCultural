@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { getVenueById } from '~~/shared/constants/venues'
+import { buildDeviceEstimates, type DeviceEstimate } from '~~/shared/utils/power-estimates'
 import { areFireIsolationSchedulesComplete } from '~~/shared/utils/fire-isolation-progress'
 import { isFireProtectionPlanExempt } from '~~/shared/utils/fire-protection-progress'
 import { vehicleRuleKeys } from '~~/shared/utils/vehicle-progress'
@@ -37,9 +38,12 @@ interface SubmitApplicationResponse {
 }
 
 interface ElectricityVenueCapability {
+  venueId: string
+  venueName?: string
   hasLargeAmericanQuickConnector?: boolean
   hasWallOutlet?: boolean
   supplies?: Array<{
+    sourceKey: string
     type?: string
     connector?: string | null
   }>
@@ -320,10 +324,9 @@ function completePersonnel(value: unknown) {
 
 function formatPowerEstimates(value: unknown) {
   if (!Array.isArray(value)) return ''
-  return value.map((estimate) => {
-    if (!isRecord(estimate)) return ''
+  return buildDeviceEstimates(venuePowerData.value?.venues ?? [], value.filter(isRecord) as DeviceEstimate[]).map((estimate) => {
     const venueName = String(estimate.venueName ?? getVenueById(String(estimate.venueId ?? ''))?.name ?? estimate.venueId ?? '')
-    return `${venueName}｜無熔絲開關 ${estimate.breakerAmps ?? '—'} A｜R 相 ${estimate.phaseR ?? '—'} A｜S 相 ${estimate.phaseS ?? '—'} A｜T 相 ${estimate.phaseT ?? '—'} A`
+    return `${venueName}｜${estimate.label}｜無熔絲開關 ${estimate.breakerAmps ?? '—'} A｜R 相 ${estimate.phaseR ?? '—'} A｜S 相 ${estimate.phaseS ?? '—'} A｜T 相 ${estimate.phaseT ?? '—'} A`
   }).filter(Boolean).join('\n')
 }
 
@@ -332,7 +335,7 @@ function completePowerEstimates(value: unknown) {
   return value.every(estimate =>
     isRecord(estimate)
     && [estimate.breakerAmps, estimate.phaseR, estimate.phaseS, estimate.phaseT].every((value) => {
-      if (value === '' || value === null || value === undefined) return false
+      if (value === '' || value === null || value === undefined) return true
       const number = Number(value)
       return Number.isFinite(number) && number >= 0
     }),
@@ -665,7 +668,7 @@ const sectionDefinitions: PreviewSectionDefinition[] = [
       { key: 'electricianName', label: '電氣技師姓名', required: () => electricityCapabilities.value.requiresElectricianAndPowerEstimates, visible: visibleWhen('needsElectricity', true) },
       { key: 'electricianPhone', label: '電氣技師聯絡電話', required: () => electricityCapabilities.value.requiresElectricianAndPowerEstimates, visible: visibleWhen('needsElectricity', true) },
       { key: 'electricianLicenseFileId', label: '電氣技師證明文件', kind: 'file', required: () => electricityCapabilities.value.requiresElectricianAndPowerEstimates, visible: visibleWhen('needsElectricity', true) },
-      { key: 'powerEstimates', label: '各場地三相預估用電量', required: () => electricityCapabilities.value.requiresElectricianAndPowerEstimates, visible: visibleWhen('needsElectricity', true), complete: completePowerEstimates, format: formatPowerEstimates, fullWidth: true },
+      { key: 'powerEstimates', label: '各場地三相預估用電量', required: false, visible: visibleWhen('needsElectricity', true), complete: completePowerEstimates, format: formatPowerEstimates, fullWidth: true },
       { key: 'needs24Hour', label: '是否需要 24 小時用電', kind: 'choice', required: requiredWhen('needsElectricity', true), visible: visibleWhen('needsElectricity', true) },
       { key: 'has24HourBreaker', label: '24 小時用電斷路器確認', kind: 'confirmation', required: requiredWhen('needs24Hour', true), visible: visibleWhen('needs24Hour', true) },
       { key: 'equipment24Hour', label: '24 小時用電設備說明', required: requiredWhen('needs24Hour', true), visible: visibleWhen('needs24Hour', true), fullWidth: true },

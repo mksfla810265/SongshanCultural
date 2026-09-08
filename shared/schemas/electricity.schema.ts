@@ -12,12 +12,13 @@ const optionalString = z.preprocess(
 
 export const powerEstimateSchema = z.object({
   key: z.string(),
+  sourceKey: z.string().nullable().optional(),
   venueId: z.string(),
   venueName: z.string(),
-  breakerAmps: optionalNumber,
-  phaseR: optionalNumber,
-  phaseS: optionalNumber,
-  phaseT: optionalNumber,
+  breakerAmps: z.preprocess(value => value === '' || value == null ? null : value, z.number().finite().nonnegative().nullable().optional()),
+  phaseR: z.preprocess(value => value === '' || value == null ? null : value, z.number().finite().nonnegative().nullable().optional()),
+  phaseS: z.preprocess(value => value === '' || value == null ? null : value, z.number().finite().nonnegative().nullable().optional()),
+  phaseT: z.preprocess(value => value === '' || value == null ? null : value, z.number().finite().nonnegative().nullable().optional()),
 })
 
 export const electricitySchema = z.object({

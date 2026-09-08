@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { buildDeviceEstimates, type PowerDeviceGroup } from '~~/shared/utils/power-estimates'
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 import {
   calculateSmallEquipmentAmps,
@@ -25,6 +26,7 @@ interface ActivityDetail {
 }
 
 interface ApplicantPowerEstimate {
+  sourceKey?: string | null
   key?: string | null
   venueId?: string | null
   venueName?: string | null
@@ -75,6 +77,9 @@ interface PowerRecord {
 }
 
 interface PowerEstimateGroup {
+  key: string
+  sourceKey: string | null
+  label: string
   venueId: string
   venueName: string
   estimate: ApplicantPowerEstimate | null
@@ -158,38 +163,22 @@ const activityVenueText = computed(() => {
   return names.length ? names.join('、') : activity.value?.venueName || missingText
 })
 
+const { data: powerSupplyData } = useFetch<{ venues: PowerDeviceGroup[] }>(
+  computed(() => `/api/applications/${activityId.value}/venue-power-supplies`),
+)
+
 const powerEstimates = computed(() =>
   Array.isArray(electricity.value?.powerEstimates) ? electricity.value.powerEstimates : [],
 )
 
-const powerEstimateGroups = computed<PowerEstimateGroup[]>(() => {
-  const groups = new Map<string, PowerEstimateGroup>()
-
-  requestedVenueIds.value.forEach((venueId) => {
-    groups.set(venueId, {
-      venueId,
-      venueName: getVenueById(venueId)?.name || venueId,
-      estimate: null,
-    })
-  })
-
-  powerEstimates.value.forEach((estimate) => {
-    const venueId = normalizeVenueId(estimate.venueId?.trim() || 'unknown')
-    const existing = groups.get(venueId)
-    if (existing) {
-      existing.estimate ??= estimate
-      return
-    }
-
-    groups.set(venueId, {
-      venueId,
-      venueName: estimate.venueName?.trim() || estimate.venueId?.trim() || missingText,
-      estimate,
-    })
-  })
-
-  return [...groups.values()]
-})
+const powerEstimateGroups = computed<PowerEstimateGroup[]>(() =>
+  buildDeviceEstimates((powerSupplyData.value?.venues ?? []).map(group => ({
+    ...group, venueName: getVenueById(group.venueId)?.name || group.venueId,
+  })), powerEstimates.value).map(estimate => ({
+    key: estimate.key, sourceKey: estimate.sourceKey, label: estimate.label,
+    venueId: estimate.venueId, venueName: estimate.venueName, estimate,
+  })),
+)
 
 const smallEquipment = computed(() =>
   Array.isArray(electricity.value?.smallEquipmentList) ? electricity.value.smallEquipmentList : [],
@@ -366,10 +355,10 @@ const completedSignatureCount = computed(() => [
             <div class="space-y-3 p-4">
               <div
                 v-for="group in powerEstimateGroups"
-                :key="group.venueId"
+                :key="group.key"
                 class="rounded-xl border border-slate-200 p-4"
               >
-                <h4 class="text-sm font-bold text-slate-900">{{ group.venueName }}</h4>
+                <h4 class="text-sm font-bold text-slate-900">{{ group.venueName }}｜{{ group.label }}</h4>
                 <dl class="mt-3">
                   <div class="rounded-lg bg-slate-100 p-3">
                     <dt class="text-xs text-slate-600">預計配置無熔絲開關規格</dt>

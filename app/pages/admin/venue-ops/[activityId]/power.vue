@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { buildDeviceEstimates } from '~~/shared/utils/power-estimates'
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 import {
   calculateSmallEquipmentAmps,
@@ -26,6 +27,7 @@ interface ActivityDetail {
 }
 
 interface ApplicantPowerEstimate {
+  sourceKey?: string | null
   key?: string | null
   venueId?: string | null
   venueName?: string | null
@@ -66,6 +68,9 @@ interface ApplicantElectricity {
 }
 
 interface PowerEstimateGroup {
+  key: string
+  sourceKey: string | null
+  label: string
   venueId: string
   venueName: string
   estimate: ApplicantPowerEstimate | null
@@ -73,20 +78,22 @@ interface PowerEstimateGroup {
 
 interface PowerEstimateUpdatePayload {
   venueId: string
-  breakerAmps: number
-  phaseR: number
-  phaseS: number
-  phaseT: number
+  sourceKey: string
+  breakerAmps: number | null
+  phaseR: number | null
+  phaseS: number | null
+  phaseT: number | null
 }
 
 interface PowerEstimateUpdateResponse extends PowerEstimateUpdatePayload {
   maxAvailableAmps: number
 }
 
-type PowerEstimateField = Exclude<keyof PowerEstimateUpdatePayload, 'venueId'>
+type PowerEstimateField = Exclude<keyof PowerEstimateUpdatePayload, 'venueId' | 'sourceKey'>
 type PowerEstimateInputValue = string | number
 
 interface VenuePowerSupply {
+  sourceKey: string
   connector?: string | null
   maxAvailablePower?: string | null
 }
@@ -115,10 +122,10 @@ type PowerSignatureKey = 'electricianSignature' | 'facilitySignature' | 'applica
 
 const route = useRoute()
 const activityId = computed(() => route.params.activityId as string)
-const applicantDataMissingText = '活動單位未填妥'
-const authStore = useAuthStore()
+const applicantDataMissingText = '未填寫'
 const notificationStore = useNotificationStore()
-const canEditPowerEstimate = computed(() => authStore.roles.includes('venue_ops'))
+const { can } = usePermission()
+const canEditPowerEstimate = computed(() => can('write', 'venue-ops'))
 
 const { data: activity, status: activityStatus, error: activityError } = useFetch<ActivityDetail>(
   computed(() => `/api/admin/venue-ops/activities/${activityId.value}`),
@@ -222,20 +229,9 @@ function parseAvailableAmps(value: string | null | undefined) {
   return Number.isFinite(amps) ? amps : undefined
 }
 
-function maxAvailableAmpsForVenue(venueId: string) {
-  const venue = (powerSupplyData.value?.venues ?? []).find(item =>
-    normalizeVenueId(item.venueId) === normalizeVenueId(venueId),
-  )
-  const supplies = venue?.supplies ?? []
-  if (!supplies.some(supply => supply.connector?.trim() === '大美規快速接頭')) {
-    return undefined
-  }
-
-  const availableAmps = supplies
-    .map(supply => parseAvailableAmps(supply.maxAvailablePower))
-    .filter((amps): amps is number => amps !== undefined)
-
-  return availableAmps.length > 0 ? Math.max(...availableAmps) : undefined
+function maxAvailableAmpsForDevice(venueId: string, sourceKey: string | null) {
+  const venue = powerSupplyData.value?.venues?.find(v => normalizeVenueId(v.venueId) === normalizeVenueId(venueId))
+  return parseAvailableAmps(venue?.supplies?.find(s => s.sourceKey === sourceKey)?.maxAvailablePower)
 }
 
 const powerEstimates = computed(() =>
@@ -303,36 +299,14 @@ const hasApplicantElectricityData = computed(() => {
     ].some(hasValue)
 })
 
-const powerEstimateGroups = computed<PowerEstimateGroup[]>(() => {
-  const groups = new Map<string, PowerEstimateGroup>()
-
-  requestedVenueIds.value.forEach((venueId) => {
-    groups.set(venueId, {
-      venueId,
-      venueName: getVenueById(venueId)?.name || venueId,
-      estimate: null,
-    })
-  })
-
-  powerEstimates.value.forEach((estimate) => {
-    const venueId = normalizeVenueId(estimate.venueId?.trim() || 'unknown')
-    const venueName = estimate.venueName?.trim() || estimate.venueId?.trim() || applicantDataMissingText
-    const existing = groups.get(venueId)
-
-    if (existing) {
-      existing.estimate ??= estimate
-      return
-    }
-
-    groups.set(venueId, {
-      venueId,
-      venueName,
-      estimate,
-    })
-  })
-
-  return [...groups.values()]
-})
+const powerEstimateGroups = computed<PowerEstimateGroup[]>(() =>
+  buildDeviceEstimates((powerSupplyData.value?.venues ?? []).map(group => ({
+    ...group, venueName: getVenueById(group.venueId)?.name || group.venueId,
+  })), powerEstimates.value).map(estimate => ({
+    key: estimate.key, sourceKey: estimate.sourceKey, label: estimate.label,
+    venueId: estimate.venueId, venueName: estimate.venueName, estimate,
+  })),
+)
 
 const hasLegacyPowerEstimate = computed(() => {
   const data = electricity.value
@@ -399,7 +373,7 @@ function canOpenPowerEstimateModal(group: PowerEstimateGroup) {
     && group.estimate
     && powerSupplyStatus.value !== 'pending'
     && !powerSupplyError.value
-    && maxAvailableAmpsForVenue(group.venueId) !== undefined,
+    && maxAvailableAmpsForDevice(group.venueId, group.sourceKey) !== undefined,
   )
 }
 
@@ -456,7 +430,7 @@ function validatePowerEstimateBreaker() {
   if (!group || !rawValue) return
 
   const breakerAmps = Number(rawValue)
-  const maxAvailableAmps = maxAvailableAmpsForVenue(group.venueId)
+  const maxAvailableAmps = maxAvailableAmpsForDevice(group.venueId, group.sourceKey)
   if (!Number.isFinite(breakerAmps) || breakerAmps < 0 || maxAvailableAmps === undefined) return
   if (breakerAmps <= maxAvailableAmps) return
 
@@ -467,29 +441,31 @@ function buildPowerEstimatePayload(): PowerEstimateUpdatePayload | undefined {
   const group = editingPowerEstimateGroup.value
   if (!group) return undefined
 
-  const values = {} as Record<PowerEstimateField, number>
+  const values = {} as Record<PowerEstimateField, number | null>
   for (const field of Object.keys(powerEstimateFieldLabels) as PowerEstimateField[]) {
     const rawValue = powerEstimateInputText(powerEstimateForm[field])
+    if (!rawValue) { values[field] = null; continue }
     const value = Number(rawValue)
-    if (!rawValue || !Number.isFinite(value) || value < 0) {
+    if ( !Number.isFinite(value) || value < 0) {
       powerEstimateFormError.value = `${powerEstimateFieldLabels[field]}必須填寫大於或等於 0 的安培數。`
       return undefined
     }
     values[field] = value
   }
 
-  const maxAvailableAmps = maxAvailableAmpsForVenue(group.venueId)
+  const maxAvailableAmps = maxAvailableAmpsForDevice(group.venueId, group.sourceKey)
   if (maxAvailableAmps === undefined) {
     powerEstimateFormError.value = '目前無法取得場地最大可用電力，請稍後再試。'
     return undefined
   }
-  if (values.breakerAmps > maxAvailableAmps) {
+  if (values.breakerAmps !== null && values.breakerAmps > maxAvailableAmps) {
     clearOverLimitBreaker(group, maxAvailableAmps)
     return undefined
   }
 
   return {
     venueId: group.venueId,
+    sourceKey: group.sourceKey!,
     ...values,
   }
 }
@@ -518,7 +494,7 @@ async function savePowerEstimate() {
     || savingPowerEstimate.value
     || powerSupplyStatus.value === 'pending'
     || powerSupplyError.value
-    || maxAvailableAmpsForVenue(group.venueId) === undefined
+    || maxAvailableAmpsForDevice(group.venueId, group.sourceKey) === undefined
   ) return
 
   powerEstimateFormError.value = ''
@@ -840,20 +816,20 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
               </div>
               <article
                 v-for="group in powerEstimateGroups"
-                :key="group.venueId"
+                :key="group.key"
                 class="overflow-hidden rounded-xl border border-slate-200"
               >
                 <div class="flex items-center justify-between gap-3 bg-slate-50 px-4 py-3">
                   <div class="flex min-w-0 items-center gap-2">
                     <LucideMapPin class="h-4 w-4 shrink-0 text-teal-700" />
-                    <h3 class="truncate text-sm font-bold text-slate-900">{{ group.venueName }}</h3>
+                    <h3 class="truncate text-sm font-bold text-slate-900">{{ group.venueName }}｜{{ group.label }}</h3>
                   </div>
                   <button
                     v-if="canEditPowerEstimate && group.estimate"
                     type="button"
                     class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
                     :disabled="!canOpenPowerEstimateModal(group)"
-                    :title="powerSupplyStatus === 'pending' ? '正在載入場地電力上限' : maxAvailableAmpsForVenue(group.venueId) === undefined ? '此場地沒有可供檢核的最大可用電力資料' : '編輯預估用電量'"
+                    :title="powerSupplyStatus === 'pending' ? '正在載入場地電力上限' : maxAvailableAmpsForDevice(group.venueId, group.sourceKey) === undefined ? '此場地沒有可供檢核的最大可用電力資料' : '編輯預估用電量'"
                     @click="openPowerEstimateModal(group, $event)"
                   >
                     <LucideLoader2 v-if="powerSupplyStatus === 'pending'" class="h-3.5 w-3.5 animate-spin" />
@@ -884,7 +860,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
                     </div>
                   </dl>
                   <p
-                    v-if="canEditPowerEstimate && powerSupplyStatus !== 'pending' && !powerSupplyError && maxAvailableAmpsForVenue(group.venueId) === undefined"
+                    v-if="canEditPowerEstimate && powerSupplyStatus !== 'pending' && !powerSupplyError && maxAvailableAmpsForDevice(group.venueId, group.sourceKey) === undefined"
                     class="mt-3 flex items-start gap-1.5 text-xs leading-5 text-amber-700"
                   >
                     <LucideTriangleAlert class="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -1239,7 +1215,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
             <header class="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
               <div>
                 <h2 id="power-estimate-modal-title" class="text-lg font-bold text-slate-900">編輯預估用電量</h2>
-                <p class="mt-1 text-sm text-slate-500">{{ editingPowerEstimateGroup.venueName }}</p>
+                <p class="mt-1 text-sm text-slate-500">{{ editingPowerEstimateGroup.venueName }}｜{{ editingPowerEstimateGroup.label }}</p>
               </div>
               <button
                 type="button"
@@ -1255,9 +1231,9 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
             <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
               <label class="block" for="power-estimate-breaker-amps">
                 <span class="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-slate-800">
-                  <span>預計配置無熔絲開關規格 <span class="text-red-500">*</span></span>
+                  <span>預計配置無熔絲開關規格（選填）</span>
                   <span class="text-xs font-medium text-sky-700">
-                    場地上限 {{ maxAvailableAmpsForVenue(editingPowerEstimateGroup.venueId) }} A
+                    設備上限 {{ maxAvailableAmpsForDevice(editingPowerEstimateGroup.venueId, editingPowerEstimateGroup.sourceKey) }} A
                   </span>
                 </span>
                 <div class="relative mt-2">
@@ -1268,9 +1244,8 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
                     type="number"
                     inputmode="decimal"
                     min="0"
-                    :max="maxAvailableAmpsForVenue(editingPowerEstimateGroup.venueId)"
+                    :max="maxAvailableAmpsForDevice(editingPowerEstimateGroup.venueId, editingPowerEstimateGroup.sourceKey)"
                     step="any"
-                    required
                     class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-10 text-sm text-slate-900 shadow-sm outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-not-allowed disabled:bg-slate-100"
                     placeholder="請填寫無熔絲開關規格"
                     :disabled="savingPowerEstimate"
@@ -1280,7 +1255,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
                   >
                   <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs font-semibold text-slate-400">A</span>
                 </div>
-                <span id="power-estimate-breaker-help" class="mt-1.5 block text-xs text-slate-500">不可超過此場地的最大可用電力。</span>
+                <span id="power-estimate-breaker-help" class="mt-1.5 block text-xs text-slate-500">填寫時不可超過此設備的最大可用電力。</span>
               </label>
 
               <div class="grid gap-4 sm:grid-cols-3">
@@ -1291,7 +1266,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
                   :for="`power-estimate-${phase.key}`"
                 >
                   <span class="text-sm font-semibold text-slate-800">
-                    {{ phase.label }} <span class="text-red-500">*</span>
+                    {{ phase.label }}（選填）
                   </span>
                   <div class="relative mt-2">
                     <input
@@ -1301,8 +1276,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
                       inputmode="decimal"
                       min="0"
                       step="any"
-                      required
-                      class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-10 text-sm text-slate-900 shadow-sm outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-not-allowed disabled:bg-slate-100"
+                        class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-10 text-sm text-slate-900 shadow-sm outline-none transition focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:cursor-not-allowed disabled:bg-slate-100"
                       :placeholder="phase.label"
                       :disabled="savingPowerEstimate"
                       :aria-invalid="powerEstimateFormError ? 'true' : undefined"

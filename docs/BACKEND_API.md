@@ -558,11 +558,13 @@ POST /applications/{id}/copy
   electricianLicenseFileId?: string
   powerEstimates?: Array<{
     key: string
+    sourceKey?: string | null
     venueId: string
     venueName: string
-    phaseR: number
-    phaseS: number
-    phaseT: number
+    breakerAmps?: number | null
+    phaseR?: number | null
+    phaseS?: number | null
+    phaseT?: number | null
   }>
   needs24Hour: boolean | null
   has24HourBreaker: boolean
@@ -581,7 +583,9 @@ POST /applications/{id}/copy
 }
 ```
 
-`powerEstimates` 於每個有電源設備的場地保存一筆資料，分別記錄 R、S、T 相預估用電量（安培），不再依進場、活動、撤場時段拆分。
+`powerEstimates` 依每台大美規電源設備保存一筆資料，`sourceKey` 對應供電清單的 `source_key`，`key` 為 `${venueId}:${sourceKey}`。四個安培輸入均為選填，空值保存為 `null`，不計入完成百分比。填寫時須為非負數，`breakerAmps` 不得超過該台設備的上限。
+
+單設備場地的舊預估可直接對應；多設備場地沒有 `sourceKey` 的舊預估保留為尚未指定設備，不複製到各台設備。供電清單 API 會回傳 `sourceKey`。場務 `POST /api/admin/venue-ops/{activityId}/power-estimate` 必須提供 `venueId`、`sourceKey`，可獨立新增或修改該台設備的四個選填值；省略或傳入 `null` 會清空該輸入。
 
 自備器材的安培數不另存欄位，前端依每筆 `quantity × wattage ÷ voltage` 即時計算並加總。
 
