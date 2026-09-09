@@ -152,10 +152,23 @@ const form = reactive<VerifyForm>({
 
 const { data: approvedRaw, status: approvedStatus, refresh: refreshApprovedList } = useFetch<ApprovedApplicationItem[]>('/api/applications', {
   query: {
-    status: 'draft,submitted,reviewing,approved',
+    status: 'draft,submitted,reviewing,approved,closed',
     page: 1,
     pageSize: 200,
   },
+})
+
+const statusLabels: Record<string, string> = {
+  draft: '填寫中',
+  submitted: '已送出',
+  reviewing: '審核中',
+  approved: '已核准',
+  rejected: '退回',
+  closed: '已結案',
+}
+const currentApplicationStatus = computed(() => {
+  const application = approvedRaw.value?.find((item) => item.id === form.applicationId)
+  return application ? (statusLabels[application.status] ?? application.status) : '—'
 })
 
 const selectedVenues = computed(() => VENUES.filter((venue) => form.venueIds.includes(venue.id)))
@@ -1293,6 +1306,10 @@ async function deleteActivityUnit() {
           </div>
           <dl class="mt-3 grid gap-2 text-sm">
             <div>
+              <dt class="text-xs text-gray-500">案件狀態</dt>
+              <dd class="mt-0.5 text-gray-700">{{ statusLabels[application.status] ?? application.status }}</dd>
+            </div>
+            <div>
               <dt class="text-xs text-gray-500">建檔時間</dt>
               <dd class="mt-0.5 break-words text-gray-700">{{ formatDateTime(getApprovedTime(application)) }}</dd>
             </div>
@@ -1315,6 +1332,7 @@ async function deleteActivityUnit() {
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">建檔時間</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">申請單位</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動名稱</th>
+              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">案件狀態</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動期間</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">帳號</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">操作</th>
@@ -1330,6 +1348,9 @@ async function deleteActivityUnit() {
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
                 {{ application.basicInfo?.activityName || '-' }}
+              </td>
+              <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
+                {{ statusLabels[application.status] ?? application.status }}
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
                 {{ formatPeriod(application) }}
@@ -1393,6 +1414,10 @@ async function deleteActivityUnit() {
             </div>
 
             <dl class="grid gap-x-8 gap-y-6 px-5 py-6 sm:grid-cols-2 lg:px-6">
+              <div>
+                <dt class="text-sm font-medium text-gray-500">案件狀態</dt>
+                <dd class="mt-1 text-sm font-semibold text-gray-900">{{ currentApplicationStatus }}</dd>
+              </div>
               <div class="sm:col-span-2">
                 <dt class="text-sm font-medium text-gray-500">活動名稱</dt>
                 <dd class="mt-1 text-base font-semibold text-gray-900">{{ displayText(form.activityName) }}</dd>
@@ -1603,6 +1628,10 @@ async function deleteActivityUnit() {
           </div>
 
           <div class="grid gap-5 sm:grid-cols-2">
+            <div v-if="isEditMode" class="sm:col-span-2">
+              <span class="mb-1 block text-sm font-medium text-gray-700">案件狀態</span>
+              <p class="text-sm font-semibold text-gray-900">{{ currentApplicationStatus }}</p>
+            </div>
             <label class="block sm:col-span-2">
               <span class="mb-1 block text-sm font-medium text-gray-700">活動名稱 <span class="text-red-500">*</span></span>
               <input
