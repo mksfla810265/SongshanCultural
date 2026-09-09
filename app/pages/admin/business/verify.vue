@@ -166,10 +166,21 @@ const statusLabels: Record<string, string> = {
   rejected: '退回',
   closed: '已結案',
 }
-const currentApplicationStatus = computed(() => {
-  const application = approvedRaw.value?.find((item) => item.id === form.applicationId)
-  return application ? (statusLabels[application.status] ?? application.status) : '—'
-})
+const statusClasses: Record<string, string> = {
+  draft: 'bg-orange-50 text-orange-700 ring-orange-100',
+  submitted: 'bg-amber-50 text-amber-700 ring-amber-100',
+  reviewing: 'bg-amber-50 text-amber-700 ring-amber-100',
+  approved: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
+  rejected: 'bg-red-50 text-red-700 ring-red-100',
+  closed: 'bg-gray-100 text-gray-700 ring-gray-200',
+}
+function statusBadgeClass(status: string) {
+  return ['inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset',
+    statusClasses[status] ?? 'bg-gray-50 text-gray-600 ring-gray-100']
+}
+const currentApplicationStatus = computed(() =>
+  approvedRaw.value?.find((item) => item.id === form.applicationId)?.status ?? '',
+)
 
 const selectedVenues = computed(() => VENUES.filter((venue) => form.venueIds.includes(venue.id)))
 const selectedIndoorVenues = computed(() => selectedVenues.value.filter((venue) => venue.category === 'indoor'))
@@ -1307,7 +1318,7 @@ async function deleteActivityUnit() {
           <dl class="mt-3 grid gap-2 text-sm">
             <div>
               <dt class="text-xs text-gray-500">案件狀態</dt>
-              <dd class="mt-0.5 text-gray-700">{{ statusLabels[application.status] ?? application.status }}</dd>
+              <dd class="mt-0.5"><span :class="statusBadgeClass(application.status)">{{ statusLabels[application.status] ?? application.status }}</span></dd>
             </div>
             <div>
               <dt class="text-xs text-gray-500">建檔時間</dt>
@@ -1350,7 +1361,7 @@ async function deleteActivityUnit() {
                 {{ application.basicInfo?.activityName || '-' }}
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
-                {{ statusLabels[application.status] ?? application.status }}
+                <span :class="statusBadgeClass(application.status)">{{ statusLabels[application.status] ?? application.status }}</span>
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
                 {{ formatPeriod(application) }}
@@ -1416,7 +1427,7 @@ async function deleteActivityUnit() {
             <dl class="grid gap-x-8 gap-y-6 px-5 py-6 sm:grid-cols-2 lg:px-6">
               <div>
                 <dt class="text-sm font-medium text-gray-500">案件狀態</dt>
-                <dd class="mt-1 text-sm font-semibold text-gray-900">{{ currentApplicationStatus }}</dd>
+                <dd class="mt-1"><span :class="statusBadgeClass(currentApplicationStatus)">{{ statusLabels[currentApplicationStatus] ?? (currentApplicationStatus || '—') }}</span></dd>
               </div>
               <div class="sm:col-span-2">
                 <dt class="text-sm font-medium text-gray-500">活動名稱</dt>
@@ -1630,7 +1641,7 @@ async function deleteActivityUnit() {
           <div class="grid gap-5 sm:grid-cols-2">
             <div v-if="isEditMode" class="sm:col-span-2">
               <span class="mb-1 block text-sm font-medium text-gray-700">案件狀態</span>
-              <p class="text-sm font-semibold text-gray-900">{{ currentApplicationStatus }}</p>
+              <span :class="statusBadgeClass(currentApplicationStatus)">{{ statusLabels[currentApplicationStatus] ?? (currentApplicationStatus || '—') }}</span>
             </div>
             <label class="block sm:col-span-2">
               <span class="mb-1 block text-sm font-medium text-gray-700">活動名稱 <span class="text-red-500">*</span></span>
