@@ -295,7 +295,7 @@ function buildMailTemplate(activity: AssignedActivity, accountValue = mailTempla
   const organizationName = activity.organizationName?.trim() || '活動單位'
   const account = accountValue.trim()
   const password = passwordValue.trim()
-  const loginUrl = 'https://vms.hellodog.online/login'
+  const loginUrl = 'https://songshanculturalpark.space/login'
 
   return [
     `親愛的 ${organizationName} 您好：`,
