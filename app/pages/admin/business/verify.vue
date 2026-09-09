@@ -1819,12 +1819,12 @@ async function deleteActivityUnit() {
 
                 <label class="block">
                   <span class="mb-1 block text-sm font-medium text-gray-700">其他</span>
-                  <input
+                  <textarea
                     v-model="getVenueDates(venue.id)[0].other"
-                    type="text"
-                    class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                    rows="4"
+                    class="min-h-28 resize-y w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
                     :placeholder="`請輸入${venue.name}其他時間說明`"
-                  />
+                  ></textarea>
                 </label>
               </div>
             </section>

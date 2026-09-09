@@ -19,6 +19,8 @@ interface ActivityAttachment {
 }
 
 interface ActivityDetail extends ApplicationSupplement {
+  venueApplicationDates?: Array<{ venueId?: string, venueName?: string, other?: string | null }>
+  elseDate?: string | null
   id: string
   activityName?: string
   organizationName?: string
@@ -388,6 +390,8 @@ async function downloadLicensePlates() {
             <p class="mt-1 whitespace-pre-line text-sm text-gray-700">{{ activity.activityDescription || '-' }}</p>
           </div>
         </div>
+
+        <VenueTimeNotes :dates="activity.venueApplicationDates" :legacy-note="activity.elseDate" />
 
         <div class="mt-5 border-t border-gray-100 pt-5">
           <h3 class="mb-3 text-sm font-semibold text-gray-900">負責人員名單</h3>
