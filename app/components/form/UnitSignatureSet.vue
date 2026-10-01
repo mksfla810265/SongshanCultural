@@ -8,6 +8,7 @@ const props = withDefaults(
   defineProps<{
     modelValue?: Record<string, string>
     units?: SignatureUnit[]
+    disabledKeys?: string[]
     disabled?: boolean
     blocked?: boolean
     savedSignatures?: Record<string, boolean>
@@ -20,6 +21,7 @@ const props = withDefaults(
       { key: 'applicant', label: '活動單位' },
       { key: 'venueOps', label: '場務單位' },
     ],
+    disabledKeys: () => [],
     disabled: false,
     blocked: false,
     savedSignatures: () => ({}),
@@ -39,7 +41,7 @@ function isSaved(key: string) {
 }
 
 function isSignatureDisabled(key: string) {
-  return props.disabled || props.blocked || isSaved(key) || (!!props.savingKey && props.savingKey !== key)
+  return props.disabled || props.disabledKeys.includes(key) || props.blocked || isSaved(key) || (!!props.savingKey && props.savingKey !== key)
 }
 
 function updateSignature(key: string, value: string) {

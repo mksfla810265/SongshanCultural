@@ -94,9 +94,14 @@ const signatureKeys: ViolationSignatureKey[] = [
   'representative',
 ]
 const signatureUnits = [
-  { key: 'reinspectionPerson', label: '複查人員' },
-  { key: 'representative', label: '履約單位代表人' },
+  { key: 'reinspectionPerson', label: '維運單位' },
+  { key: 'representative', label: '申請/履約單位' },
 ]
+
+const authStore = useAuthStore()
+const canManageSignatures = computed(() => authStore.roles.some(role => ['operations_manager', 'operations_staff'].includes(role)))
+const canCreateRecords = computed(() => !props.readOnly && props.basePath !== '/apply' && canManageSignatures.value)
+const disabledSignatureKeys = computed(() => canManageSignatures.value ? [] : ['reinspectionPerson'])
 
 const activityEndpoint = computed(() => props.activityApiPath || `/api/admin/venue-ops/activities/${props.activityId}`)
 const recordsEndpoint = computed(() => props.recordsApiPath || `${activityEndpoint.value}/violation`)
@@ -348,14 +353,14 @@ function resetForm() {
 }
 
 function openCreateModal() {
-  if (props.readOnly) return
+  if (!canCreateRecords.value) return
   resetForm()
   modalStep.value = 'type'
   isCreateModalOpen.value = true
 }
 
 function openEditModal(record: ViolationRecord) {
-  if (props.readOnly) return
+  if (!canCreateRecords.value) return
 
   resetForm()
   editingRecordId.value = recordId(record)
@@ -408,6 +413,7 @@ function responseMessage(cause: unknown, fallback: string) {
 }
 
 async function submitRecord() {
+  if (!canCreateRecords.value) return
   if (!canSubmit.value || !form.documentType) {
     submitError.value = form.documentType === 'contract'
       ? '請完整填寫發單日、違規事由及發單人員'
@@ -455,7 +461,7 @@ async function submitRecord() {
 }
 
 function requestDeleteRecord(record: ViolationRecord) {
-  if (props.readOnly) return
+  if (!canCreateRecords.value) return
   pendingDeleteRecord.value = record
   deleteError.value = ''
 }
@@ -467,6 +473,7 @@ function closeDeleteConfirm() {
 }
 
 async function confirmDeleteRecord() {
+  if (!canCreateRecords.value) return
   const record = pendingDeleteRecord.value
   if (!record) return
 
@@ -490,7 +497,7 @@ async function confirmDeleteRecord() {
 }
 
 function requestRecordSignatureSave(record: ViolationRecord, key: string) {
-  if (props.readOnly || record.documentType !== 'advisory') return
+  if (props.readOnly || disabledSignatureKeys.value.includes(key)) return
   const signatureKey = key as ViolationSignatureKey
   const signatures = signatureDraft(record)
   const saved = recordSignatureSaved(record)
@@ -683,7 +690,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
             列印全部
           </button>
           <button
-            v-if="!props.readOnly && props.basePath !== '/apply'"
+            v-if="canCreateRecords"
             type="button"
             class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-teal-800"
             @click="openCreateModal"
@@ -767,7 +774,6 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                       {{ formatCurrency(CONTRACT_PENALTY_AMOUNT) }}
                     </span>
                     <span
-                      v-else
                       class="rounded-full px-2 py-0.5 text-xs font-medium"
                       :class="signatureSavedCount(record) === signatureKeys.length ? 'bg-green-50 text-green-700' : 'bg-blue-50 text-blue-700'"
                     >
@@ -831,21 +837,6 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                           <dd class="mt-1 whitespace-pre-wrap leading-6 text-gray-900">{{ record.description || '—' }}</dd>
                         </div>
                       </dl>
-
-                      <section class="mt-4 space-y-3 border-t border-amber-100 pt-4">
-                        <h4 class="text-sm font-semibold text-gray-900">複查與簽核人員</h4>
-                        <p v-if="!props.readOnly" class="text-xs text-gray-500">兩份簽名需個別儲存，儲存後不可清除或重簽。</p>
-                        <UnitSignatureSet
-                          :model-value="signatureDraft(record)"
-                          :units="signatureUnits"
-                          :disabled="props.readOnly"
-                          :saved-signatures="recordSignatureSaved(record)"
-                          :saved-at="recordSignatureSavedAt(record)"
-                          :saving-key="signatureSavingKey(recordId(record))"
-                          @update:model-value="updateRecordSignatures(record, $event)"
-                          @save-signature="requestRecordSignatureSave(record, $event)"
-                        />
-                      </section>
                     </section>
 
                     <section v-else class="rounded-xl border border-red-200 bg-red-50/50 p-4">
@@ -873,9 +864,24 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                       </dl>
                     </section>
 
+                    <section class="mt-4 space-y-3 border-t border-amber-100 pt-4">
+                      <h4 class="text-sm font-semibold text-gray-900">簽核</h4>
+                      <UnitSignatureSet
+                        :model-value="signatureDraft(record)"
+                        :units="signatureUnits"
+                        :disabled="props.readOnly"
+                        :disabled-keys="disabledSignatureKeys"
+                        :saved-signatures="recordSignatureSaved(record)"
+                        :saved-at="recordSignatureSavedAt(record)"
+                        :saving-key="signatureSavingKey(recordId(record))"
+                        @update:model-value="updateRecordSignatures(record, $event)"
+                        @save-signature="requestRecordSignatureSave(record, $event)"
+                      />
+                    </section>
+
                     <div class="flex flex-wrap justify-end gap-2">
                       <button
-                        v-if="!props.readOnly"
+                        v-if="canCreateRecords"
                         type="button"
                         class="inline-flex items-center gap-2 rounded-lg border border-teal-200 px-3 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50"
                         @click="openEditModal(record)"
@@ -884,7 +890,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                         編輯
                       </button>
                       <button
-                        v-if="!props.readOnly"
+                        v-if="canCreateRecords"
                         type="button"
                         class="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
                         @click="requestDeleteRecord(record)"
@@ -935,35 +941,29 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
               </button>
             </div>
 
-            <div class="grid gap-4 p-6 sm:grid-cols-2">
+            <div class="grid auto-rows-fr items-stretch gap-4 p-6 sm:grid-cols-2">
               <button
                 type="button"
-                class="group rounded-2xl border-2 border-amber-200 p-5 text-left transition hover:border-amber-400 hover:bg-amber-50"
+                class="group flex h-full flex-col items-start rounded-2xl border-2 border-amber-200 p-5 text-left transition hover:border-amber-400 hover:bg-amber-50"
                 @click="selectDocumentType('advisory')"
               >
                 <div class="inline-flex rounded-xl bg-amber-100 p-3 text-amber-700">
                   <LucideMessageSquareWarning class="h-6 w-6" />
                 </div>
-                <h3 class="mt-4 text-lg font-bold text-gray-900">直接新增勸導單</h3>
+                <h3 class="mt-4 text-lg font-bold text-gray-900">新增勸導單</h3>
                 <p class="mt-2 text-sm leading-6 text-gray-600">填寫改善期限與違規項目，建立後由雙方完成簽名。</p>
-                <span class="mt-4 inline-flex items-center gap-1 text-sm font-medium text-amber-700">
-                  建立勸導單 <LucideArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
-                </span>
               </button>
 
               <button
                 type="button"
-                class="group rounded-2xl border-2 border-red-200 p-5 text-left transition hover:border-red-400 hover:bg-red-50"
+                class="group flex h-full flex-col items-start rounded-2xl border-2 border-red-200 p-5 text-left transition hover:border-red-400 hover:bg-red-50"
                 @click="selectDocumentType('contract')"
               >
                 <div class="inline-flex rounded-xl bg-red-100 p-3 text-red-700">
                   <LucideFileWarning class="h-6 w-6" />
                 </div>
-                <h3 class="mt-4 text-lg font-bold text-gray-900">直接新增履約單</h3>
+                <h3 class="mt-4 text-lg font-bold text-gray-900">新增履約單</h3>
                 <p class="mt-2 text-sm leading-6 text-gray-600">使用格式化編輯器記錄履約違規事由。</p>
-                <span class="mt-4 inline-flex items-center gap-1 text-sm font-medium text-red-700">
-                  建立履約單 <LucideArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
-                </span>
               </button>
             </div>
           </div>
@@ -1109,7 +1109,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
 
       <Transition name="violation-modal">
         <div
-          v-if="!props.readOnly && pendingDeleteRecord"
+          v-if="canCreateRecords && pendingDeleteRecord"
           class="violation-modal fixed inset-0 z-[60] flex items-center justify-center bg-gray-950/60 p-4"
           role="dialog"
           aria-modal="true"
@@ -1248,16 +1248,16 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                   <td colspan="4" class="advisory-description"><strong>說明：</strong>{{ record.description || '' }}</td>
                 </tr>
                 <tr>
-                  <th colspan="3">複查人員</th>
-                  <th colspan="3">履約單位代表人</th>
+                  <th colspan="3">維運單位</th>
+                  <th colspan="3">申請/履約單位</th>
                 </tr>
                 <tr class="advisory-signature-row">
                   <td colspan="3">
-                    <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" alt="複查人員簽名" />
+                    <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" alt="維運單位簽名" />
                     <span v-else>{{ legacySignerName(record, 'reinspectionPerson') }}</span>
                   </td>
                   <td colspan="3">
-                    <img v-if="signatureValue(record, 'representative')" :src="signatureValue(record, 'representative')" alt="履約單位代表人簽名" />
+                    <img v-if="signatureValue(record, 'representative')" :src="signatureValue(record, 'representative')" alt="申請/履約單位簽名" />
                     <span v-else>{{ legacySignerName(record, 'representative') }}</span>
                   </td>
                 </tr>
@@ -1315,12 +1315,12 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                   <td colspan="3" class="contract-note-title">
                     <strong>履約單位陳述意見：</strong><small>（ □無　□有：以下填寫 ）</small>
                   </td>
-                  <th class="contract-note-title">履約單位負責人</th>
+                  <th class="contract-note-title">申請/履約單位</th>
                 </tr>
                 <tr class="contract-note-space">
                   <td colspan="3" />
                   <td class="contract-signature-cell">
-                    <img v-if="signatureValue(record, 'representative')" :src="signatureValue(record, 'representative')" alt="履約單位負責人簽名" />
+                    <img v-if="signatureValue(record, 'representative')" :src="signatureValue(record, 'representative')" alt="申請/履約單位簽名" />
                   </td>
                 </tr>
                 <template v-if="copy.key === 'management'">
@@ -1335,7 +1335,9 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                     <th>部門主管決行</th>
                   </tr>
                   <tr class="contract-audit-signatures">
-                    <td />
+                    <td>
+                      <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" alt="維運單位簽名" />
+                    </td>
                     <td />
                     <td />
                     <td />
