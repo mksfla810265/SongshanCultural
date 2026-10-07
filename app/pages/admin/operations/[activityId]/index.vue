@@ -293,10 +293,8 @@ async function downloadLicensePlates() {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   const filenameParts = [
-    activity.value?.organizationName,
     activity.value?.activityName,
-    'car_plates',
-    licensePlateUpdatedAt.value ? dayjs(licensePlateUpdatedAt.value).format('YYYYMMDD_HHmm') : null,
+    '送車單',
   ].filter(Boolean)
 
   link.href = url
