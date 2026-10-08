@@ -100,7 +100,8 @@ const signatureUnits = [
 
 const authStore = useAuthStore()
 const canManageSignatures = computed(() => authStore.roles.some(role => ['operations_manager', 'operations_staff'].includes(role)))
-const canCreateRecords = computed(() => !props.readOnly && props.basePath !== '/apply' && canManageSignatures.value)
+const canCreateRecords = computed(() => !props.readOnly && props.basePath !== '/apply' && (canManageSignatures.value || authStore.roles.includes('venue_ops')))
+const canEditRecords = computed(() => canCreateRecords.value)
 const disabledSignatureKeys = computed(() => canManageSignatures.value ? [] : ['reinspectionPerson'])
 
 const activityEndpoint = computed(() => props.activityApiPath || `/api/admin/venue-ops/activities/${props.activityId}`)
@@ -360,7 +361,7 @@ function openCreateModal() {
 }
 
 function openEditModal(record: ViolationRecord) {
-  if (!canCreateRecords.value) return
+  if (!canEditRecords.value) return
 
   resetForm()
   editingRecordId.value = recordId(record)
@@ -413,7 +414,7 @@ function responseMessage(cause: unknown, fallback: string) {
 }
 
 async function submitRecord() {
-  if (!canCreateRecords.value) return
+  if (!canCreateRecords.value || (isEditing.value && !canEditRecords.value)) return
   if (!canSubmit.value || !form.documentType) {
     submitError.value = form.documentType === 'contract'
       ? '請完整填寫發單日、違規事由及發單人員'
@@ -461,7 +462,7 @@ async function submitRecord() {
 }
 
 function requestDeleteRecord(record: ViolationRecord) {
-  if (!canCreateRecords.value) return
+  if (!canEditRecords.value) return
   pendingDeleteRecord.value = record
   deleteError.value = ''
 }
@@ -473,7 +474,7 @@ function closeDeleteConfirm() {
 }
 
 async function confirmDeleteRecord() {
-  if (!canCreateRecords.value) return
+  if (!canEditRecords.value) return
   const record = pendingDeleteRecord.value
   if (!record) return
 
@@ -881,7 +882,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
 
                     <div class="flex flex-wrap justify-end gap-2">
                       <button
-                        v-if="canCreateRecords"
+                        v-if="canEditRecords"
                         type="button"
                         class="inline-flex items-center gap-2 rounded-lg border border-teal-200 px-3 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50"
                         @click="openEditModal(record)"
@@ -890,7 +891,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                         編輯
                       </button>
                       <button
-                        v-if="canCreateRecords"
+                        v-if="canEditRecords"
                         type="button"
                         class="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
                         @click="requestDeleteRecord(record)"
@@ -1109,7 +1110,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
 
       <Transition name="violation-modal">
         <div
-          v-if="canCreateRecords && pendingDeleteRecord"
+          v-if="canEditRecords && pendingDeleteRecord"
           class="violation-modal fixed inset-0 z-[60] flex items-center justify-center bg-gray-950/60 p-4"
           role="dialog"
           aria-modal="true"
