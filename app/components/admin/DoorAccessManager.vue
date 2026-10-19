@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { handleCaseClosureLockedError } from '~/utils/apiError'
+import { preparePrintAssets } from '~/utils/printAssets'
 
 type SignatureKey = 'applicant' | 'venueAcceptance'
 
@@ -90,6 +91,7 @@ const pendingDelete = ref<{ venueId: string, row: DoorAccessRow } | null>(null)
 const deletingEntryId = ref<string | null>(null)
 const deleteError = ref('')
 const signatureRecord = ref<SignatureRecord | null>(null)
+const isPrinting = ref(false)
 const selectedEntryKey = ref<{ venueId: string, date: string } | null>(null)
 const recentlyAddedRowKey = ref<string | null>(null)
 let recentlyAddedTimer: ReturnType<typeof setTimeout> | null = null
@@ -546,9 +548,17 @@ function contactPhones() {
   return phones.join('、') || '—'
 }
 
-function printSheets() {
-  if (import.meta.server) return
-  window.print()
+async function printSheets() {
+  if (import.meta.server || isPrinting.value) return
+
+  isPrinting.value = true
+  try {
+    await nextTick()
+    await preparePrintAssets(document.getElementById('door-access-print-area'))
+    window.print()
+  } finally {
+    isPrinting.value = false
+  }
 }
 
 onBeforeUnmount(() => {
@@ -720,7 +730,8 @@ onBeforeUnmount(() => {
       <button
         v-if="venues.length"
         type="button"
-        class="inline-flex items-center justify-center gap-2 rounded-lg border border-teal-700 bg-white px-3 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50"
+        :disabled="isPrinting"
+        class="inline-flex items-center justify-center gap-2 rounded-lg border border-teal-700 bg-white px-3 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50"
         @click="printSheets"
       >
         <LucidePrinter class="h-4 w-4" />
@@ -1215,8 +1226,8 @@ onBeforeUnmount(() => {
                 <td>{{ row.scheduledExitTime }}</td>
                 <td>{{ row.actualEntryTime || '' }}</td>
                 <td>{{ row.actualExitTime || '' }}</td>
-                <td><img v-if="row.signatures.applicant" :src="row.signatures.applicant" alt="申請單位簽章" /></td>
-                <td><img v-if="row.signatures.venueAcceptance" :src="row.signatures.venueAcceptance" alt="場地驗收簽章" /></td>
+                <td class="door-access-signature-cell"><img v-if="row.signatures.applicant" :src="row.signatures.applicant" data-print-signature alt="申請單位簽章" /></td>
+                <td class="door-access-signature-cell"><img v-if="row.signatures.venueAcceptance" :src="row.signatures.venueAcceptance" data-print-signature alt="場地驗收簽章" /></td>
                 <td class="door-access-print-notes">
                   <span>□進退場　□展演</span>
                   <span>類型：{{ row.stageLabel }}</span>
@@ -1362,11 +1373,16 @@ onBeforeUnmount(() => {
     break-inside: avoid;
   }
 
-  .door-access-print-row img {
+  .door-access-signature-cell {
+    padding: 4px !important;
+  }
+
+  .door-access-signature-cell img {
     display: block;
     width: 100%;
-    max-height: 11mm;
+    height: calc(14mm - 8px - 0.25mm);
     object-fit: contain;
+    object-position: center;
   }
 
   .door-access-print-notes {

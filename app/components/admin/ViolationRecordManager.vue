@@ -2,6 +2,7 @@
 import FormDateInput from '~/components/form/FormDateInput.vue'
 import UnitSignatureSet from '~/components/form/UnitSignatureSet.vue'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
+import { preparePrintAssets } from '~/utils/printAssets'
 
 type DocumentType = 'advisory' | 'contract'
 type ModalStep = 'type' | 'form'
@@ -202,6 +203,7 @@ const signatureSuccess = ref<PendingSignature | null>(null)
 const signatureDrafts = reactive<Record<string, ViolationSignatures>>({})
 
 const printSelection = ref<PrintSelection | null>(null)
+const isPrinting = ref(false)
 const printableRecords = computed(() => {
   if (!printSelection.value) return []
   if (printSelection.value.scope === 'all') return allRecords.value
@@ -611,46 +613,27 @@ async function retryLoad() {
   await Promise.all([refreshActivity(), refreshRecords()])
 }
 
-async function waitForPrintAssets() {
-  await nextTick()
-  await document.fonts?.ready
+async function printSelectedRecords(selection: PrintSelection) {
+  if (import.meta.server || isPrinting.value) return
 
-  const images = Array.from(
-    document.querySelectorAll<HTMLImageElement>('#violation-print-area img'),
-  )
-
-  await Promise.all(images.map(async (image) => {
-    if (!image.complete) {
-      await new Promise<void>((resolve) => {
-        image.addEventListener('load', () => resolve(), { once: true })
-        image.addEventListener('error', () => resolve(), { once: true })
-      })
-    }
-
-    try {
-      await image.decode()
-    }
-    catch {
-      // The load/error listeners above already provide the print fallback.
-    }
-  }))
-
-  await new Promise<void>((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-  })
+  isPrinting.value = true
+  try {
+    printSelection.value = selection
+    await nextTick()
+    await preparePrintAssets(document.getElementById('violation-print-area'))
+    window.print()
+  } finally {
+    isPrinting.value = false
+  }
 }
 
 async function printRecord(record: ViolationRecord) {
-  printSelection.value = { scope: 'single', recordId: recordId(record) }
-  await waitForPrintAssets()
-  window.print()
+  await printSelectedRecords({ scope: 'single', recordId: recordId(record) })
 }
 
 async function printAll() {
   if (!hasRecords.value) return
-  printSelection.value = { scope: 'all' }
-  await waitForPrintAssets()
-  window.print()
+  await printSelectedRecords({ scope: 'all' })
 }
 
 function clearPrintSelection() {
@@ -683,7 +666,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
         <div class="flex flex-wrap gap-2">
           <button
             type="button"
-            :disabled="!hasRecords"
+            :disabled="!hasRecords || isPrinting"
             class="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50"
             @click="printAll"
           >
@@ -901,7 +884,8 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                       </button>
                       <button
                         type="button"
-                        class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                        :disabled="isPrinting"
+                        class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                         @click="printRecord(record)"
                       >
                         <LucidePrinter class="h-4 w-4" />
@@ -1254,11 +1238,11 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                 </tr>
                 <tr class="advisory-signature-row">
                   <td colspan="3">
-                    <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" alt="維運單位簽名" />
+                    <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" data-print-signature alt="維運單位簽名" />
                     <span v-else>{{ legacySignerName(record, 'reinspectionPerson') }}</span>
                   </td>
                   <td colspan="3">
-                    <img v-if="signatureValue(record, 'representative')" :src="signatureValue(record, 'representative')" alt="申請/履約單位簽名" />
+                    <img v-if="signatureValue(record, 'representative')" :src="signatureValue(record, 'representative')" data-print-signature alt="申請/履約單位簽名" />
                     <span v-else>{{ legacySignerName(record, 'representative') }}</span>
                   </td>
                 </tr>
@@ -1321,7 +1305,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                 <tr class="contract-note-space">
                   <td colspan="3" />
                   <td class="contract-signature-cell">
-                    <img v-if="signatureValue(record, 'representative')" :src="signatureValue(record, 'representative')" alt="申請/履約單位簽名" />
+                    <img v-if="signatureValue(record, 'representative')" :src="signatureValue(record, 'representative')" data-print-signature alt="申請/履約單位簽名" />
                   </td>
                 </tr>
                 <template v-if="copy.key === 'management'">
@@ -1337,7 +1321,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                   </tr>
                   <tr class="contract-audit-signatures">
                     <td>
-                      <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" alt="維運單位簽名" />
+                      <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" data-print-signature alt="維運單位簽名" />
                     </td>
                     <td />
                     <td />
@@ -1534,13 +1518,31 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
     text-align: center;
   }
 
+  .advisory-signature-row td,
+  .contract-signature-cell,
+  .contract-audit-signatures td {
+    padding: 4px !important;
+  }
+
   .advisory-signature-row img,
   .contract-signature-cell img,
   .contract-audit-signatures img {
     display: block;
     width: 100%;
-    height: 11mm;
     object-fit: contain;
+    object-position: center;
+  }
+
+  .advisory-signature-row img {
+    height: calc(13mm - 8px - 1px);
+  }
+
+  .contract-signature-cell img {
+    height: calc(25mm - 8px - 0.75mm);
+  }
+
+  .contract-audit-signatures img {
+    height: calc(9.9mm - 8px - 0.75mm);
   }
 
   .advisory-form-code {
