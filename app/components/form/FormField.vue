@@ -6,10 +6,12 @@ const props = defineProps<{
   name: string
   required?: boolean
   helpText?: string
+  errorText?: string
   accessKey?: string
 }>()
 
 const { errorMessage } = useField(() => props.name)
+const displayError = computed(() => props.errorText ?? errorMessage.value)
 const route = useRoute()
 const applicationId = computed(() => route.params.id as string | undefined)
 const editState = useApplicationEditState(applicationId)
@@ -67,12 +69,12 @@ function blockReadonlyInteraction(event: Event) {
 
     <slot />
 
-    <p v-if="helpText && !errorMessage" class="text-xs text-neutral-500">
+    <p v-if="helpText && !displayError" class="text-xs text-neutral-500">
       {{ helpText }}
     </p>
 
-    <p v-if="errorMessage" class="text-xs text-error">
-      {{ errorMessage }}
+    <p v-if="displayError" class="text-xs text-error">
+      {{ displayError }}
     </p>
   </div>
 </template>

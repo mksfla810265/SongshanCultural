@@ -260,7 +260,11 @@ const onSubmit = handleSubmit(
               />
             </FormField>
 
-            <FormField :label="''" :name="`personnel[${index}].phone`">
+            <FormField
+              :label="''"
+              :name="`personnel[${index}].phone`"
+              :error-text="field.value.phone && field.value.phone.length < 10 ? '不符合格式，必須為十碼數字' : ''"
+            >
               <input
                 v-model="field.value.phone"
                 type="tel"
