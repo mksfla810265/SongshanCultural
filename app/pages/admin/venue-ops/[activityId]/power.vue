@@ -109,7 +109,7 @@ interface VenuePowerSupplyResponse {
 
 interface PowerRecord {
   id: string
-  mode: 'connect' | 'disconnect'
+  mode: 'connect' | 'disconnect' | 'shared'
   electricianSignature?: string | null
   facilitySignature?: string | null
   applicantSignature?: string | null
@@ -117,7 +117,7 @@ interface PowerRecord {
   timestamp?: string | null
 }
 
-type PowerSignatureMode = 'connect' | 'disconnect'
+type PowerSignatureMode = 'connect' | 'disconnect' | 'shared'
 type PowerSignatureKey = 'electricianSignature' | 'facilitySignature' | 'applicantSignature' | 'managementSignature'
 
 const route = useRoute()
@@ -190,14 +190,18 @@ const powerEstimateFieldLabels: Record<PowerEstimateField, string> = {
 
 const connectRecord = computed(() => powerRecords.value.find(record => record.mode === 'connect'))
 const disconnectRecord = computed(() => powerRecords.value.find(record => record.mode === 'disconnect'))
+const sharedRecord = computed(() => powerRecords.value.find(record => record.mode === 'shared'))
 const isPowerEstimateModalOpen = computed(() => editingPowerEstimateGroup.value !== null)
 
 watch(connectRecord, (record) => {
   if (!record) return
   electricianSignature.value = record.electricianSignature ?? ''
   facilitySignature.value = record.facilitySignature ?? ''
-  applicantSignature.value = record.applicantSignature ?? ''
-  managementSignature.value = record.managementSignature ?? ''
+}, { immediate: true })
+
+watch(sharedRecord, (record) => {
+  applicantSignature.value = record?.applicantSignature ?? ''
+  managementSignature.value = record?.managementSignature ?? ''
 }, { immediate: true })
 
 watch(disconnectRecord, (record) => {
@@ -330,8 +334,8 @@ const disconnectSignaturesComplete = computed(() => Boolean(
   && disconnectRecord.value?.facilitySignature,
 ))
 const sharedSignaturesComplete = computed(() => Boolean(
-  connectRecord.value?.applicantSignature
-  && connectRecord.value?.managementSignature,
+  sharedRecord.value?.applicantSignature
+  && sharedRecord.value?.managementSignature,
 ))
 const allSignaturesComplete = computed(() => Boolean(
   connectSignaturesComplete.value
@@ -343,8 +347,8 @@ const completedSignatureCount = computed(() => [
   connectRecord.value?.facilitySignature,
   disconnectRecord.value?.electricianSignature,
   disconnectRecord.value?.facilitySignature,
-  connectRecord.value?.applicantSignature,
-  connectRecord.value?.managementSignature,
+  sharedRecord.value?.applicantSignature,
+  sharedRecord.value?.managementSignature,
 ].filter(Boolean).length)
 
 const electricianLicenseAttachment = computed(() => {
@@ -558,7 +562,7 @@ function signatureStateKey(mode: PowerSignatureMode, key: PowerSignatureKey) {
 }
 
 function isSignatureSaved(mode: PowerSignatureMode, key: PowerSignatureKey) {
-  const record = mode === 'connect' ? connectRecord.value : disconnectRecord.value
+  const record = { connect: connectRecord.value, disconnect: disconnectRecord.value, shared: sharedRecord.value }[mode]
   return Boolean(record?.[key])
 }
 
@@ -1169,18 +1173,18 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
               label="申請單位"
               fluid
               require-confirmation
-              :confirmed="isSignatureSaved('connect', 'applicantSignature')"
-              :saving="savingSignatureKey === signatureStateKey('connect', 'applicantSignature')"
-              @save="savePowerSignature('connect', 'applicantSignature', $event)"
+              :confirmed="isSignatureSaved('shared', 'applicantSignature')"
+              :saving="savingSignatureKey === signatureStateKey('shared', 'applicantSignature')"
+              @save="savePowerSignature('shared', 'applicantSignature', $event)"
             />
             <SignaturePad
               v-model="managementSignature"
               label="場務單位"
               fluid
               require-confirmation
-              :confirmed="isSignatureSaved('connect', 'managementSignature')"
-              :saving="savingSignatureKey === signatureStateKey('connect', 'managementSignature')"
-              @save="savePowerSignature('connect', 'managementSignature', $event)"
+              :confirmed="isSignatureSaved('shared', 'managementSignature')"
+              :saving="savingSignatureKey === signatureStateKey('shared', 'managementSignature')"
+              @save="savePowerSignature('shared', 'managementSignature', $event)"
             />
           </div>
         </div>

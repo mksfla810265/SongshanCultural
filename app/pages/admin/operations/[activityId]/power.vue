@@ -68,7 +68,7 @@ interface ApplicantElectricity {
 
 interface PowerRecord {
   id: string
-  mode: 'connect' | 'disconnect'
+  mode: 'connect' | 'disconnect' | 'shared'
   electricianSignature?: string | null
   facilitySignature?: string | null
   applicantSignature?: string | null
@@ -114,13 +114,17 @@ const activeTab = ref<'connect' | 'disconnect' | 'shared'>('connect')
 
 const connectRecord = computed(() => powerRecords.value.find(record => record.mode === 'connect'))
 const disconnectRecord = computed(() => powerRecords.value.find(record => record.mode === 'disconnect'))
+const sharedRecord = computed(() => powerRecords.value.find(record => record.mode === 'shared'))
 
 watch(connectRecord, (record) => {
   if (!record) return
   electricianSignature.value = record.electricianSignature ?? ''
   facilitySignature.value = record.facilitySignature ?? ''
-  applicantSignature.value = record.applicantSignature ?? ''
-  managementSignature.value = record.managementSignature ?? ''
+}, { immediate: true })
+
+watch(sharedRecord, (record) => {
+  applicantSignature.value = record?.applicantSignature ?? ''
+  managementSignature.value = record?.managementSignature ?? ''
 }, { immediate: true })
 
 watch(disconnectRecord, (record) => {
