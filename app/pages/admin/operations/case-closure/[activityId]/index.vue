@@ -36,6 +36,7 @@ type CaseSummarySection = {
   label: string
   count: number
   items: CaseSummaryItem[]
+  fields?: CaseSummaryField[]
 }
 
 type ClosureHistoryItem = {
@@ -343,16 +344,13 @@ async function printClosureRecord() {
         </div>
 
         <div class="space-y-3">
-          <component
-            :is="section.key === 'power' ? 'section' : 'details'"
+          <details
             v-for="section in caseData.caseSummary || []"
             :key="section.key"
             class="group overflow-hidden rounded-xl border border-gray-200 bg-white open:border-teal-200"
           >
-            <component
-              :is="section.key === 'power' ? 'div' : 'summary'"
-              class="flex list-none items-center gap-3 px-4 py-3.5"
-              :class="section.key !== 'power' ? 'cursor-pointer hover:bg-gray-50' : ''"
+            <summary
+              class="flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 hover:bg-gray-50"
             >
               <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
                 <component :is="sectionIcons[section.key] || 'LucideFiles'" class="h-4 w-4" />
@@ -361,10 +359,19 @@ async function printClosureRecord() {
               <span class="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-gray-100 px-1.5 text-xs font-semibold tabular-nums text-gray-600">
                 {{ section.count }}
               </span>
-              <LucideChevronDown v-if="section.key !== 'power'" class="h-4 w-4 shrink-0 text-gray-400 transition-transform group-open:rotate-180" />
-            </component>
+              <LucideChevronDown class="h-4 w-4 shrink-0 text-gray-400 transition-transform group-open:rotate-180" />
+            </summary>
 
             <div class="border-t border-gray-100 bg-gray-50/70 p-4">
+              <div v-if="section.fields?.length" class="mb-4 rounded-lg border border-gray-200 bg-white p-4">
+                <h3 class="mb-3 font-semibold text-gray-900">用電申請資料</h3>
+                <dl class="grid gap-3 lg:grid-cols-2">
+                  <div v-for="field in section.fields" :key="field.label" class="text-sm">
+                    <dt class="text-gray-400">{{ field.label }}</dt>
+                    <dd class="mt-1 whitespace-pre-wrap break-words text-gray-700">{{ displayFieldValue(field.value) }}</dd>
+                  </div>
+                </dl>
+              </div>
               <div
                 v-if="section.items.length"
                 class="grid gap-3"
@@ -406,6 +413,17 @@ async function printClosureRecord() {
                     </div>
                   </div>
 
+                  <dl v-if="item.fields.length" class="mt-4 space-y-2 border-t border-gray-100 pt-3">
+                    <div
+                      v-for="field in item.fields"
+                      :key="`${item.id}-${field.label}`"
+                      class="grid gap-1 text-sm sm:grid-cols-[110px_1fr]"
+                    >
+                      <dt class="text-gray-400">{{ field.label }}</dt>
+                      <dd class="whitespace-pre-wrap break-words text-gray-700">{{ displayFieldValue(field.value) }}</dd>
+                    </div>
+                  </dl>
+
                   <div v-if="item.signatures?.length" class="mt-4 grid gap-3 sm:grid-cols-2">
                     <div v-for="signature in item.signatures" :key="signature.label">
                       <p class="mb-2 text-sm text-gray-500">{{ signature.label }}</p>
@@ -424,24 +442,13 @@ async function printClosureRecord() {
                       </div>
                     </div>
                   </div>
-
-                  <dl v-if="item.fields.length" class="mt-4 space-y-2 border-t border-gray-100 pt-3">
-                    <div
-                      v-for="field in item.fields"
-                      :key="`${item.id}-${field.label}`"
-                      class="grid gap-1 text-sm sm:grid-cols-[110px_1fr]"
-                    >
-                      <dt class="text-gray-400">{{ field.label }}</dt>
-                      <dd class="whitespace-pre-wrap break-words text-gray-700">{{ displayFieldValue(field.value) }}</dd>
-                    </div>
-                  </dl>
                 </article>
               </div>
               <div v-else class="py-6 text-center text-sm text-gray-400">
                 此申請案目前沒有{{ section.label }}。
               </div>
             </div>
-          </component>
+          </details>
         </div>
       </section>
 
