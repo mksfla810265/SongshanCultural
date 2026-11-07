@@ -26,6 +26,7 @@ type CaseSummaryItem = {
   status: string
   tone: SummaryTone
   occurredAt?: string | null
+  signature?: string | null
   fields: CaseSummaryField[]
 }
 
@@ -341,12 +342,17 @@ async function printClosureRecord() {
         </div>
 
         <div class="space-y-3">
-          <details
+          <component
+            :is="section.key === 'power' ? 'section' : 'details'"
             v-for="section in caseData.caseSummary || []"
             :key="section.key"
             class="group overflow-hidden rounded-xl border border-gray-200 bg-white open:border-teal-200"
           >
-            <summary class="flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 hover:bg-gray-50">
+            <component
+              :is="section.key === 'power' ? 'div' : 'summary'"
+              class="flex list-none items-center gap-3 px-4 py-3.5"
+              :class="section.key !== 'power' ? 'cursor-pointer hover:bg-gray-50' : ''"
+            >
               <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
                 <component :is="sectionIcons[section.key] || 'LucideFiles'" class="h-4 w-4" />
               </span>
@@ -354,11 +360,15 @@ async function printClosureRecord() {
               <span class="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-gray-100 px-1.5 text-xs font-semibold tabular-nums text-gray-600">
                 {{ section.count }}
               </span>
-              <LucideChevronDown class="h-4 w-4 shrink-0 text-gray-400 transition-transform group-open:rotate-180" />
-            </summary>
+              <LucideChevronDown v-if="section.key !== 'power'" class="h-4 w-4 shrink-0 text-gray-400 transition-transform group-open:rotate-180" />
+            </component>
 
             <div class="border-t border-gray-100 bg-gray-50/70 p-4">
-              <div v-if="section.items.length" class="grid gap-3 xl:grid-cols-2">
+              <div
+                v-if="section.items.length"
+                class="grid gap-3"
+                :class="section.key === 'power' ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3' : 'xl:grid-cols-2'"
+              >
                 <article
                   v-for="item in section.items"
                   :key="`${section.key}-${item.id}`"
@@ -379,6 +389,22 @@ async function printClosureRecord() {
                     </span>
                   </div>
 
+                  <div v-if="section.key === 'power'" class="mt-4">
+                    <img
+                      v-if="item.signature"
+                      :src="item.signature"
+                      :alt="`${item.title}的簽名`"
+                      class="h-48 w-full rounded-lg border border-gray-200 bg-white object-contain"
+                    >
+                    <div
+                      v-else
+                      aria-disabled="true"
+                      class="flex h-48 cursor-not-allowed items-center justify-center rounded-lg border border-gray-200 bg-gray-100 text-sm text-gray-400"
+                    >
+                      尚未簽名
+                    </div>
+                  </div>
+
                   <dl v-if="item.fields.length" class="mt-4 space-y-2 border-t border-gray-100 pt-3">
                     <div
                       v-for="field in item.fields"
@@ -395,7 +421,7 @@ async function printClosureRecord() {
                 此申請案目前沒有{{ section.label }}。
               </div>
             </div>
-          </details>
+          </component>
         </div>
       </section>
 
