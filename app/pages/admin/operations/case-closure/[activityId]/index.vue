@@ -27,6 +27,7 @@ type CaseSummaryItem = {
   tone: SummaryTone
   occurredAt?: string | null
   signature?: string | null
+  signatures?: { label: string; signature: string | null }[]
   fields: CaseSummaryField[]
 }
 
@@ -402,6 +403,25 @@ async function printClosureRecord() {
                       class="flex h-48 cursor-not-allowed items-center justify-center rounded-lg border border-gray-200 bg-gray-100 text-sm text-gray-400"
                     >
                       尚未簽名
+                    </div>
+                  </div>
+
+                  <div v-if="item.signatures?.length" class="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div v-for="signature in item.signatures" :key="signature.label">
+                      <p class="mb-2 text-sm text-gray-500">{{ signature.label }}</p>
+                      <img
+                        v-if="signature.signature"
+                        :src="signature.signature"
+                        :alt="`${item.title}的${signature.label}簽名`"
+                        class="h-48 w-full rounded-lg border border-gray-200 bg-white object-contain"
+                      >
+                      <div
+                        v-else
+                        aria-disabled="true"
+                        class="flex h-48 cursor-not-allowed items-center justify-center rounded-lg border border-gray-200 bg-gray-100 text-sm text-gray-400"
+                      >
+                        尚未簽名
+                      </div>
                     </div>
                   </div>
 
