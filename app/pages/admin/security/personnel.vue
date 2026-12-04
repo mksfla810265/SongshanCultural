@@ -293,24 +293,21 @@ function personnelRows(activity: SecurityPersonnelActivity) {
           </div>
         </div>
 
-        <div class="border-t border-gray-100 px-5 py-4">
+        <div class="border-t border-gray-100 px-3 py-4 sm:px-5">
           <div class="mb-3 flex items-center gap-2 text-sm font-medium text-gray-800">
             <LucideUsers class="h-4 w-4 text-teal-700" />
             負責人員名單
           </div>
 
-          <div v-if="personnelRows(activity).length" class="grid gap-2 lg:grid-cols-2">
+          <div v-if="personnelRows(activity).length" class="grid grid-cols-2 gap-2">
             <div
               v-for="(person, index) in personnelRows(activity)"
               :key="index"
-              class="rounded-md border border-gray-200 px-3 py-2"
+              class="space-y-0.5 rounded-md border border-gray-200 px-2 py-2 text-sm wrap-anywhere text-gray-700 sm:px-3"
             >
-              <p class="flex flex-wrap items-baseline gap-x-1.5 text-sm font-medium text-gray-800">
-                <span>{{ person.name || '-' }}</span>
-                <span class="text-gray-300" aria-hidden="true">．</span>
-                <span class="tabular-nums text-gray-700">{{ formatPhone(person.phone) }}</span>
-              </p>
-              <p v-if="person.responsibility" class="mt-0.5 text-xs text-gray-500">{{ person.responsibility }}</p>
+              <p class="font-medium text-gray-800">{{ person.name || '-' }}</p>
+              <p class="text-xs tabular-nums">{{ formatPhone(person.phone) }}</p>
+              <p class="text-xs">{{ person.responsibility || '-' }}</p>
             </div>
           </div>
 
