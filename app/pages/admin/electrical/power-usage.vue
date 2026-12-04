@@ -37,8 +37,8 @@ const newReading = ref({
 const submitting = ref(false)
 const feedback = ref<{ type: 'success' | 'error', message: string } | null>(null)
 const fetchQuery = computed(() => ({
-  startDate: dayjs(rangeQuery.value.startDate).subtract(1, 'day').format('YYYY-MM-DD'),
-  endDate: rangeQuery.value.endDate,
+  startDate: rangeQuery.value.startDate,
+  endDate: dayjs(rangeQuery.value.endDate).add(1, 'day').format('YYYY-MM-DD'),
 }))
 
 const { data: readings, status, refresh } = useFetch<PowerUsageReading[]>('/api/admin/electrical/power-usage', {
@@ -55,15 +55,15 @@ const chartItems = computed(() => {
   const readingsByDate = new Map(readings.value.map(reading => [reading.date, reading]))
 
   return visibleReadings.value.flatMap((reading) => {
-    const previousDate = dayjs(reading.date).subtract(1, 'day').format('YYYY-MM-DD')
-    const previousReading = readingsByDate.get(previousDate)
-    if (!previousReading) return []
+    const nextDate = dayjs(reading.date).add(1, 'day').format('YYYY-MM-DD')
+    const nextReading = readingsByDate.get(nextDate)
+    if (!nextReading) return []
 
     return [{
       id: reading.id,
       date: reading.date,
       values: {
-        dailyUsage: calculatePowerMeterUsage(previousReading.kwh, reading.kwh),
+        dailyUsage: calculatePowerMeterUsage(reading.kwh, nextReading.kwh),
       },
     }]
   })
