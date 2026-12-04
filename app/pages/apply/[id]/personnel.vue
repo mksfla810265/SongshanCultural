@@ -239,7 +239,7 @@ const onSubmit = handleSubmit(
         <div class="space-y-4">
           <!-- Table header -->
           <div class="hidden sm:grid sm:grid-cols-[1fr_1fr_1.5fr_auto] gap-3 text-sm font-medium text-gray-600 px-1">
-            <span>姓名 <span class="text-error">*</span></span>
+            <span>姓名(中文全名) <span class="text-error">*</span></span>
             <span>手機號碼 <span class="text-error">*</span></span>
             <span>負責事務 <span class="text-error">*</span></span>
             <span class="w-10"></span>
