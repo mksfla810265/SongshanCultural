@@ -454,7 +454,7 @@ async function handleStepClick(event: MouseEvent, index: number, stepKey: string
           @click="handleStepClick($event, Number.POSITIVE_INFINITY, 'preview', navigate)"
         >
           <LucideEye class="h-4 w-4" />
-          送出申請
+          預覽送出
         </a>
       </NuxtLink>
     </div>
