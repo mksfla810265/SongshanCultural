@@ -316,15 +316,15 @@ function assigneeNames(activity: VenueOpsActivity) {
 
         <div class="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <span class="text-xs text-gray-400">活動日期</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.activityStartDate || '-' }} ~ {{ activity.activityEndDate || '-' }}</p>
-          </div>
-          <div>
             <span class="text-xs text-gray-400">進場日期</span>
             <p class="text-sm font-medium text-gray-700">{{ activity.moveInStartDate || '-' }} ~ {{ activity.moveInEndDate || '-' }}</p>
           </div>
           <div>
-            <span class="text-xs text-gray-400">退場日期</span>
+            <span class="text-xs text-gray-400">活動日期</span>
+            <p class="text-sm font-medium text-gray-700">{{ activity.activityStartDate || '-' }} ~ {{ activity.activityEndDate || '-' }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">撤場日期</span>
             <p class="text-sm font-medium text-gray-700">{{ activity.moveOutStartDate || '-' }} ~ {{ activity.moveOutEndDate || '-' }}</p>
           </div>
           <div>

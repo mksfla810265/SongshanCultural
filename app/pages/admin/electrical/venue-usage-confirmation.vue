@@ -141,7 +141,7 @@ function venueText(activity: VenueUsageActivity) {
           {{ activities.length }}
         </span>
       </div>
-      <p class="mt-1 text-sm text-gray-500">依日期與活動單位確認場地及進場、活動、退場時間。</p>
+      <p class="mt-1 text-sm text-gray-500">依日期與活動單位確認使用場地及進場、活動、撤場日期。</p>
     </div>
 
     <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
@@ -225,15 +225,15 @@ function venueText(activity: VenueUsageActivity) {
           <p class="text-sm font-medium text-gray-700">{{ venueText(activity) }}</p>
         </div>
         <div>
-          <span class="text-xs text-gray-400">進場時間</span>
+          <span class="text-xs text-gray-400">進場日期</span>
           <p class="text-sm font-medium text-gray-700">{{ dateRange(activity.moveInStartDate, activity.moveInEndDate) }}</p>
         </div>
         <div>
-          <span class="text-xs text-gray-400">活動時間</span>
+          <span class="text-xs text-gray-400">活動日期</span>
           <p class="text-sm font-medium text-gray-700">{{ dateRange(activity.activityStartDate, activity.activityEndDate) }}</p>
         </div>
         <div>
-          <span class="text-xs text-gray-400">退場時間</span>
+          <span class="text-xs text-gray-400">撤場日期</span>
           <p class="text-sm font-medium text-gray-700">{{ dateRange(activity.moveOutStartDate, activity.moveOutEndDate) }}</p>
         </div>
         <ReadOnlyCoordinationMeetings

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { INDOOR_VENUES, OUTDOOR_VENUES, VENUES } from '~~/shared/constants/venues'
 import DateRangePicker from '~/components/form/DateRangePicker.vue'
+import { formatDoorAccessStageLabel } from '~/utils/doorAccess'
 
 definePageMeta({ layout: 'admin' })
 
@@ -588,7 +589,7 @@ function closeDoorAccess() {
                 <div class="flex items-start justify-between gap-3">
                   <div>
                     <p class="text-sm font-semibold text-gray-900">{{ formatDate(row.date) }}（{{ row.weekday }}）</p>
-                    <p class="mt-1 text-xs text-gray-500">{{ row.stageLabel }}<span v-if="row.isExtra"> · 額外日期</span></p>
+                    <p class="mt-1 text-xs text-gray-500">{{ formatDoorAccessStageLabel(row.stageLabel) }}<span v-if="row.isExtra"> · 額外日期</span></p>
                   </div>
                   <span class="shrink-0 rounded-full px-2 py-1 text-xs font-medium" :class="rowStatus(row).className">
                     {{ rowStatus(row).label }}
@@ -626,7 +627,7 @@ function closeDoorAccess() {
                 <tbody class="divide-y divide-gray-100">
                   <tr v-for="row in venue.rows" :key="`${venue.venueId}-${row.date}`">
                     <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-900">{{ formatDate(row.date) }}（{{ row.weekday }}）</td>
-                    <td class="px-4 py-3 text-sm text-gray-600">{{ row.stageLabel }}<span v-if="row.isExtra" class="text-xs text-gray-400">（額外）</span></td>
+                    <td class="px-4 py-3 text-sm text-gray-600">{{ formatDoorAccessStageLabel(row.stageLabel) }}<span v-if="row.isExtra" class="text-xs text-gray-400">（額外）</span></td>
                     <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-600">{{ row.scheduledEntryTime }}－{{ row.scheduledExitTime }}</td>
                     <td class="whitespace-nowrap px-4 py-3 text-sm font-medium" :class="isOutsideScheduledTime(row) ? 'text-red-600' : 'text-gray-900'">{{ row.actualEntryTime || '—' }}</td>
                     <td class="whitespace-nowrap px-4 py-3 text-sm font-medium" :class="isOutsideScheduledTime(row) ? 'text-red-600' : 'text-gray-900'">{{ row.actualExitTime || '—' }}</td>

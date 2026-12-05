@@ -225,12 +225,12 @@ function assigneeNames(activityDetail?: ActivityDetail | null) {
         <h2 class="mb-4 text-base font-semibold text-gray-900">活動基本資訊</h2>
         <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <span class="text-xs text-gray-400">活動日期</span>
-            <p class="text-sm font-medium text-gray-700">{{ dateRange(activity.activityStartDate, activity.activityEndDate) }}</p>
-          </div>
-          <div>
             <span class="text-xs text-gray-400">進場日期</span>
             <p class="text-sm font-medium text-gray-700">{{ dateRange(activity.moveInStartDate, activity.moveInEndDate) }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">活動日期</span>
+            <p class="text-sm font-medium text-gray-700">{{ dateRange(activity.activityStartDate, activity.activityEndDate) }}</p>
           </div>
           <div>
             <span class="text-xs text-gray-400">撤場日期</span>

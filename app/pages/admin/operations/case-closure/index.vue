@@ -370,12 +370,10 @@ async function submitStatusTransition() {
 
           <div class="rounded-md bg-gray-50 px-3 py-3">
             <div class="mb-2 flex items-center gap-2 text-sm font-medium text-gray-800">
-              <LucideCalendarDays class="h-4 w-4 text-teal-700" />
-              活動日期
+              <LucideUserRound class="h-4 w-4 text-teal-700" />
+              聯絡人
             </div>
-            <p class="text-sm text-gray-600">
-              {{ formatDateRange(activity.activityStartDate, activity.activityEndDate) }}
-            </p>
+            <p class="text-sm text-gray-600">{{ contactText(activity.primaryContact) }}</p>
           </div>
 
           <div class="rounded-md bg-gray-50 px-3 py-3">
@@ -389,16 +387,16 @@ async function submitStatusTransition() {
 
         <div class="grid gap-x-6 gap-y-3 border-t border-gray-100 px-5 py-4 text-sm md:grid-cols-3">
           <div>
-            <span class="text-gray-500">進場</span>
+            <span class="text-gray-500">進場日期</span>
             <p class="mt-1 text-gray-800">{{ formatDateRange(activity.moveInStartDate, activity.moveInEndDate) }}</p>
           </div>
           <div>
-            <span class="text-gray-500">撤場</span>
-            <p class="mt-1 text-gray-800">{{ formatDateRange(activity.moveOutStartDate, activity.moveOutEndDate) }}</p>
+            <span class="text-gray-500">活動日期</span>
+            <p class="mt-1 text-gray-800">{{ formatDateRange(activity.activityStartDate, activity.activityEndDate) }}</p>
           </div>
           <div>
-            <span class="text-gray-500">聯絡人</span>
-            <p class="mt-1 text-gray-800">{{ contactText(activity.primaryContact) }}</p>
+            <span class="text-gray-500">撤場日期</span>
+            <p class="mt-1 text-gray-800">{{ formatDateRange(activity.moveOutStartDate, activity.moveOutEndDate) }}</p>
           </div>
         </div>
       </div>

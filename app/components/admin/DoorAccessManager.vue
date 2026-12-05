@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { handleCaseClosureLockedError } from '~/utils/apiError'
+import { extraDoorAccessStageLabel, formatDoorAccessStageLabel } from '~/utils/doorAccess'
 import { preparePrintAssets } from '~/utils/printAssets'
 
 type SignatureKey = 'applicant' | 'venueAcceptance'
@@ -426,7 +427,7 @@ async function createExtraEntry() {
 
   const venue = extraVenue.value
   if (!venue || !extraForm.date) {
-    extraError.value = '請選擇額外進退場日期'
+    extraError.value = `請選擇${extraDoorAccessStageLabel}日期`
     return
   }
   if (!extraAllowedDates(venue).includes(extraForm.date)) {
@@ -644,7 +645,7 @@ onBeforeUnmount(() => {
                 <div class="flex items-start justify-between gap-3">
                   <div>
                     <p class="text-sm font-semibold text-gray-900">{{ formatDate(row.date) }}（{{ row.weekday }}）</p>
-                    <p class="mt-1 text-xs text-gray-500">{{ row.stageLabel }}<span v-if="row.isExtra"> · 額外日期</span></p>
+                    <p class="mt-1 text-xs text-gray-500">{{ formatDoorAccessStageLabel(row.stageLabel) }}<span v-if="row.isExtra"> · 額外日期</span></p>
                   </div>
                   <span class="shrink-0 rounded-full px-2 py-1 text-xs font-medium" :class="readOnlyRowStatus(row).className">
                     {{ readOnlyRowStatus(row).label }}
@@ -687,7 +688,7 @@ onBeforeUnmount(() => {
                   <tr v-for="row in venue.rows" :key="`${venue.venueId}-${row.date}`">
                     <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-900">{{ formatDate(row.date) }}（{{ row.weekday }}）</td>
                     <td class="px-4 py-3 text-sm text-gray-600">
-                      {{ row.stageLabel }}<span v-if="row.isExtra" class="text-xs text-gray-400">（額外）</span>
+                      {{ formatDoorAccessStageLabel(row.stageLabel) }}<span v-if="row.isExtra" class="text-xs text-gray-400">（額外）</span>
                     </td>
                     <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-600">{{ row.scheduledEntryTime }}－{{ row.scheduledExitTime }}</td>
                     <td class="whitespace-nowrap px-4 py-3 text-sm font-medium" :class="isOutsideScheduledTime(row) ? 'text-red-600' : 'text-gray-900'">
@@ -849,7 +850,7 @@ onBeforeUnmount(() => {
 
                   <span class="flex min-w-0 flex-wrap items-center gap-1.5">
                     <span class="rounded-md px-2 py-1 text-xs font-semibold" :class="row.isExtra ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-blue-700'">
-                      {{ row.stageLabel }}
+                      {{ formatDoorAccessStageLabel(row.stageLabel) }}
                     </span>
                     <span v-if="row.isExtra" class="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700">額外日期</span>
                   </span>
@@ -927,7 +928,7 @@ onBeforeUnmount(() => {
                 <div class="flex flex-wrap items-center gap-2">
                   <h2 id="door-access-entry-title" class="text-lg font-bold text-gray-900">{{ formatDate(selectedRow.date) }} 開關門紀錄</h2>
                   <span class="rounded-md px-2 py-1 text-xs font-semibold" :class="selectedRow.isExtra ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-blue-700'">
-                    {{ selectedRow.stageLabel }}
+                    {{ formatDoorAccessStageLabel(selectedRow.stageLabel) }}
                   </span>
                 </div>
                 <p class="mt-1 truncate text-sm text-gray-500">{{ selectedVenue.venueName }}｜星期{{ selectedRow.weekday }}</p>
@@ -1082,7 +1083,7 @@ onBeforeUnmount(() => {
           <form class="w-full max-w-md rounded-2xl bg-white shadow-2xl" @submit.prevent="createExtraEntry">
             <div class="flex items-start justify-between border-b border-gray-100 p-5">
               <div>
-                <h2 id="extra-door-access-title" class="text-lg font-bold text-gray-900">新增額外進退場日期</h2>
+                <h2 id="extra-door-access-title" class="text-lg font-bold text-gray-900">新增{{ extraDoorAccessStageLabel }}日期</h2>
                 <p class="mt-1 text-sm text-gray-500">{{ extraVenue.venueName }}｜新增後再登錄實際進離場時間</p>
               </div>
               <button type="button" :disabled="extraSubmitting" class="rounded-lg p-2 text-gray-400 hover:bg-gray-100" @click="closeExtraModal"><LucideX class="h-5 w-5" /></button>
@@ -1121,7 +1122,7 @@ onBeforeUnmount(() => {
               <div class="flex h-10 w-10 shrink-0 self-start items-center justify-center rounded-full bg-red-100 text-red-700"><LucideTrash2 class="h-5 w-5" /></div>
               <div>
                 <h2 id="delete-door-access-title" class="text-lg font-bold text-gray-900">刪除額外日期</h2>
-                <p class="mt-2 text-sm leading-6 text-gray-600">確定刪除 {{ formatDate(pendingDelete.row.date) }} 的額外進退場紀錄？已儲存的時間與簽名將一併刪除。</p>
+                <p class="mt-2 text-sm leading-6 text-gray-600">確定刪除 {{ formatDate(pendingDelete.row.date) }} 的{{ extraDoorAccessStageLabel }}紀錄？已儲存的時間與簽名將一併刪除。</p>
               </div>
             </div>
             <p v-if="deleteError" class="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ deleteError }}</p>
@@ -1229,8 +1230,8 @@ onBeforeUnmount(() => {
                 <td class="door-access-signature-cell"><img v-if="row.signatures.applicant" :src="row.signatures.applicant" data-print-signature alt="申請單位簽章" /></td>
                 <td class="door-access-signature-cell"><img v-if="row.signatures.venueAcceptance" :src="row.signatures.venueAcceptance" data-print-signature alt="場地驗收簽章" /></td>
                 <td class="door-access-print-notes">
-                  <span>□進退場　□展演</span>
-                  <span>類型：{{ row.stageLabel }}</span>
+                  <span>□進場／撤場　□展演</span>
+                  <span>類型：{{ formatDoorAccessStageLabel(row.stageLabel) }}</span>
                   <strong v-if="row.timeMismatch">☑實際時段與原申請不符</strong>
                   <span v-else>□實際時段與原申請不符</span>
                 </td>

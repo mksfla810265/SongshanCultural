@@ -1183,7 +1183,7 @@ async function deleteActivityUnit() {
 
           <div class="grid gap-4 lg:grid-cols-3">
             <fieldset class="rounded-lg border border-gray-200 p-3">
-              <legend class="px-1 text-sm font-medium text-gray-700">進場時間</legend>
+              <legend class="px-1 text-sm font-medium text-gray-700">進場日期</legend>
               <DateRangePicker
                 class="mt-2"
                 :model-value="{ start: filters.moveInStart, end: filters.moveInEnd }"
@@ -1192,7 +1192,7 @@ async function deleteActivityUnit() {
             </fieldset>
 
             <fieldset class="rounded-lg border border-gray-200 p-3">
-              <legend class="px-1 text-sm font-medium text-gray-700">活動時間</legend>
+              <legend class="px-1 text-sm font-medium text-gray-700">活動日期</legend>
               <DateRangePicker
                 class="mt-2"
                 :model-value="{ start: filters.activityStart, end: filters.activityEnd }"
@@ -1201,7 +1201,7 @@ async function deleteActivityUnit() {
             </fieldset>
 
             <fieldset class="rounded-lg border border-gray-200 p-3">
-              <legend class="px-1 text-sm font-medium text-gray-700">撤場時間</legend>
+              <legend class="px-1 text-sm font-medium text-gray-700">撤場日期</legend>
               <DateRangePicker
                 class="mt-2"
                 :model-value="{ start: filters.moveOutStart, end: filters.moveOutEnd }"
