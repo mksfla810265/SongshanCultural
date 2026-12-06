@@ -3,8 +3,10 @@ import { INDOOR_VENUES, OUTDOOR_VENUES, VENUES } from '~~/shared/constants/venue
 import type { BusinessVerifyRequest, BusinessVerifyResponse, BusinessVerifyVenueDates } from '~~/shared/types'
 import { formatCalendarDateRange } from '~~/shared/utils/date'
 import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
+import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
 import DateRangePicker from '~/components/form/DateRangePicker.vue'
+import { useBusinessActivityUnits, type BusinessActivityFilters } from '~/composables/useBusinessActivityUnits'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
 
 definePageMeta({ layout: 'admin' })
@@ -33,6 +35,7 @@ type MaybeArray<T> = T | T[] | null | undefined
 
 interface VerifyForm {
   applicationId: string
+  applicationStatus: string
   activityName: string
   organizationName: string
   businessNumber: string
@@ -66,27 +69,12 @@ interface VenueConflictResponse {
   } | null
 }
 
-interface VerifyFilter {
-  keyword: string
-  venueIds: string[]
-  moveInStart: string
-  moveInEnd: string
-  activityStart: string
-  activityEnd: string
-  moveOutStart: string
-  moveOutEnd: string
-}
-
 interface ApprovedApplicationItem {
   id: string
   status: string
-  updatedAt?: string | null
-  businessVerifiedAt?: string | null
+  filedAt: string | null
   applicant?: {
-    id?: string | null
     name?: string | null
-    account?: string | null
-    email?: string | null
   } | null
   basicInfo?: {
     organizationName?: string | null
@@ -118,6 +106,7 @@ const { can } = usePermission()
 const canManageActivityUnits = computed(() => can('write', 'activity-units'))
 const submitting = ref(false)
 const showCreateForm = ref(false)
+const activityForm = ref<HTMLFormElement | null>(null)
 const filtersExpanded = ref(true)
 const pdfPreview = ref<{ file: FileInfo; url: string } | null>(null)
 const pdfPreviewLoading = ref(false)
@@ -128,7 +117,7 @@ const repeatDaysInput = ref<HTMLInputElement | null>(null)
 const deleteTarget = ref<ApprovedApplicationItem | null>(null)
 const deleting = ref(false)
 
-const filters = reactive<VerifyFilter>({
+const filters = reactive<BusinessActivityFilters>({
   keyword: '',
   venueIds: [],
   moveInStart: '',
@@ -141,6 +130,7 @@ const filters = reactive<VerifyFilter>({
 
 const form = reactive<VerifyForm>({
   applicationId: '',
+  applicationStatus: '',
   activityName: '',
   organizationName: '',
   businessNumber: '',
@@ -152,13 +142,13 @@ const form = reactive<VerifyForm>({
   attachmentFiles: [],
 })
 
-const { data: approvedRaw, status: approvedStatus, refresh: refreshApprovedList } = useFetch<ApprovedApplicationItem[]>('/api/applications', {
-  query: {
-    status: 'draft,submitted,reviewing,approved,closed',
-    page: 1,
-    pageSize: 200,
-  },
-})
+const {
+  page,
+  items: approvedApplications,
+  result: approvedPage,
+  status: approvedStatus,
+  refresh: refreshApprovedList,
+} = useBusinessActivityUnits<ApprovedApplicationItem>('/api/admin/business/activity-units', filters)
 
 const statusLabels: Record<string, string> = {
   draft: '填寫中',
@@ -169,8 +159,8 @@ const statusLabels: Record<string, string> = {
   closed: '已結案',
 }
 const currentApplicationStatus = computed(() => {
-  const application = approvedRaw.value?.find((item) => item.id === form.applicationId)
-  return application ? (statusLabels[application.status] ?? application.status) : '—'
+  const status = approvedApplications.value.find((item) => item.id === form.applicationId)?.status ?? form.applicationStatus
+  return status ? (statusLabels[status] ?? status) : '—'
 })
 
 const selectedVenues = computed(() => VENUES.filter((venue) => form.venueIds.includes(venue.id)))
@@ -204,10 +194,6 @@ const activeFilterCount = computed(() => {
     + Number(Boolean(filters.moveOutStart))
     + Number(Boolean(filters.moveOutEnd))
 })
-function getApprovedTime(item: ApprovedApplicationItem) {
-  return item.businessVerifiedAt || item.updatedAt || ''
-}
-
 function dateOnly(value?: string | null) {
   return value ? value.slice(0, 10) : ''
 }
@@ -233,77 +219,12 @@ function isPdfAttachment(file: FileInfo) {
   return file.mimeType === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
 }
 
-function toTimestamp(value?: string | null) {
-  if (!value) return 0
-  const time = new Date(value).getTime()
-  return Number.isNaN(time) ? 0 : time
-}
-
 function getVenueName(venueId: string) {
   return VENUES.find((venue) => venue.id === venueId)?.name ?? venueId
 }
 
-function getItemVenueDates(item: ApprovedApplicationItem): VenueApplicationDates[] {
-  const basicInfo = item.basicInfo
-  const existing = toArray(basicInfo?.venueApplicationDates)
-  if (existing.length > 0) {
-    return existing.map((dates) => cloneVenueDates({
-      ...dates,
-      venueName: dates.venueName || getVenueName(dates.venueId),
-    }))
-  }
-
-  return (basicInfo?.venueIds ?? []).map((venueId) => legacyDatesForVenue(basicInfo, venueId, getVenueName(venueId)))
-}
-
-function rangeOverlapsFilter(range: DateRange, filterStart: string, filterEnd: string) {
-  if (!filterStart && !filterEnd) return true
-  if (!range.start || !range.end) return false
-  if (filterStart && range.end < filterStart) return false
-  if (filterEnd && range.start > filterEnd) return false
-  return true
-}
-
-function itemMatchesVenueAndStageFilters(item: ApprovedApplicationItem) {
-  let venueDates = getItemVenueDates(item)
-
-  if (filters.venueIds.length > 0) {
-    venueDates = venueDates.filter((dates) => filters.venueIds.includes(dates.venueId))
-  }
-
-  if (venueDates.length === 0) return false
-
-  return venueDates.some((dates) => {
-    return rangeOverlapsFilter(dates.moveIn, filters.moveInStart, filters.moveInEnd)
-      && rangeOverlapsFilter(dates.activity, filters.activityStart, filters.activityEnd)
-      && rangeOverlapsFilter(dates.moveOut, filters.moveOutStart, filters.moveOutEnd)
-  })
-}
-
-const approvedApplications = computed(() => {
-  const keyword = filters.keyword.trim().toLowerCase()
-
-  return [...(approvedRaw.value ?? [])]
-    .filter((item) => {
-      if (!keyword) return true
-      const keywords = [
-        item.id,
-        item.basicInfo?.organizationName ?? '',
-        item.basicInfo?.activityName ?? '',
-      ]
-      return keywords.some((text) => text.toLowerCase().includes(keyword))
-    })
-    .filter((item) => {
-      return itemMatchesVenueAndStageFilters(item)
-    })
-    .sort((a, b) => toTimestamp(getApprovedTime(b)) - toTimestamp(getApprovedTime(a)))
-})
-
-function formatDateTime(value?: string | null) {
-  if (!value) return '-'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return date.toLocaleString('zh-TW')
+function formatFiledDate(value: string | null) {
+  return value ? value.slice(0, 10).replaceAll('-', '/') : '—'
 }
 
 function emptyVenueDates(venueId: string, venueName = ''): VenueApplicationDates {
@@ -910,10 +831,11 @@ function closePdfPreview() {
   pdfPreview.value = null
 }
 
-function openCreateForm(application?: ApprovedApplicationItem) {
+async function openCreateForm(application?: ApprovedApplicationItem) {
   if (application) {
     const basicInfo = application.basicInfo
     form.applicationId = application.id
+    form.applicationStatus = application.status
     form.activityName = basicInfo?.activityName ?? ''
     form.organizationName = basicInfo?.organizationName ?? ''
     form.businessNumber = basicInfo?.unifiedBusinessNumber ?? ''
@@ -950,7 +872,22 @@ function openCreateForm(application?: ApprovedApplicationItem) {
       : attachmentFileIds.map(fileInfoFromId)
     void hydrateAttachmentFiles()
   }
-  showCreateForm.value = true
+  if (showCreateForm.value) {
+    await nextTick()
+    scrollToActivityForm()
+  } else {
+    showCreateForm.value = true
+  }
+}
+
+function scrollToActivityForm() {
+  if (!showCreateForm.value || !isEditMode.value || !activityForm.value) return
+
+  activityForm.value.focus({ preventScroll: true })
+  activityForm.value.scrollIntoView({
+    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    block: 'start',
+  })
 }
 
 function closeCreateForm() {
@@ -965,6 +902,7 @@ function openEmptyForm() {
 
 function resetForm() {
   form.applicationId = ''
+  form.applicationStatus = ''
   form.activityName = ''
   form.organizationName = ''
   form.businessNumber = ''
@@ -1026,7 +964,11 @@ async function approveApplication() {
     notificationStore.add('success', '活動單位已建檔', response?.message ?? '活動單位資料已儲存。')
     resetForm()
     closeCreateForm()
-    await refreshApprovedList()
+    if (!payload.applicationId && page.value !== 1) {
+      page.value = 1
+    } else {
+      await refreshApprovedList()
+    }
   } catch (error: any) {
     if (handleCaseClosureLockedError(error)) return
 
@@ -1089,79 +1031,111 @@ async function deleteActivityUnit() {
 
 <template>
   <div class="min-w-0 space-y-6">
-    <div class="min-w-0">
-      <h1 class="text-2xl font-bold text-gray-900">活動單位申請與查詢</h1>
-      <p class="mt-1 text-sm text-gray-500">
-        {{ canManageActivityUnits ? '查詢、新增及管理活動單位申請資料' : '查詢與檢視活動單位申請資料' }}
-      </p>
-    </div>
-
-    <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-      <div class="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <header class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-bold text-gray-900">活動單位申請與查詢</h1>
+        <p class="mt-1 text-sm text-gray-500">
+          {{ canManageActivityUnits ? '查詢、新增及管理活動單位申請資料' : '查詢與檢視活動單位申請資料' }}
+        </p>
+      </div>
+      <div v-if="canManageActivityUnits" class="flex flex-wrap gap-2">
         <button
           type="button"
-          class="inline-flex min-w-0 items-center gap-2 text-left"
-          :aria-expanded="filtersExpanded"
-          @click="filtersExpanded = !filtersExpanded"
+          class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
+          @click="openEmptyForm"
         >
-          <LucideFilter class="h-5 w-5 shrink-0 text-teal-700" />
-          <h2 class="text-lg font-semibold text-gray-900">篩選條件</h2>
-          <span
-            v-if="activeFilterCount"
-            class="shrink-0 rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700"
-          >
-            {{ activeFilterCount }}
-          </span>
+          <LucidePlus class="h-4 w-4" />
+          新增活動單位
         </button>
         <button
+          v-if="showCreateForm"
           type="button"
-          class="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:w-auto"
-          @click="filtersExpanded = !filtersExpanded"
+          class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+          @click="closeCreateForm"
         >
-          <LucideChevronDown class="h-4 w-4 transition-transform" :class="{ 'rotate-180': filtersExpanded }" />
-          {{ filtersExpanded ? '收合' : '展開' }}
+          <LucideChevronsUp class="h-4 w-4" />
+          收合表單
         </button>
       </div>
+    </header>
+
+    <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <button
+        type="button"
+        class="flex w-full items-center justify-between gap-4 text-left"
+        :aria-expanded="filtersExpanded"
+        @click="filtersExpanded = !filtersExpanded"
+      >
+        <span class="flex items-center gap-2">
+          <LucideFilter class="h-5 w-5 text-teal-700" />
+          <span class="text-lg font-semibold text-gray-900">篩選條件</span>
+          <span v-if="activeFilterCount" class="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700">
+            {{ activeFilterCount }}
+          </span>
+        </span>
+        <LucideChevronUp v-if="filtersExpanded" class="h-5 w-5 text-gray-400" />
+        <LucideChevronDown v-else class="h-5 w-5 text-gray-400" />
+      </button>
 
       <Transition name="expand">
-        <div v-if="filtersExpanded" class="mt-4 space-y-4">
-          <div class="space-y-4">
-            <label class="block">
-              <span class="mb-1 block text-sm font-medium text-gray-700">關鍵字</span>
+        <div v-if="filtersExpanded" class="mt-5 space-y-5 border-t border-gray-100 pt-5">
+          <label class="block">
+            <span class="mb-1.5 block text-sm font-medium text-gray-700">關鍵字</span>
+            <div class="relative">
+              <LucideSearch class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
               <input
                 v-model="filters.keyword"
-                type="text"
-                class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                placeholder="申請單位 / 活動名稱"
+                type="search"
+                class="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-3 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                placeholder="搜尋申請單位、活動名稱、統編、場地或編號"
               />
-            </label>
+            </div>
+          </label>
 
-            <fieldset class="rounded-lg border border-gray-200 p-3">
-              <legend class="px-1 text-sm font-medium text-gray-700">場地</legend>
-              <div class="mt-2 grid max-h-40 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-                <label
-                  v-for="venue in VENUES"
-                  :key="venue.id"
-                  class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors"
-                  :class="filters.venueIds.includes(venue.id)
-                    ? 'border-teal-500 bg-teal-50 text-teal-700'
-                    : 'border-gray-200 hover:border-gray-300'"
-                >
-                  <input
-                    type="checkbox"
-                    :value="venue.id"
-                    :checked="filters.venueIds.includes(venue.id)"
-                    class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-                    @change="toggleFilterVenue(venue.id)"
-                  />
-                  {{ venue.name }}
-                </label>
+          <fieldset>
+            <legend class="text-sm font-medium text-gray-700">使用場地</legend>
+            <div class="mt-3 space-y-3">
+              <div>
+                <p class="mb-2 text-xs font-medium text-gray-500">室內場地</p>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    v-for="venue in INDOOR_VENUES"
+                    :key="venue.id"
+                    type="button"
+                    class="rounded-full border px-3 py-1.5 text-xs font-medium transition"
+                    :class="filters.venueIds.includes(venue.id)
+                      ? 'border-teal-500 bg-teal-50 text-teal-700'
+                      : 'border-gray-200 text-gray-600 hover:border-gray-300'"
+                    :aria-pressed="filters.venueIds.includes(venue.id)"
+                    @click="toggleFilterVenue(venue.id)"
+                  >
+                    {{ venue.name }}
+                  </button>
+                </div>
               </div>
-            </fieldset>
-          </div>
+              <div>
+                <p class="mb-2 text-xs font-medium text-gray-500">室外場地</p>
+                <div class="flex flex-wrap gap-2">
+                  <button
+                    v-for="venue in OUTDOOR_VENUES"
+                    :key="venue.id"
+                    type="button"
+                    class="rounded-full border px-3 py-1.5 text-xs font-medium transition"
+                    :class="filters.venueIds.includes(venue.id)
+                      ? 'border-teal-500 bg-teal-50 text-teal-700'
+                      : 'border-gray-200 text-gray-600 hover:border-gray-300'"
+                    :aria-pressed="filters.venueIds.includes(venue.id)"
+                    @click="toggleFilterVenue(venue.id)"
+                  >
+                    {{ venue.name }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </fieldset>
 
           <div class="grid gap-4 lg:grid-cols-3">
-            <fieldset class="rounded-lg border border-gray-200 p-3">
+            <fieldset class="rounded-lg bg-gray-50 p-3">
               <legend class="px-1 text-sm font-medium text-gray-700">進場日期</legend>
               <DateRangePicker
                 class="mt-2"
@@ -1170,7 +1144,7 @@ async function deleteActivityUnit() {
               />
             </fieldset>
 
-            <fieldset class="rounded-lg border border-gray-200 p-3">
+            <fieldset class="rounded-lg bg-gray-50 p-3">
               <legend class="px-1 text-sm font-medium text-gray-700">活動日期</legend>
               <DateRangePicker
                 class="mt-2"
@@ -1179,7 +1153,7 @@ async function deleteActivityUnit() {
               />
             </fieldset>
 
-            <fieldset class="rounded-lg border border-gray-200 p-3">
+            <fieldset class="rounded-lg bg-gray-50 p-3">
               <legend class="px-1 text-sm font-medium text-gray-700">撤場日期</legend>
               <DateRangePicker
                 class="mt-2"
@@ -1189,69 +1163,61 @@ async function deleteActivityUnit() {
             </fieldset>
           </div>
 
-          <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          <div class="flex justify-end">
             <button
               type="button"
-              class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:w-auto"
+              class="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+              :disabled="activeFilterCount === 0"
               @click="resetFilters"
             >
-              <LucideEraser class="h-4 w-4" />
-              清除篩選
-            </button>
-            <button
-              type="button"
-              class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 sm:w-auto"
-              @click="refreshApprovedList"
-            >
-              <LucideRefreshCw class="h-4 w-4" :class="{ 'animate-spin': approvedStatus === 'pending' }" />
-              重新整理
-            </button>
-            <button
-              v-if="canManageActivityUnits"
-              type="button"
-              class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
-              @click="openEmptyForm"
-            >
-              <LucidePlus class="h-4 w-4" />
-              新增活動單位
-            </button>
-            <button
-              v-if="canManageActivityUnits"
-              type="button"
-              class="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
-              :disabled="!showCreateForm"
-              @click="closeCreateForm"
-            >
-              <LucideChevronsUp class="h-4 w-4" />
-              收合表單
+              <LucideRotateCcw class="h-4 w-4" />
+              清除條件
             </button>
           </div>
         </div>
       </Transition>
     </section>
 
-    <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-      <div class="mb-4 flex items-center gap-2">
-        <LucideListChecks class="h-5 w-5 text-teal-700" />
-        <h2 class="text-lg font-semibold text-gray-900">最新活動單位</h2>
+    <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+      <div class="flex items-center justify-between gap-4 border-b border-gray-100 px-5 py-4">
+        <div class="flex items-start gap-2">
+          <LucideListChecks class="mt-0.5 h-5 w-5 text-teal-700" />
+          <div>
+            <h2 class="font-semibold text-gray-900">最新活動單位</h2>
+            <p v-if="approvedStatus === 'success' && approvedPage" class="mt-0.5 text-xs text-gray-500" aria-live="polite">
+              共 {{ approvedPage.total }} 筆符合條件
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="inline-flex shrink-0 items-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+          :disabled="approvedStatus === 'pending'"
+          @click="refreshApprovedList()"
+        >
+          <LucideRefreshCw class="h-4 w-4" :class="{ 'animate-spin': approvedStatus === 'pending' }" />
+          重新整理
+        </button>
       </div>
 
-      <div v-if="approvedStatus === 'pending'" class="flex justify-center py-10">
-        <LucideLoader2 class="h-7 w-7 animate-spin text-teal-700" />
+      <div v-if="approvedStatus === 'pending' || approvedStatus === 'idle'" class="flex items-center justify-center gap-2 py-12 text-sm text-gray-500" role="status">
+        <LucideLoader2 class="h-5 w-5 animate-spin text-teal-700" />
+        載入活動單位中
+      </div>
+      <div v-else-if="approvedStatus === 'error'" class="px-5 py-12 text-center" role="alert">
+        <LucideCircleAlert class="mx-auto h-8 w-8 text-red-400" />
+        <p class="mt-3 text-sm text-gray-600">活動單位列表載入失敗，請重新整理。</p>
+      </div>
+      <div v-else-if="approvedApplications.length === 0" class="px-5 py-12 text-center">
+        <LucideSearchX class="mx-auto h-9 w-9 text-gray-300" />
+        <p class="mt-3 text-sm text-gray-500">找不到符合條件的活動資料</p>
       </div>
 
-      <div
-        v-else-if="approvedApplications.length === 0"
-        class="rounded-lg border-2 border-dashed border-gray-200 py-10 text-center text-sm text-gray-500"
-      >
-        找不到符合條件的活動資料
-      </div>
-
-      <div v-else class="space-y-3 md:hidden">
+      <div v-else class="divide-y divide-gray-100 md:hidden">
         <article
           v-for="application in approvedApplications"
           :key="application.id"
-          class="rounded-lg border border-gray-200 bg-white p-4"
+          class="px-5 py-4"
         >
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
@@ -1289,39 +1255,31 @@ async function deleteActivityUnit() {
               <dd class="mt-0.5 text-gray-700">{{ statusLabels[application.status] ?? application.status }}</dd>
             </div>
             <div>
-              <dt class="text-xs text-gray-500">建檔時間</dt>
-              <dd class="mt-0.5 break-words text-gray-700">{{ formatDateTime(getApprovedTime(application)) }}</dd>
-            </div>
-            <div>
               <dt class="text-xs text-gray-500">活動時間</dt>
               <dd class="mt-1"><ActivityTimeSummary :basic-info="application.basicInfo" /></dd>
             </div>
             <div>
-              <dt class="text-xs text-gray-500">帳號</dt>
-              <dd class="mt-0.5 break-all text-gray-700">{{ application.applicant?.account || '-' }}</dd>
+              <dt class="text-xs text-gray-500">建檔日期</dt>
+              <dd class="mt-0.5 break-words text-gray-700">{{ formatFiledDate(application.filedAt) }}</dd>
             </div>
           </dl>
         </article>
       </div>
 
-      <div v-if="approvedApplications.length > 0" class="hidden overflow-x-auto rounded-lg border border-gray-200 md:block">
+      <div v-if="approvedStatus === 'success' && approvedApplications.length > 0" class="hidden overflow-x-auto md:block">
         <table class="min-w-full divide-y divide-gray-200">
           <thead class="bg-gray-50">
             <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">建檔時間</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">申請單位</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動名稱</th>
               <th class="px-4 py-3 text-left text-xs font-medium whitespace-nowrap text-gray-500">案件狀態</th>
               <th class="min-w-60 px-4 py-3 text-left text-xs font-medium text-gray-500">活動時間</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">帳號</th>
+              <th class="whitespace-nowrap px-4 py-3 text-left text-xs font-medium text-gray-500" aria-sort="descending">建檔日期</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">操作</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 bg-white">
             <tr v-for="application in approvedApplications" :key="application.id" class="hover:bg-gray-50">
-              <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
-                {{ formatDateTime(getApprovedTime(application)) }}
-              </td>
               <td class="min-w-36 max-w-xs px-4 py-3 text-sm break-words text-gray-700">
                 {{ application.basicInfo?.organizationName || '-' }}
               </td>
@@ -1335,7 +1293,7 @@ async function deleteActivityUnit() {
                 <ActivityTimeSummary :basic-info="application.basicInfo" />
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
-                {{ application.applicant?.account || '-' }}
+                {{ formatFiledDate(application.filedAt) }}
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-right">
                 <div class="inline-flex items-center gap-2">
@@ -1363,10 +1321,25 @@ async function deleteActivityUnit() {
           </tbody>
         </table>
       </div>
+
+      <ActivityUnitsPagination
+        v-if="approvedPage"
+        :page="approvedPage.page"
+        :total-pages="approvedPage.totalPages"
+        :disabled="approvedStatus !== 'success'"
+        @change="page = $event"
+      />
     </section>
 
-    <Transition name="expand">
-      <form v-if="showCreateForm" class="space-y-6" @submit.prevent="approveApplication">
+    <Transition name="expand" @after-enter="scrollToActivityForm">
+      <form
+        v-if="showCreateForm"
+        ref="activityForm"
+        tabindex="-1"
+        :aria-label="isEditMode ? '活動單位資料' : '新增活動單位'"
+        class="scroll-mt-20 space-y-6 focus:outline-none"
+        @submit.prevent="approveApplication"
+      >
         <template v-if="!canManageActivityUnits">
           <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
             <div class="flex flex-col gap-3 border-b border-gray-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">

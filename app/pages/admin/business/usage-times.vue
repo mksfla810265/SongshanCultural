@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { INDOOR_VENUES, OUTDOOR_VENUES, VENUES } from '~~/shared/constants/venues'
+import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
 import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
 import DateRangePicker from '~/components/form/DateRangePicker.vue'
+import { useBusinessActivityUnits, type BusinessActivityFilters } from '~/composables/useBusinessActivityUnits'
 
 definePageMeta({ layout: 'admin' })
 
@@ -21,7 +23,6 @@ interface VenueApplicationDates {
 interface ApplicationItem {
   id: string
   status: string
-  updatedAt?: string | null
   basicInfo?: {
     organizationName?: string | null
     unifiedBusinessNumber?: string | null
@@ -37,17 +38,6 @@ interface ApplicationItem {
   } | null
 }
 
-interface Filters {
-  keyword: string
-  venueIds: string[]
-  moveInStart: string
-  moveInEnd: string
-  activityStart: string
-  activityEnd: string
-  moveOutStart: string
-  moveOutEnd: string
-}
-
 type DateFilterKey = 'moveInStart' | 'moveInEnd' | 'activityStart' | 'activityEnd' | 'moveOutStart' | 'moveOutEnd'
 
 const filterStages: Array<{ key: string; label: string; startKey: DateFilterKey; endKey: DateFilterKey }> = [
@@ -57,7 +47,7 @@ const filterStages: Array<{ key: string; label: string; startKey: DateFilterKey;
 ]
 
 const filtersExpanded = ref(true)
-const filters = reactive<Filters>({
+const filters = reactive<BusinessActivityFilters>({
   keyword: '',
   venueIds: [],
   moveInStart: '',
@@ -69,22 +59,20 @@ const filters = reactive<Filters>({
 })
 
 const {
-  data: applications,
+  page,
+  items: applications,
+  result: applicationPage,
   status: applicationStatus,
-  error: applicationError,
   refresh: refreshApplications,
-} = useFetch<ApplicationItem[]>('/api/applications', {
-  query: {
-    status: 'draft,submitted,reviewing,approved,rejected,closed',
-    page: 1,
-    pageSize: 200,
-  },
-  default: () => [],
-})
+} = useBusinessActivityUnits<ApplicationItem>('/api/admin/business/usage-times', filters)
 
-const selectedApplicationId = ref<string | null>(null)
-const selectedApplication = computed(() => applications.value.find(application => application.id === selectedApplicationId.value))
+const selectedApplication = shallowRef<ApplicationItem | null>(null)
 const detailSection = ref<HTMLElement | null>(null)
+
+watch(applications, (items) => {
+  const updated = items.find(application => application.id === selectedApplication.value?.id)
+  if (updated) selectedApplication.value = updated
+})
 
 const statusLabels: Record<string, string> = {
   draft: '草稿',
@@ -113,65 +101,8 @@ const activeFilterCount = computed(() => Number(Boolean(filters.keyword.trim()))
   + Number(Boolean(filters.moveOutStart))
   + Number(Boolean(filters.moveOutEnd)))
 
-const filteredApplications = computed(() => applications.value.filter((application) => {
-  const basicInfo = application.basicInfo
-  const venueDates = applicationVenueDates(application)
-  const keyword = filters.keyword.trim().toLocaleLowerCase()
-
-  if (keyword) {
-    const searchable = [
-      application.id,
-      basicInfo?.activityName,
-      basicInfo?.organizationName,
-      basicInfo?.unifiedBusinessNumber,
-      ...(basicInfo?.venueIds ?? []).map(venueName),
-    ].filter(Boolean).join(' ').toLocaleLowerCase()
-    if (!searchable.includes(keyword)) return false
-  }
-
-  if (filters.venueIds.length > 0 && !venueDates.some(item => filters.venueIds.includes(item.venueId))) {
-    return false
-  }
-
-  return stageMatches(venueDates, 'moveIn', filters.moveInStart, filters.moveInEnd)
-    && stageMatches(venueDates, 'activity', filters.activityStart, filters.activityEnd)
-    && stageMatches(venueDates, 'moveOut', filters.moveOutStart, filters.moveOutEnd)
-}))
-
 function venueName(venueId: string) {
   return VENUES.find(venue => venue.id === venueId)?.name ?? venueId
-}
-
-function applicationVenueDates(application: ApplicationItem): VenueApplicationDates[] {
-  const basicInfo = application.basicInfo
-  const stored = basicInfo?.venueApplicationDates
-  if (Array.isArray(stored) && stored.length > 0) return stored
-  if (stored && !Array.isArray(stored)) return [stored]
-
-  return (basicInfo?.venueIds ?? []).map(venueId => ({
-    venueId,
-    venueName: venueName(venueId),
-    moveIn: { start: basicInfo?.moveInStartDate ?? '', end: basicInfo?.moveInEndDate ?? '' },
-    activity: { start: basicInfo?.activityStartDate ?? '', end: basicInfo?.activityEndDate ?? '' },
-    moveOut: { start: basicInfo?.moveOutStartDate ?? '', end: basicInfo?.moveOutEndDate ?? '' },
-  }))
-}
-
-function rangeOverlaps(range: DateRange, filterStart: string, filterEnd: string) {
-  if (!filterStart && !filterEnd) return true
-  if (!range.start || !range.end) return false
-  if (filterStart && range.end < filterStart) return false
-  if (filterEnd && range.start > filterEnd) return false
-  return true
-}
-
-function stageMatches(
-  venueDates: VenueApplicationDates[],
-  stage: 'moveIn' | 'activity' | 'moveOut',
-  start: string,
-  end: string,
-) {
-  return (!start && !end) || venueDates.some(item => rangeOverlaps(item[stage], start, end))
 }
 
 function toggleVenue(venueId: string) {
@@ -197,14 +128,14 @@ function updateFilterRange(startKey: DateFilterKey, endKey: DateFilterKey, range
 }
 
 async function openDoorAccess(application: ApplicationItem) {
-  selectedApplicationId.value = application.id
+  selectedApplication.value = application
 
   await nextTick()
   detailSection.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 function closeDoorAccess() {
-  selectedApplicationId.value = null
+  selectedApplication.value = null
 }
 </script>
 
@@ -243,7 +174,7 @@ function closeDoorAccess() {
                 v-model="filters.keyword"
                 type="search"
                 class="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-3 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                placeholder="搜尋活動名稱、申請單位、統編、場地或編號"
+                placeholder="搜尋申請單位、活動名稱、統編、場地或編號"
               />
             </div>
           </label>
@@ -318,33 +249,36 @@ function closeDoorAccess() {
       <div class="flex items-center justify-between gap-4 border-b border-gray-100 px-5 py-4">
         <div>
           <h2 class="font-semibold text-gray-900">活動單位申請列表</h2>
-          <p class="mt-0.5 text-xs text-gray-500">共 {{ filteredApplications.length }} 筆符合條件</p>
+          <p v-if="applicationStatus === 'success' && applicationPage" class="mt-0.5 text-xs text-gray-500" aria-live="polite">
+            共 {{ applicationPage.total }} 筆符合條件
+          </p>
         </div>
         <button
           type="button"
-          class="rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50"
+          class="rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+          :disabled="applicationStatus === 'pending'"
           @click="refreshApplications()"
         >
           重新整理
         </button>
       </div>
 
-      <div v-if="applicationStatus === 'pending'" class="flex items-center justify-center gap-2 py-14 text-sm text-gray-500">
+      <div v-if="applicationStatus === 'pending' || applicationStatus === 'idle'" class="flex items-center justify-center gap-2 py-14 text-sm text-gray-500" role="status">
         <LucideLoader2 class="h-5 w-5 animate-spin text-teal-700" />
         載入申請列表中
       </div>
-      <div v-else-if="applicationError" class="px-5 py-12 text-center">
+      <div v-else-if="applicationStatus === 'error'" class="px-5 py-12 text-center" role="alert">
         <LucideCircleAlert class="mx-auto h-8 w-8 text-red-400" />
         <p class="mt-3 text-sm text-gray-600">申請列表載入失敗</p>
       </div>
-      <div v-else-if="filteredApplications.length === 0" class="px-5 py-12 text-center">
+      <div v-else-if="applications.length === 0" class="px-5 py-12 text-center">
         <LucideSearchX class="mx-auto h-9 w-9 text-gray-300" />
         <p class="mt-3 text-sm text-gray-500">查無符合條件的活動單位申請</p>
       </div>
 
       <div v-else class="divide-y divide-gray-100 md:hidden">
         <article
-          v-for="application in filteredApplications"
+          v-for="application in applications"
           :key="application.id"
           class="block w-full px-5 py-4 text-left"
           :class="selectedApplication?.id === application.id ? 'bg-teal-50/60' : ''"
@@ -372,7 +306,7 @@ function closeDoorAccess() {
         </article>
       </div>
 
-      <div v-if="filteredApplications.length > 0" class="hidden overflow-x-auto md:block">
+      <div v-if="applicationStatus === 'success' && applications.length > 0" class="hidden overflow-x-auto md:block">
         <table class="min-w-full divide-y divide-gray-200">
           <thead class="bg-gray-50">
             <tr>
@@ -385,7 +319,7 @@ function closeDoorAccess() {
           </thead>
           <tbody class="divide-y divide-gray-100">
             <tr
-              v-for="application in filteredApplications"
+              v-for="application in applications"
               :key="application.id"
               class="cursor-pointer transition hover:bg-gray-50"
               :class="selectedApplication?.id === application.id ? 'bg-teal-50/60' : ''"
@@ -415,6 +349,14 @@ function closeDoorAccess() {
           </tbody>
         </table>
       </div>
+
+      <ActivityUnitsPagination
+        v-if="applicationPage"
+        :page="applicationPage.page"
+        :total-pages="applicationPage.totalPages"
+        :disabled="applicationStatus !== 'success'"
+        @change="page = $event"
+      />
     </section>
 
     <section v-if="selectedApplication" ref="detailSection" class="scroll-mt-20">
