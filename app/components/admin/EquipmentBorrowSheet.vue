@@ -1,5 +1,6 @@
 ﻿<script setup lang="ts">
 import { handleCaseClosureLockedError } from '~/utils/apiError'
+import type { ActivitySearchPath } from '~~/shared/constants/activity-search'
 
 type EquipmentAction = 'borrow' | 'return'
 
@@ -42,7 +43,7 @@ type EquipmentBorrowSheet = {
 
 const props = defineProps<{
   activityId: string
-  basePath: '/admin/operations' | '/admin/venue-ops'
+  basePath: '/admin/operations' | ActivitySearchPath
 }>()
 
 const authStore = useAuthStore()

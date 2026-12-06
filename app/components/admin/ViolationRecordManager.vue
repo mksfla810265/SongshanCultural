@@ -3,6 +3,7 @@ import FormDateInput from '~/components/form/FormDateInput.vue'
 import UnitSignatureSet from '~/components/form/UnitSignatureSet.vue'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
 import { preparePrintAssets } from '~/utils/printAssets'
+import { ACTIVITY_SEARCH_ROLES, getActivitySearchBasePath, type ActivitySearchPath } from '~~/shared/constants/activity-search'
 
 type DocumentType = 'advisory' | 'contract'
 type ModalStep = 'type' | 'form'
@@ -62,7 +63,7 @@ interface PendingSignature {
 
 const props = withDefaults(defineProps<{
   activityId: string
-  basePath: '/admin/operations' | '/admin/venue-ops' | '/apply'
+  basePath: '/admin/operations' | ActivitySearchPath | '/apply'
   date?: string
   readOnly?: boolean
   activityApiPath?: string
@@ -101,7 +102,13 @@ const signatureUnits = [
 
 const authStore = useAuthStore()
 const canManageSignatures = computed(() => authStore.roles.some(role => ['operations_manager', 'operations_staff'].includes(role)))
-const canCreateRecords = computed(() => !props.readOnly && props.basePath !== '/apply' && (canManageSignatures.value || authStore.roles.includes('venue_ops')))
+const canCreateRecords = computed(() =>
+  !props.readOnly && props.basePath !== '/apply' && (
+    canManageSignatures.value
+    || authStore.roles.includes('venue_ops')
+    || (getActivitySearchBasePath(props.basePath) && authStore.roles.some(role => ACTIVITY_SEARCH_ROLES.includes(role)))
+  ),
+)
 const canEditRecords = computed(() => canCreateRecords.value)
 const disabledSignatureKeys = computed(() => canManageSignatures.value ? [] : ['reinspectionPerson'])
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ACTIVITY_SEARCH_ROLES } from '~~/shared/constants/activity-search'
 import { buildDeviceEstimates } from '~~/shared/utils/power-estimates'
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 import {
@@ -121,11 +122,12 @@ type PowerSignatureMode = 'connect' | 'disconnect' | 'shared'
 type PowerSignatureKey = 'electricianSignature' | 'facilitySignature' | 'applicantSignature' | 'managementSignature'
 
 const route = useRoute()
+const basePath = useActivitySearchBasePath()
 const activityId = computed(() => route.params.activityId as string)
 const applicantDataMissingText = '未填寫'
 const notificationStore = useNotificationStore()
-const { can } = usePermission()
-const canEditPowerEstimate = computed(() => can('write', 'venue-ops'))
+const authStore = useAuthStore()
+const canEditPowerEstimate = computed(() => authStore.roles.some(role => ACTIVITY_SEARCH_ROLES.includes(role)))
 
 const { data: activity, status: activityStatus, error: activityError } = useFetch<ActivityDetail>(
   computed(() => `/api/admin/venue-ops/activities/${activityId.value}`),
@@ -603,7 +605,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
 
       <div class="relative">
         <NuxtLink
-          :to="`/admin/venue-ops/${activityId}`"
+          :to="`${basePath}/${activityId}`"
           class="mb-8 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-teal-700"
         >
           <LucideArrowLeft class="h-4 w-4" />

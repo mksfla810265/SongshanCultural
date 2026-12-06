@@ -2,6 +2,7 @@
 definePageMeta({ layout: 'admin' })
 
 const route = useRoute()
+const basePath = useActivitySearchBasePath()
 const activityId = computed(() => route.params.activityId as string)
 </script>
 
@@ -9,6 +10,6 @@ const activityId = computed(() => route.params.activityId as string)
   <VenueEquipmentHandover
     :activity-id="activityId"
     :api-path="`/api/admin/venue-ops/activities/${activityId}/handover-detail`"
-    :back-to="`/admin/venue-ops/${activityId}`"
+    :back-to="`${basePath}/${activityId}`"
   />
 </template>

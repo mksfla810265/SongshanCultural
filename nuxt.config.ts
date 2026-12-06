@@ -1,4 +1,13 @@
 import tailwindcss from '@tailwindcss/vite'
+import { ACTIVITY_SEARCH_PATHS } from './shared/constants/activity-search'
+
+const venueOpsSourcePath = '/admin/venue-ops'
+const activitySearchPaths = [
+  [venueOpsSourcePath, ACTIVITY_SEARCH_PATHS.venueOps],
+  ['/admin/operations/activity-search', ACTIVITY_SEARCH_PATHS.operations],
+  ['/admin/business/activity-search', ACTIVITY_SEARCH_PATHS.business],
+  ['/admin/activity-search', ACTIVITY_SEARCH_PATHS.admin],
+] as const
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
@@ -19,6 +28,27 @@ export default defineNuxtConfig({
 
   vite: {
     plugins: [tailwindcss()],
+  },
+  hooks: {
+    'pages:extend'(pages) {
+      const routes = pages.flatMap((page) => {
+        const { name: sourceName, path } = page
+        if (!sourceName || (path !== venueOpsSourcePath && !path.startsWith(`${venueOpsSourcePath}/:activityId`))) {
+          return [page]
+        }
+
+        const suffix = path.slice(venueOpsSourcePath.length)
+        return activitySearchPaths.flatMap(([previousBasePath, basePath]) => {
+          const routeNamePrefix = basePath.slice(1).replaceAll('/', '-')
+          const name = sourceName.replace(/^admin-venue-ops/, routeNamePrefix)
+          return [
+            { ...page, name, path: `${basePath}${suffix}` },
+            { path: `${previousBasePath}${suffix}`, redirect: { name } },
+          ]
+        })
+      })
+      pages.splice(0, pages.length, ...routes)
+    },
   },
 
   runtimeConfig: {

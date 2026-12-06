@@ -2,6 +2,7 @@
 import dayjs from 'dayjs'
 import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
+import type { ActivitySearchPath } from '~~/shared/constants/activity-search'
 
 interface AnomalyUser {
   id: string | null
@@ -65,7 +66,7 @@ interface CommentEditDraft extends CommentDraft {
 
 const props = defineProps<{
   activityId: string
-  basePath: '/admin/operations' | '/admin/venue-ops'
+  basePath: '/admin/operations' | ActivitySearchPath
   date?: string
 }>()
 

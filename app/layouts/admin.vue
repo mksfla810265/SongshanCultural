@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ACTIVITY_SEARCH_PATHS } from '~~/shared/constants/activity-search'
 import {
   DEPARTMENT_RESOURCES,
   ROLE_LABELS,
@@ -58,6 +59,9 @@ const navGroups = computed<NavItem[]>(() => {
       to: '/admin/operations',
       resource: 'operations',
       children: [
+        ...(currentDepartments.value.includes('operations')
+          ? [{ label: '活動查詢', icon: 'search', to: ACTIVITY_SEARCH_PATHS.operations, resource: 'operations' as const }]
+          : []),
         { label: '被指派活動', icon: 'layout-dashboard', to: '/admin/operations', resource: 'operations' },
         { label: '結案作業', icon: 'file-check', to: '/admin/operations/case-closure', resource: 'operations' },
         ...managementChildren('/admin/operations', 'operations'),
@@ -69,10 +73,10 @@ const navGroups = computed<NavItem[]>(() => {
     items.push({
       label: '場務',
       icon: 'clipboard-list',
-      to: '/admin/venue-ops',
+      to: ACTIVITY_SEARCH_PATHS.venueOps,
       resource: 'venue-ops',
       children: [
-        { label: '活動查詢', icon: 'search', to: '/admin/venue-ops', resource: 'venue-ops' },
+        { label: '活動查詢', icon: 'search', to: ACTIVITY_SEARCH_PATHS.venueOps, resource: 'venue-ops' },
         { label: '交接事項', icon: 'clipboard-check', to: '/admin/venue-ops/handover-items', resource: 'venue-ops' },
         ...managementChildren('/admin/venue-ops', 'venue-ops'),
       ],
@@ -113,8 +117,24 @@ const navGroups = computed<NavItem[]>(() => {
       to: '/admin/business',
       resource: 'business',
       children: [
+        ...(currentDepartments.value.includes('business')
+          ? [{ label: '活動查詢', icon: 'search', to: ACTIVITY_SEARCH_PATHS.business, resource: 'business' as const }]
+          : []),
         { label: '場地實際使用時間表', icon: 'door-open', to: '/admin/business/usage-times', resource: 'business' },
         { label: '場地使用率', icon: 'bar-chart-2', to: '/admin/business/venue-utilization', resource: 'business' },
+      ],
+    })
+  }
+
+  if (userRoles.value.includes('admin')) {
+    items.push({
+      label: '管理員',
+      icon: 'shield-check',
+      to: ACTIVITY_SEARCH_PATHS.admin,
+      resource: 'admin',
+      children: [
+        { label: '活動查詢', icon: 'search', to: ACTIVITY_SEARCH_PATHS.admin, resource: 'admin' },
+        { label: '帳號管理', icon: 'users', to: '/admin/accounts', resource: 'admin' },
       ],
     })
   }
@@ -126,10 +146,6 @@ const navGroups = computed<NavItem[]>(() => {
       to: '/admin/business/verify',
       resource: 'activity-units',
     })
-  }
-
-  if (userRoles.value.includes('admin')) {
-    items.push({ label: '帳號管理', icon: 'users', to: '/admin/accounts', resource: 'admin' })
   }
 
   if (can('read', 'visitor-count')) {

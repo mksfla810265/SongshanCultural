@@ -2,12 +2,13 @@
 definePageMeta({ layout: 'admin' })
 
 const route = useRoute()
+const basePath = useActivitySearchBasePath()
 const activityId = computed(() => route.params.activityId as string)
 </script>
 
 <template>
   <EquipmentBorrowSheet
     :activity-id="activityId"
-    base-path="/admin/venue-ops"
+    :base-path="basePath"
   />
 </template>

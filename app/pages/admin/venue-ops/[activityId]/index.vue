@@ -81,18 +81,16 @@ interface PersonnelSectionPayload {
 }
 
 const route = useRoute()
+const basePath = useActivitySearchBasePath()
 const activityId = computed(() => route.params.activityId as string)
 const selectedDate = computed(() => {
   const date = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date
   return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : ''
 })
-const venueOpsListRoute = computed(() => {
-  const date = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date
-
-  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
-    ? { path: '/admin/venue-ops', query: { date } }
-    : { path: '/admin/venue-ops' }
-})
+const activityListRoute = computed(() => ({
+  path: basePath.value,
+  query: selectedDate.value ? { date: selectedDate.value } : undefined,
+}))
 
 const { data: activity, status, error } = useFetch<ActivityDetail>(
   computed(() => `/api/admin/venue-ops/activities/${activityId.value}`),
@@ -187,7 +185,7 @@ function assigneeNames(activityDetail?: ActivityDetail | null) {
     <template v-else-if="activity">
       <div>
         <div class="mb-3 flex flex-wrap gap-2">
-          <NuxtLink :to="venueOpsListRoute" class="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700">
+          <NuxtLink :to="activityListRoute" class="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700">
             <LucideArrowLeft class="h-4 w-4" />
             返回上一頁
           </NuxtLink>
@@ -368,7 +366,7 @@ function assigneeNames(activityDetail?: ActivityDetail | null) {
 
       <OperationItems
         :activity-id="activityId"
-        base-path="/admin/venue-ops"
+        :base-path="basePath"
         :date="selectedDate"
       />
     </template>

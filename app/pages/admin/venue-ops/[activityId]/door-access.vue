@@ -2,6 +2,7 @@
 definePageMeta({ layout: 'admin' })
 
 const route = useRoute()
+const basePath = useActivitySearchBasePath()
 const activityId = computed(() => String(route.params.activityId))
 const selectedDate = computed(() => {
   const date = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date
@@ -13,6 +14,6 @@ const selectedDate = computed(() => {
   <DoorAccessManager
     :activity-id="activityId"
     :date="selectedDate"
-    base-path="/admin/venue-ops"
+    :navigation-base-path="basePath"
   />
 </template>

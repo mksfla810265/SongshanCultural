@@ -1,4 +1,5 @@
 import { PERMISSION_MAP, type PermissionKey } from '~~/shared/constants/roles'
+import { ACTIVITY_SEARCH_PATHS } from '~~/shared/constants/activity-search'
 
 interface ProtectedRoute {
   prefix: string
@@ -14,6 +15,9 @@ const protectedRoutes: ProtectedRoute[] = [
   { prefix: '/admin/electrical/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
   { prefix: '/admin/business/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
   { prefix: '/admin/business/verify', permission: 'activity-units:read', areaLabel: '活動單位申請與查詢' },
+  { prefix: ACTIVITY_SEARCH_PATHS.operations, permission: 'operations:read', areaLabel: '活動查詢' },
+  { prefix: ACTIVITY_SEARCH_PATHS.business, permission: 'business:read', areaLabel: '活動查詢' },
+  { prefix: ACTIVITY_SEARCH_PATHS.admin, permission: 'admin:read', areaLabel: '活動查詢' },
   { prefix: '/admin/operations', permission: 'operations:read', areaLabel: '維運作業' },
   { prefix: '/admin/venue-ops', permission: 'venue-ops:read', areaLabel: '場務作業' },
   { prefix: '/admin/security', permission: 'security:read', areaLabel: '保全作業' },

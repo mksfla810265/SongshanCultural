@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import type { ActivitySearchPath } from '~~/shared/constants/activity-search'
+
 const props = withDefaults(defineProps<{
   activityId: string
-  basePath: '/admin/operations' | '/admin/venue-ops'
+  basePath: '/admin/operations' | ActivitySearchPath
   title?: string
   date?: string
 }>(), {

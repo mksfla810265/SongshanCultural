@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ActivitySearchPath } from '~~/shared/constants/activity-search'
 import { formatCalendarDateRange } from '~~/shared/utils/date'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
 import { doorAccessDayPeriodLabels, doorAccessPeriods, extraDoorAccessStageLabel, formatDoorAccessStageLabel, type DoorAccessApplicationPeriods } from '~/utils/doorAccess'
@@ -66,6 +67,7 @@ const props = withDefaults(defineProps<{
   activityId: string
   date?: string
   basePath?: '/admin/operations' | '/admin/venue-ops' | '/admin/business'
+  navigationBasePath?: ActivitySearchPath
   applicationPeriods?: DoorAccessApplicationPeriods
 }>(), {
   date: '',
@@ -111,7 +113,7 @@ const signatureUnits: Array<{ key: SignatureKey, label: string }> = [
 ]
 
 const backRoute = computed(() => ({
-  path: `${props.basePath}/${props.activityId}`,
+  path: `${props.navigationBasePath ?? props.basePath}/${props.activityId}`,
   query: props.date ? { date: props.date } : undefined,
 }))
 const activity = computed(() => data.value?.activity ?? null)

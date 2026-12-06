@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { apiErrorMessage, handleCaseClosureLockedError } from '~/utils/apiError'
+import type { ActivitySearchPath } from '~~/shared/constants/activity-search'
 
 type ChargeAction = 'purchase' | 'return'
 
@@ -14,7 +15,7 @@ type ChargeRecord = {
 
 const props = withDefaults(defineProps<{
   activityId: string
-  basePath: '/admin/operations' | '/admin/venue-ops'
+  basePath: '/admin/operations' | ActivitySearchPath
   date?: string
 }>(), {
   date: '',

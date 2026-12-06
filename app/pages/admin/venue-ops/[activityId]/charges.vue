@@ -2,6 +2,7 @@
 definePageMeta({ layout: 'admin' })
 
 const route = useRoute()
+const basePath = useActivitySearchBasePath()
 const activityId = computed(() => route.params.activityId as string)
 const date = computed(() => typeof route.query.date === 'string' ? route.query.date : '')
 </script>
@@ -10,6 +11,6 @@ const date = computed(() => typeof route.query.date === 'string' ? route.query.d
   <ChargeItemManager
     :activity-id="activityId"
     :date="date"
-    base-path="/admin/venue-ops"
+    :base-path="basePath"
   />
 </template>

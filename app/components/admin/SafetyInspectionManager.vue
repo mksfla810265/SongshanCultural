@@ -3,6 +3,7 @@ import FormDateInput from '~/components/form/FormDateInput.vue'
 import SignaturePad from '~/components/form/SignaturePad.vue'
 import FileUpload, { type FileInfo } from '~/components/form/FileUpload.vue'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
+import type { ActivitySearchPath } from '~~/shared/constants/activity-search'
 
 type InspectionType = 'initial' | 'reinspection'
 type ChecklistStatus = 'passed' | 'failed' | 'notApplicable'
@@ -68,7 +69,7 @@ interface InspectionForm {
 
 const props = defineProps<{
   activityId: string
-  basePath: '/admin/operations' | '/admin/venue-ops'
+  basePath: '/admin/operations' | ActivitySearchPath
 }>()
 
 const checklistDefinitions: ChecklistDefinition[] = [

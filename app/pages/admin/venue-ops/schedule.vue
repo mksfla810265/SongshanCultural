@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import FormDateInput from '~/components/form/FormDateInput.vue'
+import { ACTIVITY_SEARCH_PATHS } from '~~/shared/constants/activity-search'
 
 definePageMeta({ layout: 'admin' })
 
@@ -172,7 +173,7 @@ async function handleSave() {
     <!-- Header -->
     <div class="mb-6">
       <NuxtLink
-        to="/admin/venue-ops"
+        :to="ACTIVITY_SEARCH_PATHS.venueOps"
         class="mb-2 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700"
       >
         <LucideArrowLeft class="h-4 w-4" />

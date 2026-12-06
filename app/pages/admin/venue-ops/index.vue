@@ -54,6 +54,7 @@ interface PersonnelEntry {
 const today = dayjs().format('YYYY-MM-DD')
 const route = useRoute()
 const router = useRouter()
+const basePath = useActivitySearchBasePath()
 const initialDate = routeDate(route.query.date) || today
 const selectedDate = ref(initialDate)
 const selectedOrganizationNames = ref<string[]>([])
@@ -203,7 +204,7 @@ function assigneeNames(activity: VenueOpsActivity) {
   <div class="space-y-6">
     <div>
       <div class="flex flex-wrap items-center gap-3">
-        <h1 class="text-2xl font-semibold text-gray-900">場務活動查詢</h1>
+        <h1 class="text-2xl font-semibold text-gray-900">活動查詢</h1>
         <span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-3 py-1 text-sm font-semibold text-teal-700 ring-1 ring-teal-100">
           <LucideCalendarCheck class="h-4 w-4" />
           {{ currentActivityCount }}
@@ -304,7 +305,7 @@ function assigneeNames(activity: VenueOpsActivity) {
                 {{ assignerText(activity) }}
               </span>
               <NuxtLink
-                :to="{ path: `/admin/venue-ops/${activity.id}`, query: { date: selectedDate } }"
+                :to="{ path: `${basePath}/${activity.id}`, query: { date: selectedDate } }"
                 class="mt-2 inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
               >
                 <LucideExternalLink class="h-4 w-4" />

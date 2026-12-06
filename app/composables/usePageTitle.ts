@@ -1,4 +1,5 @@
 import { FORM_STEPS } from '~~/shared/constants/form-steps'
+import { ACTIVITY_SEARCH_PATHS, getActivitySearchBasePath } from '~~/shared/constants/activity-search'
 
 const STATIC_PAGE_TITLES: Record<string, string> = {
   '/': '首頁',
@@ -10,7 +11,10 @@ const STATIC_PAGE_TITLES: Record<string, string> = {
   '/admin/operations/accounts': '帳號管理',
   '/admin/operations/assignments': '活動單位指派',
   '/admin/operations/case-closure': '結案作業',
-  '/admin/venue-ops': '場務活動查詢',
+  [ACTIVITY_SEARCH_PATHS.venueOps]: '活動查詢',
+  [ACTIVITY_SEARCH_PATHS.operations]: '活動查詢',
+  [ACTIVITY_SEARCH_PATHS.business]: '活動查詢',
+  [ACTIVITY_SEARCH_PATHS.admin]: '活動查詢',
   '/admin/venue-ops/accounts': '帳號管理',
   '/admin/venue-ops/handover-items': '交接事項',
   '/admin/venue-ops/schedule': '場務排班',
@@ -70,7 +74,10 @@ export function resolvePageTitle(path: string): string | null {
     return '結案資訊'
   }
 
-  const activityMatch = normalizedPath.match(/^\/admin\/(?:operations|venue-ops)\/[^/]+(?:\/([^/]+))?$/)
+  const activityBasePath = getActivitySearchBasePath(normalizedPath) ?? '/admin/operations'
+  const activityMatch = normalizedPath.startsWith(`${activityBasePath}/`)
+    ? normalizedPath.slice(activityBasePath.length).match(/^\/[^/]+(?:\/([^/]+))?$/)
+    : null
   if (activityMatch) {
     const sectionKey = activityMatch[1]
     return sectionKey ? ACTIVITY_SECTION_TITLES[sectionKey] ?? null : '活動詳情'

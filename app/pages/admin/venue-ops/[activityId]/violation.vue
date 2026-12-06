@@ -2,6 +2,7 @@
 definePageMeta({ layout: 'admin' })
 
 const route = useRoute()
+const basePath = useActivitySearchBasePath()
 const activityId = computed(() => route.params.activityId as string)
 const selectedDate = computed(() => {
   const date = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date
@@ -12,7 +13,7 @@ const selectedDate = computed(() => {
 <template>
   <ViolationRecordManager
     :activity-id="activityId"
-    base-path="/admin/venue-ops"
+    :base-path="basePath"
     :date="selectedDate"
   />
 </template>
