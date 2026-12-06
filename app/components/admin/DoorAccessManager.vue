@@ -6,6 +6,7 @@ import { doorAccessDayPeriodLabels, doorAccessPeriods, extraDoorAccessStageLabel
 import { preparePrintAssets } from '~/utils/printAssets'
 
 type SignatureKey = 'applicant' | 'venueAcceptance'
+type ActualTimeField = 'actualEntryTime' | 'actualExitTime'
 
 interface DoorAccessContact {
   name: string
@@ -29,8 +30,12 @@ interface DoorAccessRow {
   isExtra: boolean
   scheduledEntryTime: string
   scheduledExitTime: string
+  actualEntryDate: string | null
+  actualExitDate: string | null
   actualEntryTime: string | null
   actualExitTime: string | null
+  notEntered: boolean
+  notEnteredReason: string | null
   signatures: Record<SignatureKey, string>
   signatureSaved: Record<SignatureKey, boolean>
   signatureSavedAt: Record<SignatureKey, string | null>
@@ -51,6 +56,8 @@ interface DoorAccessPayload {
 }
 
 interface TimeDraft {
+  actualEntryDate: string
+  actualExitDate: string
   actualEntryTime: string
   actualExitTime: string
 }
@@ -88,6 +95,8 @@ const expandedVenueIds = ref<string[]>([])
 const timeDrafts = reactive<Record<string, TimeDraft>>({})
 const savingRowKey = ref<string | null>(null)
 const signingKey = ref<string | null>(null)
+const resettingEntry = ref(false)
+const entryBusy = computed(() => !!savingRowKey.value || !!signingKey.value || resettingEntry.value)
 const rowErrors = reactive<Record<string, string>>({})
 const extraVenueId = ref<string | null>(null)
 const extraSubmitting = ref(false)
@@ -102,11 +111,21 @@ const signatureRecord = ref<SignatureRecord | null>(null)
 const isPrinting = ref(false)
 const selectedEntryKey = ref<{ venueId: string, date: string } | null>(null)
 const entryCloseButton = ref<HTMLButtonElement | null>(null)
+const actualTimeCard = ref<HTMLElement | null>(null)
+const resetEntryDialog = ref<HTMLDialogElement | null>(null)
+const resetEntryError = ref('')
+const notEnteredDialog = ref<HTMLDialogElement | null>(null)
+const notEnteredReason = ref('')
+const notEnteredError = ref('')
 const recentlyAddedRowKey = ref<string | null>(null)
 let recentlyAddedTimer: ReturnType<typeof setTimeout> | null = null
 
 const hours = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, '0'))
 const minutes = Array.from({ length: 12 }, (_, index) => String(index * 5).padStart(2, '0'))
+const actualTimeFields = [
+  { time: 'actualEntryTime', date: 'actualEntryDate', label: '實際進場', shiftLabel: '往前一天', days: -1 },
+  { time: 'actualExitTime', date: 'actualExitDate', label: '實際退場', shiftLabel: '往後一天', days: 1 },
+] as const
 const signatureUnits: Array<{ key: SignatureKey, label: string }> = [
   { key: 'applicant', label: '申請單位' },
   { key: 'venueAcceptance', label: '場地驗收' },
@@ -119,7 +138,7 @@ const backRoute = computed(() => ({
 const activity = computed(() => data.value?.activity ?? null)
 const venues = computed(() => data.value?.venues ?? [])
 const rows = computed(() => venues.value.flatMap(venue => venue.rows))
-const recordedRowCount = computed(() => rows.value.filter(hasSavedTimes).length)
+const recordedRowCount = computed(() => rows.value.filter(row => row.notEntered || hasSavedTimes(row)).length)
 const mismatchRowCount = computed(() => rows.value.filter(row => isOutsideScheduledTime(row)).length)
 const applicationPeriods = computed(() => embedded.value ? props.applicationPeriods : activityDetail?.value?.venueApplicationDates)
 const venuePeriods = computed(() => new Map(venues.value.map(venue => [
@@ -135,6 +154,14 @@ const selectedRow = computed(() => {
   const selected = selectedEntryKey.value
   return selectedVenue.value?.rows.find(row => row.date === selected?.date) ?? null
 })
+const selectedDraft = computed(() => {
+  const venue = selectedVenue.value
+  const row = selectedRow.value
+  return venue && row ? draftFor(venue.venueId, row) : null
+})
+const selectedTimeMismatch = computed(() => selectedRow.value && selectedDraft.value
+  ? isOutsideScheduledTime(selectedRow.value, selectedDraft.value)
+  : false)
 
 watch(venues, (items) => {
   if (items.length > 0 && expandedVenueIds.value.length === 0) {
@@ -150,13 +177,18 @@ function rowKey(venueId: string, row: DoorAccessRow) {
   return `${venueId}:${row.date}`
 }
 
-function syncTimeDraft(venueId: string, row: DoorAccessRow) {
-  const key = rowKey(venueId, row)
-  if (timeDrafts[key]) return
-  timeDrafts[key] = {
+function timeDraftFromRow(row: DoorAccessRow): TimeDraft {
+  return {
+    actualEntryDate: row.actualEntryDate || row.date,
+    actualExitDate: row.actualExitDate || row.date,
     actualEntryTime: row.actualEntryTime || '',
     actualExitTime: row.actualExitTime || '',
   }
+}
+
+function syncTimeDraft(venueId: string, row: DoorAccessRow) {
+  const key = rowKey(venueId, row)
+  timeDrafts[key] ??= timeDraftFromRow(row)
 }
 
 function draftFor(venueId: string, row: DoorAccessRow) {
@@ -173,7 +205,7 @@ function timePart(value: string, part: 'hour' | 'minute') {
 function setDraftTimePart(
   venueId: string,
   row: DoorAccessRow,
-  field: keyof TimeDraft,
+  field: ActualTimeField,
   part: 'hour' | 'minute',
   value: string,
 ) {
@@ -224,29 +256,25 @@ function openEntryModal(venue: DoorAccessVenue, row: DoorAccessRow) {
 }
 
 function closeEntryModal() {
-  if (savingRowKey.value || signingKey.value) return
+  if (entryBusy.value) return
   const entry = selectedEntryKey.value
   selectedEntryKey.value = null
   if (entry) nextTick(() => document.getElementById(entryRowDomId(entry.venueId, entry.date))?.focus())
 }
 
 function hasSavedTimes(row: DoorAccessRow) {
-  return Boolean(row.actualEntryTime && row.actualExitTime)
-}
-
-function timeInMinutes(value: string | null) {
-  if (!value) return null
-  const [hour, minute] = value.split(':').map(Number)
-  return Number.isFinite(hour) && Number.isFinite(minute) ? hour * 60 + minute : null
+  return Boolean(!row.notEntered && row.actualEntryTime && row.actualExitTime)
 }
 
 function isOutsideScheduledTime(row: DoorAccessRow, draft?: TimeDraft) {
-  const actualEntry = timeInMinutes(draft?.actualEntryTime || row.actualEntryTime)
-  const actualExit = timeInMinutes(draft?.actualExitTime || row.actualExitTime)
-  const scheduledEntry = timeInMinutes(row.scheduledEntryTime)
-  const scheduledExit = timeInMinutes(row.scheduledExitTime)
-  if (actualEntry === null || actualExit === null || scheduledEntry === null || scheduledExit === null) return false
-  return actualEntry < scheduledEntry || actualExit > scheduledExit
+  const actualEntryTime = draft?.actualEntryTime ?? row.actualEntryTime
+  const actualExitTime = draft?.actualExitTime ?? row.actualExitTime
+  if (!actualEntryTime || !actualExitTime || (row.notEntered && !draft)) return false
+
+  const actualEntryDate = draft?.actualEntryDate ?? row.actualEntryDate ?? row.date
+  const actualExitDate = draft?.actualExitDate ?? row.actualExitDate ?? row.date
+  return `${actualEntryDate} ${actualEntryTime}` < `${row.date} ${row.scheduledEntryTime}`
+    || `${actualExitDate} ${actualExitTime}` > `${row.date} ${row.scheduledExitTime}`
 }
 
 function savedSignatureCount(row: DoorAccessRow) {
@@ -257,18 +285,26 @@ function signatureStatusLabel(row: DoorAccessRow) {
   const signedCount = savedSignatureCount(row)
   if (signedCount === signatureUnits.length) return '簽名已完成'
   if (signedCount > 0) return `簽名 ${signedCount}/${signatureUnits.length}`
-  return hasSavedTimes(row) ? '待簽名' : '尚未簽名'
+  return row.notEntered || hasSavedTimes(row) ? '待簽名' : '尚未簽名'
 }
 
 function entryStatusLabel(row: DoorAccessRow) {
+  if (row.notEntered) return `未進場，${signatureStatusLabel(row)}`
   if (!hasSavedTimes(row)) return `待填時間，${signatureStatusLabel(row)}`
   if (isOutsideScheduledTime(row)) return `實際時段與原申請不符，${signatureStatusLabel(row)}`
   return `時段符合，${signatureStatusLabel(row)}`
 }
 
 function actualTimeLabel(row: DoorAccessRow) {
+  if (row.notEntered) return '—'
   if (!row.actualEntryTime && !row.actualExitTime) return '尚未登錄'
-  return `${row.actualEntryTime || '—'}–${row.actualExitTime || '—'}`
+  const entryDate = row.actualEntryDate ?? row.date
+  const exitDate = row.actualExitDate ?? row.date
+  if (entryDate === row.date && exitDate === row.date) return `${row.actualEntryTime || '—'}–${row.actualExitTime || '—'}`
+
+  const entry = row.actualEntryTime ? `${formatDate(entryDate)} ${row.actualEntryTime}` : '—'
+  const exit = row.actualExitTime ? `${formatDate(exitDate)} ${row.actualExitTime}` : '—'
+  return `${entry} － ${exit}`
 }
 
 function rowStageLabels(venueId: string, row: DoorAccessRow) {
@@ -279,17 +315,15 @@ function rowStageLabels(venueId: string, row: DoorAccessRow) {
 
 function isRowDirty(venueId: string, row: DoorAccessRow) {
   const draft = draftFor(venueId, row)
-  return draft.actualEntryTime !== (row.actualEntryTime || '')
-    || draft.actualExitTime !== (row.actualExitTime || '')
+  const saved = timeDraftFromRow(row)
+  return actualTimeFields.some(field => draft[field.date] !== saved[field.date] || draft[field.time] !== saved[field.time])
 }
 
 function canSign(venueId: string, row: DoorAccessRow) {
   return Boolean(
     !readOnly.value
     && row.id
-    && row.actualEntryTime
-    && row.actualExitTime
-    && !isRowDirty(venueId, row),
+    && (row.notEntered || (hasSavedTimes(row) && !isRowDirty(venueId, row))),
   )
 }
 
@@ -301,7 +335,7 @@ function responseMessage(cause: unknown, fallback: string) {
   return String(firstValidationError || failure?.data?.message || failure?.message || fallback)
 }
 
-function replaceRow(venueId: string, saved: DoorAccessRow) {
+function replaceRow(venueId: string, saved: DoorAccessRow, { keepTimeDraft = false } = {}) {
   const payload = data.value
   if (!payload) return
   const venue = payload.venues.find(item => item.venueId === venueId)
@@ -317,10 +351,7 @@ function replaceRow(venueId: string, saved: DoorAccessRow) {
     ...payload,
     venues: payload.venues.map(item => item.venueId === venueId ? { ...item, rows } : item),
   }
-  timeDrafts[rowKey(venueId, saved)] = {
-    actualEntryTime: saved.actualEntryTime || '',
-    actualExitTime: saved.actualExitTime || '',
-  }
+  if (!keepTimeDraft) timeDrafts[rowKey(venueId, saved)] = timeDraftFromRow(saved)
 }
 
 function removeRow(venueId: string, row: DoorAccessRow) {
@@ -335,43 +366,89 @@ function removeRow(venueId: string, row: DoorAccessRow) {
   }
 }
 
-async function saveRow(venue: DoorAccessVenue, row: DoorAccessRow) {
-  if (readOnly.value) return
+function openNotEnteredDialog(row: DoorAccessRow) {
+  if (entryBusy.value || row.bothSigned) return
+  notEnteredReason.value = row.notEnteredReason ?? ''
+  notEnteredError.value = ''
+  notEnteredDialog.value?.showModal()
+}
+
+function closeNotEnteredDialog() {
+  if (!savingRowKey.value) notEnteredDialog.value?.close()
+}
+
+async function saveRow(venue: DoorAccessVenue, row: DoorAccessRow, notEntered = false) {
+  if (readOnly.value || entryBusy.value || row.bothSigned) return
 
   const key = rowKey(venue.venueId, row)
   const draft = draftFor(venue.venueId, row)
   savingRowKey.value = key
   rowErrors[key] = ''
+  notEnteredError.value = ''
 
   try {
     const saved = await $fetch<DoorAccessRow>(
       `${endpoint.value}/venues/${encodeURIComponent(venue.venueId)}/entries/${row.date}`,
       {
         method: 'PUT',
-        body: {
-          actualEntryTime: draft.actualEntryTime || null,
-          actualExitTime: draft.actualExitTime || null,
-        },
+        body: notEntered ? { notEntered, notEnteredReason: notEnteredReason.value.trim() || null } : { ...draft },
       },
     )
     replaceRow(venue.venueId, saved)
+    if (notEntered) nextTick(closeNotEnteredDialog)
     notificationStore.add(
       'success',
-      '實際時間已儲存',
-      `${formatDate(saved.date)} 的實際進離場時間已成功更新。`,
+      notEntered ? '未進場已儲存' : '實際時間已儲存',
+      notEntered
+        ? `${formatDate(saved.date)} 已登記為未進場。${saved.bothSigned ? '' : '請完成簽名確認。'}`
+        : `${formatDate(saved.date)} 的實際進退場時間已更新。`,
       4000,
     )
   }
   catch (cause) {
-    rowErrors[key] = responseMessage(cause, '實際使用時間儲存失敗')
+    if (notEntered) notEnteredError.value = responseMessage(cause, '未進場儲存失敗')
+    else rowErrors[key] = responseMessage(cause, '實際使用時間儲存失敗')
   }
   finally {
     savingRowKey.value = null
   }
 }
 
+function openResetEntryDialog(row: DoorAccessRow) {
+  if (entryBusy.value || !row.id || !row.bothSigned) return
+  resetEntryError.value = ''
+  resetEntryDialog.value?.showModal()
+}
+
+function closeResetEntryDialog() {
+  if (!resettingEntry.value) resetEntryDialog.value?.close()
+}
+
+async function resetEntry(venue: DoorAccessVenue, row: DoorAccessRow) {
+  if (readOnly.value || entryBusy.value || !row.id || !row.bothSigned) return
+
+  resettingEntry.value = true
+  resetEntryError.value = ''
+  try {
+    const saved = await $fetch<DoorAccessRow>(`${endpoint.value}/entries/${encodeURIComponent(row.id)}/reset`, {
+      method: 'POST',
+    })
+    replaceRow(venue.venueId, saved)
+    rowErrors[rowKey(venue.venueId, saved)] = ''
+    resetEntryDialog.value?.close()
+    nextTick(() => actualTimeCard.value?.querySelector('select')?.focus())
+    notificationStore.add('success', '紀錄已重置', `${formatDate(saved.date)} 的開關門紀錄可重新登錄。`, 4000)
+  }
+  catch (cause) {
+    resetEntryError.value = responseMessage(cause, '重置紀錄失敗')
+  }
+  finally {
+    resettingEntry.value = false
+  }
+}
+
 async function saveSignature(venue: DoorAccessVenue, row: DoorAccessRow, key: SignatureKey, signature: string) {
-  if (readOnly.value || !row.id || row.signatureSaved[key]) return
+  if (entryBusy.value || !row.id || row.signatureSaved[key] || !canSign(venue.venueId, row)) return
   const stateKey = `${row.id}:${key}`
   signingKey.value = stateKey
   rowErrors[rowKey(venue.venueId, row)] = ''
@@ -379,9 +456,9 @@ async function saveSignature(venue: DoorAccessVenue, row: DoorAccessRow, key: Si
   try {
     const saved = await $fetch<DoorAccessRow>(`${endpoint.value}/entries/${row.id}/signature`, {
       method: 'POST',
-      body: { key, signature },
+      body: { key, signature, notEntered: row.notEntered },
     })
-    replaceRow(venue.venueId, saved)
+    replaceRow(venue.venueId, saved, { keepTimeDraft: saved.notEntered })
     const savedUnit = signatureUnits.find(unit => unit.key === key)
     const nextSignature = nextUnsignedSignature(saved)
     notificationStore.add(
@@ -770,7 +847,7 @@ onBeforeUnmount(() => {
                       :class="isOutsideScheduledTime(row) ? 'bg-rose-100/80' : hasSavedTimes(row) ? 'bg-teal-50' : 'bg-gray-50'"
                     >
                       <span class="block text-[10px] font-semibold" :class="isOutsideScheduledTime(row) ? 'text-rose-500' : 'text-gray-400'">實際使用時段</span>
-                      <span class="mt-0.5 block truncate text-xs font-bold" :class="isOutsideScheduledTime(row) ? 'text-rose-700' : 'text-gray-700'">{{ actualTimeLabel(row) }}</span>
+                      <span class="mt-0.5 block text-xs font-bold tabular-nums" :class="isOutsideScheduledTime(row) ? 'text-rose-700' : 'text-gray-700'">{{ actualTimeLabel(row) }}</span>
                     </span>
                   </span>
 
@@ -778,21 +855,21 @@ onBeforeUnmount(() => {
                     <span class="grid min-h-14 flex-1 grid-rows-2 content-center justify-items-start gap-1 sm:justify-items-end">
                       <span
                         class="row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold"
-                        :class="!hasSavedTimes(row)
+                        :class="row.notEntered ? 'bg-amber-100 text-amber-800' : !hasSavedTimes(row)
                           ? 'bg-gray-100 text-gray-600'
                           : isOutsideScheduledTime(row) ? 'bg-rose-100 text-rose-700' : 'bg-teal-50 text-teal-700'"
                       >
                         <span
                           class="h-2 w-2 rounded-full"
-                          :class="!hasSavedTimes(row) ? 'bg-gray-400' : isOutsideScheduledTime(row) ? 'bg-rose-500' : 'bg-teal-500'"
+                          :class="row.notEntered ? 'bg-amber-500' : !hasSavedTimes(row) ? 'bg-gray-400' : isOutsideScheduledTime(row) ? 'bg-rose-500' : 'bg-teal-500'"
                         />
-                        {{ !hasSavedTimes(row) ? '待填時間' : isOutsideScheduledTime(row) ? '實際時段與原申請不符' : '時段符合' }}
+                        {{ row.notEntered ? '未進場' : !hasSavedTimes(row) ? '待填時間' : isOutsideScheduledTime(row) ? '實際時段與原申請不符' : '時段符合' }}
                       </span>
                       <span
                         class="row-start-2 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold"
                         :class="row.bothSigned
                           ? 'bg-emerald-100 text-emerald-700'
-                          : savedSignatureCount(row) > 0 || hasSavedTimes(row) ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'"
+                          : savedSignatureCount(row) > 0 || row.notEntered || hasSavedTimes(row) ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'"
                       >
                         <LucideBadgeCheck v-if="row.bothSigned" class="h-3.5 w-3.5" />
                         <LucidePenLine v-else class="h-3.5 w-3.5" />
@@ -800,6 +877,9 @@ onBeforeUnmount(() => {
                       </span>
                     </span>
                     <LucideChevronRight v-if="!readOnly" class="h-5 w-5 shrink-0 text-gray-300 transition-transform group-hover:translate-x-0.5 group-hover:text-teal-600" />
+                  </span>
+                  <span v-if="row.notEntered && row.notEnteredReason" class="col-span-full whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-gray-700">
+                    <span class="font-semibold">未進場原因</span> {{ row.notEnteredReason }}
                   </span>
                   <details v-if="readOnly && savedSignatureCount(row)" class="col-span-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm">
                     <summary class="w-fit cursor-pointer font-medium text-teal-700">查看簽章</summary>
@@ -817,7 +897,7 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="border-t border-gray-100 bg-gray-50 px-3 py-2 text-xs text-gray-500">
-                共 {{ venue.rows.length }} 個活動日期<span v-if="!readOnly">，點選任一列即可記錄實際進離場時間及完成簽名。</span>
+                共 {{ venue.rows.length }} 個活動日期<span v-if="!readOnly">，點選任一列即可登錄時間、簽名或標記未進場。</span>
               </div>
             </div>
           </div>
@@ -830,7 +910,7 @@ onBeforeUnmount(() => {
     <Teleport v-if="!readOnly" to="body">
       <Transition name="door-access-modal">
         <div
-          v-if="selectedVenue && selectedRow"
+          v-if="selectedVenue && selectedRow && selectedDraft"
           class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/60 p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
@@ -858,63 +938,106 @@ onBeforeUnmount(() => {
               <div class="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-center">
                 <div class="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <p class="text-xs font-semibold text-slate-500">原申請時段</p>
-                  <p class="mt-1 text-lg font-bold text-slate-800">{{ selectedRow.scheduledEntryTime }}－{{ selectedRow.scheduledExitTime }}</p>
+                  <p class="mt-1 text-sm font-bold text-slate-800">{{ formatDate(selectedRow.date) }}　{{ selectedRow.scheduledEntryTime }}－{{ selectedRow.scheduledExitTime }}</p>
                 </div>
                 <LucideArrowRight class="mx-auto hidden h-5 w-5 text-gray-300 sm:block" />
                 <div
                   class="rounded-xl border p-3"
-                  :class="isOutsideScheduledTime(selectedRow, draftFor(selectedVenue.venueId, selectedRow))
-                    ? 'border-rose-200 bg-gradient-to-br from-rose-50 to-amber-50'
-                    : 'border-teal-200 bg-teal-50'"
+                  :class="selectedRow.notEntered ? 'border-amber-200 bg-amber-50 text-amber-900'
+                    : selectedTimeMismatch ? 'border-rose-200 bg-gradient-to-br from-rose-50 to-amber-50 text-rose-800'
+                      : 'border-teal-200 bg-teal-50 text-teal-800'"
                 >
-                  <p class="text-xs font-semibold" :class="isOutsideScheduledTime(selectedRow, draftFor(selectedVenue.venueId, selectedRow)) ? 'text-rose-600' : 'text-teal-600'">實際使用時段</p>
-                  <p class="mt-1 text-lg font-bold" :class="isOutsideScheduledTime(selectedRow, draftFor(selectedVenue.venueId, selectedRow)) ? 'text-rose-800' : 'text-teal-800'">
-                    {{ draftFor(selectedVenue.venueId, selectedRow).actualEntryTime || '—' }}－{{ draftFor(selectedVenue.venueId, selectedRow).actualExitTime || '—' }}
-                  </p>
+                  <p class="text-xs font-semibold">實際使用時段</p>
+                  <template v-if="selectedRow.notEntered">
+                    <p class="mt-1 text-sm font-bold">未進場</p>
+                    <p v-if="selectedRow.notEnteredReason" class="mt-1 whitespace-pre-wrap break-words text-sm">{{ selectedRow.notEnteredReason }}</p>
+                  </template>
+                  <div v-else class="mt-1 space-y-0.5 text-sm font-bold tabular-nums">
+                    <p v-for="field in actualTimeFields" :key="field.time">
+                      <span class="mr-2 text-xs font-medium">{{ field.label }}</span>
+                      {{ selectedDraft[field.time] ? `${formatDate(selectedDraft[field.date])} ${selectedDraft[field.time]}` : '—' }}
+                    </p>
+                  </div>
                 </div>
               </div>
 
-              <section class="mt-4 rounded-xl border border-gray-200 p-3 sm:p-4">
+              <section ref="actualTimeCard" class="mt-4 rounded-xl border border-gray-200 p-3 sm:p-4">
                 <div class="mb-3 flex items-center gap-2">
                   <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-700"><LucideClock3 class="h-4 w-4" /></span>
                   <div>
                     <h3 class="text-sm font-bold text-gray-800">登錄實際時間</h3>
-                    <p class="text-xs text-gray-500">時間以 5 分鐘為單位</p>
+                    <p class="text-xs text-gray-500">{{ selectedRow.bothSigned ? '紀錄已鎖定' : '時間以 5 分鐘為單位' }}</p>
                   </div>
+                  <button
+                    type="button"
+                    aria-label="重置紀錄"
+                    title="重置紀錄"
+                    :disabled="entryBusy || !selectedRow.bothSigned"
+                    class="ml-auto inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-100 focus-visible:outline-2 focus-visible:outline-teal-600 disabled:cursor-not-allowed disabled:opacity-40"
+                    @click="openResetEntryDialog(selectedRow)"
+                  >
+                    <LucideRotateCcw class="h-4 w-4" aria-hidden="true" />
+                  </button>
                 </div>
 
-                <div class="grid gap-3 sm:grid-cols-2">
-                  <div v-for="field in (['actualEntryTime', 'actualExitTime'] as const)" :key="field">
-                    <p class="mb-1.5 text-xs font-semibold text-gray-600">實際{{ field === 'actualEntryTime' ? '進場' : '離場' }}</p>
+                <fieldset class="grid gap-3 sm:grid-cols-2 disabled:opacity-60" :disabled="entryBusy || selectedRow.bothSigned">
+                  <legend class="sr-only">實際進退場日期及時間</legend>
+                  <div v-for="field in actualTimeFields" :key="field.time">
+                    <div class="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                      <span class="inline-flex items-center gap-2 whitespace-nowrap font-semibold">
+                        <span class="text-gray-600">{{ field.label }}</span>
+                        <time :datetime="selectedDraft[field.date]" class="tabular-nums text-gray-700">{{ formatDate(selectedDraft[field.date]) }}</time>
+                      </span>
+                      <button
+                        type="button"
+                        class="rounded px-1.5 py-1 font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50"
+                        @click="selectedDraft[field.date] = offsetDate(selectedDraft[field.date], field.days)"
+                      >{{ field.shiftLabel }}</button>
+                      <button
+                        v-if="selectedDraft[field.date] !== selectedRow.date"
+                        type="button"
+                        :aria-label="`${field.label}回至當日`"
+                        class="rounded px-1.5 py-1 font-semibold text-gray-600 hover:bg-gray-100 disabled:opacity-50"
+                        @click="selectedDraft[field.date] = selectedRow.date"
+                      >回至當日</button>
+                    </div>
                     <div class="flex items-center gap-2">
                       <select
-                        :value="timePart(draftFor(selectedVenue.venueId, selectedRow)[field], 'hour')"
-                        class="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                        @change="setDraftTimePart(selectedVenue.venueId, selectedRow, field, 'hour', ($event.target as HTMLSelectElement).value)"
+                        :aria-label="`${field.label}小時`"
+                        :value="timePart(selectedDraft[field.time], 'hour')"
+                        class="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        @change="setDraftTimePart(selectedVenue.venueId, selectedRow, field.time, 'hour', ($event.target as HTMLSelectElement).value)"
                       >
                         <option value="" disabled>時</option>
                         <option v-for="hour in hours" :key="hour" :value="hour">{{ hour }}</option>
                       </select>
                       <span class="font-bold text-gray-400">:</span>
                       <select
-                        :value="timePart(draftFor(selectedVenue.venueId, selectedRow)[field], 'minute')"
-                        class="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
-                        @change="setDraftTimePart(selectedVenue.venueId, selectedRow, field, 'minute', ($event.target as HTMLSelectElement).value)"
+                        :aria-label="`${field.label}分鐘`"
+                        :value="timePart(selectedDraft[field.time], 'minute')"
+                        class="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2 py-2.5 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+                        @change="setDraftTimePart(selectedVenue.venueId, selectedRow, field.time, 'minute', ($event.target as HTMLSelectElement).value)"
                       >
                         <option value="" disabled>分</option>
                         <option v-for="minute in minutes" :key="minute" :value="minute">{{ minute }}</option>
                       </select>
                     </div>
                   </div>
-                </div>
+                </fieldset>
 
                 <div class="mt-3 flex flex-wrap items-center justify-end gap-3">
-                  <p v-if="rowErrors[rowKey(selectedVenue.venueId, selectedRow)]" class="mr-auto rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+                  <p v-if="rowErrors[rowKey(selectedVenue.venueId, selectedRow)]" role="alert" class="mr-auto rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
                     {{ rowErrors[rowKey(selectedVenue.venueId, selectedRow)] }}
                   </p>
                   <button
                     type="button"
-                    :disabled="savingRowKey === rowKey(selectedVenue.venueId, selectedRow) || !isRowDirty(selectedVenue.venueId, selectedRow)"
+                    :disabled="entryBusy || selectedRow.bothSigned"
+                    class="rounded-lg border border-amber-300 bg-white px-4 py-2.5 text-sm font-semibold text-amber-800 hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    @click="openNotEnteredDialog(selectedRow)"
+                  >未進場</button>
+                  <button
+                    type="button"
+                    :disabled="entryBusy || selectedRow.bothSigned || !selectedDraft.actualEntryTime || !selectedDraft.actualExitTime || !isRowDirty(selectedVenue.venueId, selectedRow)"
                     class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-40"
                     @click="saveRow(selectedVenue, selectedRow)"
                   >
@@ -926,8 +1049,8 @@ onBeforeUnmount(() => {
 
               <section class="mt-4">
                 <div class="mb-2 flex items-center justify-between gap-3">
-                  <h3 class="text-sm font-bold text-gray-800">簽名確認</h3>
-                  <p v-if="!canSign(selectedVenue.venueId, selectedRow)" class="text-xs text-gray-500">請先儲存完整時間</p>
+                  <h3 class="text-sm font-bold text-gray-800">{{ selectedRow.notEntered ? '未進場簽名確認' : '簽名確認' }}</h3>
+                  <p v-if="!selectedRow.notEntered && !canSign(selectedVenue.venueId, selectedRow)" class="text-xs text-gray-500">請先儲存完整時間</p>
                 </div>
                 <div class="grid gap-2 sm:grid-cols-2">
                   <div v-for="unit in signatureUnits" :key="unit.key" class="flex items-center gap-3 rounded-xl border border-gray-200 bg-white p-2.5">
@@ -952,7 +1075,7 @@ onBeforeUnmount(() => {
                         compact
                         fluid
                         require-confirmation
-                        :disabled="!canSign(selectedVenue.venueId, selectedRow)"
+                        :disabled="entryBusy || !canSign(selectedVenue.venueId, selectedRow)"
                         :saving="signatureSaving(selectedRow, unit.key)"
                         @save="saveSignature(selectedVenue, selectedRow, unit.key, $event)"
                       />
@@ -975,6 +1098,7 @@ onBeforeUnmount(() => {
               <button
                 v-if="selectedRow.isExtra"
                 type="button"
+                :disabled="entryBusy"
                 class="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50"
                 @click="requestDelete(selectedVenue, selectedRow)"
               >
@@ -987,6 +1111,58 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </Transition>
+
+      <dialog
+        ref="resetEntryDialog"
+        aria-labelledby="door-access-reset-title"
+        aria-describedby="door-access-reset-description"
+        class="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl bg-white p-0 shadow-2xl backdrop:bg-gray-950/60"
+        @cancel.prevent="closeResetEntryDialog"
+      >
+        <form class="p-5 sm:p-6" @submit.prevent="selectedVenue && selectedRow && resetEntry(selectedVenue, selectedRow)">
+          <h2 id="door-access-reset-title" class="text-lg font-bold text-gray-900">重置紀錄確認</h2>
+          <p v-if="selectedVenue && selectedRow" class="mt-1 text-sm text-gray-600">{{ selectedVenue.venueName }}｜{{ formatDate(selectedRow.date) }}</p>
+          <p id="door-access-reset-description" class="mt-3 text-sm leading-6 text-gray-700">重置後會清除這一天的實際進退場日期與時間、未進場狀態及原因，以及所有簽名。請確認後再重新登錄。</p>
+          <p v-if="resetEntryError" role="alert" class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ resetEntryError }}</p>
+          <div class="mt-4 flex justify-end gap-3">
+            <button type="button" autofocus :disabled="resettingEntry" class="rounded-lg px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-100 disabled:opacity-50" @click="closeResetEntryDialog">取消</button>
+            <button type="submit" :disabled="resettingEntry" class="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50">
+              <LucideLoader2 v-if="resettingEntry" class="h-4 w-4 animate-spin" />
+              確認重置
+            </button>
+          </div>
+        </form>
+      </dialog>
+
+      <dialog
+        ref="notEnteredDialog"
+        aria-labelledby="door-access-not-entered-title"
+        class="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl bg-white p-0 shadow-2xl backdrop:bg-gray-950/60"
+        @cancel.prevent="closeNotEnteredDialog"
+      >
+        <form class="p-5 sm:p-6" @submit.prevent="selectedVenue && selectedRow && saveRow(selectedVenue, selectedRow, true)">
+          <h2 id="door-access-not-entered-title" class="text-lg font-bold text-gray-900">確認未進場</h2>
+          <p v-if="selectedVenue && selectedRow" class="mt-1 text-sm text-gray-600">{{ selectedVenue.venueName }}｜{{ formatDate(selectedRow.date) }}</p>
+          <label for="door-access-not-entered-reason" class="mt-4 block text-sm font-semibold text-gray-700">原因（選填）</label>
+          <textarea
+            id="door-access-not-entered-reason"
+            v-model="notEnteredReason"
+            rows="3"
+            maxlength="16000"
+            autofocus
+            :disabled="!!savingRowKey"
+            class="mt-1.5 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500"
+          />
+          <p v-if="notEnteredError" role="alert" class="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ notEnteredError }}</p>
+          <div class="mt-4 flex justify-end gap-3">
+            <button type="button" :disabled="!!savingRowKey" class="rounded-lg px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-100 disabled:opacity-50" @click="closeNotEnteredDialog">取消</button>
+            <button type="submit" :disabled="!!savingRowKey" class="inline-flex items-center gap-2 rounded-lg bg-amber-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-800 disabled:opacity-50">
+              <LucideLoader2 v-if="savingRowKey" class="h-4 w-4 animate-spin" />
+              確認未進場
+            </button>
+          </div>
+        </form>
+      </dialog>
 
       <Transition name="door-access-modal">
         <div v-if="extraVenue" class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="extra-door-access-title">
@@ -1121,6 +1297,14 @@ onBeforeUnmount(() => {
           </div>
 
           <table class="door-access-print-table">
+            <colgroup>
+              <col class="door-access-print-usage-date" />
+              <col class="door-access-print-weekday" />
+              <col span="2" class="door-access-print-scheduled-time" />
+              <col span="2" class="door-access-print-actual-time" />
+              <col span="2" class="door-access-print-signature" />
+              <col />
+            </colgroup>
             <thead>
               <tr>
                 <th rowspan="3">使用日期</th>
@@ -1132,7 +1316,7 @@ onBeforeUnmount(() => {
                 <th rowspan="3">備　　註</th>
               </tr>
               <tr><th>進場</th><th>離場</th><th>進場</th><th>離場</th></tr>
-              <tr><th>時間</th><th>時間</th><th>時間</th><th>時間</th></tr>
+              <tr><th>時間</th><th>時間</th><th>日期／時間</th><th>日期／時間</th></tr>
             </thead>
             <tbody>
               <tr v-for="row in venue.rows" :key="`print-row-${row.date}`" class="door-access-print-row">
@@ -1140,14 +1324,26 @@ onBeforeUnmount(() => {
                 <td>{{ row.weekday }}</td>
                 <td>{{ row.scheduledEntryTime }}</td>
                 <td>{{ row.scheduledExitTime }}</td>
-                <td>{{ row.actualEntryTime || '' }}</td>
-                <td>{{ row.actualExitTime || '' }}</td>
+                <td v-if="row.notEntered" colspan="2">未進場</td>
+                <template v-else>
+                  <td>
+                    <span v-if="row.actualEntryTime" class="door-access-print-actual-date">{{ formatDate(row.actualEntryDate ?? row.date) }}</span>
+                    {{ row.actualEntryTime || '' }}
+                  </td>
+                  <td>
+                    <span v-if="row.actualExitTime" class="door-access-print-actual-date">{{ formatDate(row.actualExitDate ?? row.date) }}</span>
+                    {{ row.actualExitTime || '' }}
+                  </td>
+                </template>
                 <td class="door-access-signature-cell"><img v-if="row.signatures.applicant" :src="row.signatures.applicant" data-print-signature alt="申請單位簽章" /></td>
                 <td class="door-access-signature-cell"><img v-if="row.signatures.venueAcceptance" :src="row.signatures.venueAcceptance" data-print-signature alt="場地驗收簽章" /></td>
                 <td class="door-access-print-notes">
-                  <span>□進場／撤場　□展演</span>
+                  <span v-if="!row.notEntered">□進場／撤場　□展演</span>
                   <span>類型：{{ rowStageLabels(venue.venueId, row).join('；') }}</span>
-                  <strong v-if="row.timeMismatch">☑實際時段與原申請不符</strong>
+                  <template v-if="row.notEntered">
+                    <span v-if="row.notEnteredReason" class="door-access-print-reason">未進場原因：{{ row.notEnteredReason }}</span>
+                  </template>
+                  <strong v-else-if="row.timeMismatch">☑實際時段與原申請不符</strong>
                   <span v-else>□實際時段與原申請不符</span>
                 </td>
               </tr>
@@ -1281,19 +1477,21 @@ onBeforeUnmount(() => {
     vertical-align: middle;
   }
 
-  .door-access-print-table th:nth-child(1) { width: 9%; }
-  .door-access-print-table th:nth-child(2) { width: 7%; }
-  .door-access-print-table th:nth-child(3),
-  .door-access-print-table th:nth-child(4),
-  .door-access-print-table th:nth-child(5),
-  .door-access-print-table th:nth-child(6) { width: 9%; }
-  .door-access-print-table th:nth-child(7),
-  .door-access-print-table th:nth-child(8) { width: 12%; }
-  .door-access-print-table th:nth-child(9) { width: 25%; }
+  .door-access-print-usage-date { width: 9%; }
+  .door-access-print-weekday { width: 6%; }
+  .door-access-print-scheduled-time { width: 8%; }
+  .door-access-print-actual-time { width: 10%; }
+  .door-access-print-signature { width: 12%; }
 
   .door-access-print-row {
     height: 14mm;
     break-inside: avoid;
+  }
+
+  .door-access-print-actual-date {
+    display: block;
+    font-size: 7.5pt;
+    white-space: nowrap;
   }
 
   .door-access-signature-cell {
@@ -1320,6 +1518,11 @@ onBeforeUnmount(() => {
 
   .door-access-print-notes strong {
     color: #b91c1c;
+  }
+
+  .door-access-print-reason {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .door-access-confirm-row,
