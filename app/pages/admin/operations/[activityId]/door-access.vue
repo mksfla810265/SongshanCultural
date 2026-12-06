@@ -14,6 +14,5 @@ const selectedDate = computed(() => {
     :activity-id="activityId"
     :date="selectedDate"
     base-path="/admin/operations"
-    read-only
   />
 </template>

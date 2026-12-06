@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { formatCalendarDateRange } from '~~/shared/utils/date'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
-import { extraDoorAccessStageLabel, formatDoorAccessStageLabel } from '~/utils/doorAccess'
+import { doorAccessDayPeriodLabels, doorAccessPeriods, extraDoorAccessStageLabel, formatDoorAccessStageLabel, type DoorAccessApplicationPeriods } from '~/utils/doorAccess'
 import { preparePrintAssets } from '~/utils/printAssets'
 
 type SignatureKey = 'applicant' | 'venueAcceptance'
@@ -40,8 +41,6 @@ interface DoorAccessRow {
 interface DoorAccessVenue {
   venueId: string
   venueName: string
-  periodStart: string | null
-  periodEnd: string | null
   rows: DoorAccessRow[]
 }
 
@@ -66,16 +65,22 @@ interface SignatureRecord {
 const props = withDefaults(defineProps<{
   activityId: string
   date?: string
-  basePath?: '/admin/operations' | '/admin/venue-ops'
-  readOnly?: boolean
+  basePath?: '/admin/operations' | '/admin/venue-ops' | '/admin/business'
+  applicationPeriods?: DoorAccessApplicationPeriods
 }>(), {
   date: '',
   basePath: '/admin/venue-ops',
-  readOnly: false,
 })
 
-const endpoint = computed(() => `/api${props.basePath}/activities/${props.activityId}/door-access`)
+const emit = defineEmits<{ close: [] }>()
+const readOnly = computed(() => props.basePath !== '/admin/venue-ops')
+const embedded = computed(() => props.basePath === '/admin/business')
+const endpoint = computed(() => `/api${props.basePath}/activities/${encodeURIComponent(props.activityId)}/door-access`)
 const { data, status, error: loadError, refresh } = useFetch<DoorAccessPayload>(endpoint)
+const activityDetail = embedded.value ? undefined : useFetch<{ venueApplicationDates?: DoorAccessApplicationPeriods }>(
+  computed(() => `/api/admin/venue-ops/activities/${encodeURIComponent(props.activityId)}`),
+  { pick: ['venueApplicationDates'] },
+).data
 const notificationStore = useNotificationStore()
 const expandedVenueIds = ref<string[]>([])
 const timeDrafts = reactive<Record<string, TimeDraft>>({})
@@ -94,6 +99,7 @@ const deleteError = ref('')
 const signatureRecord = ref<SignatureRecord | null>(null)
 const isPrinting = ref(false)
 const selectedEntryKey = ref<{ venueId: string, date: string } | null>(null)
+const entryCloseButton = ref<HTMLButtonElement | null>(null)
 const recentlyAddedRowKey = ref<string | null>(null)
 let recentlyAddedTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -110,9 +116,14 @@ const backRoute = computed(() => ({
 }))
 const activity = computed(() => data.value?.activity ?? null)
 const venues = computed(() => data.value?.venues ?? [])
-const readOnlyRows = computed(() => venues.value.flatMap(venue => venue.rows))
-const readOnlyRecordedRowCount = computed(() => readOnlyRows.value.filter(hasSavedTimes).length)
-const readOnlyMismatchRowCount = computed(() => readOnlyRows.value.filter(row => isOutsideScheduledTime(row)).length)
+const rows = computed(() => venues.value.flatMap(venue => venue.rows))
+const recordedRowCount = computed(() => rows.value.filter(hasSavedTimes).length)
+const mismatchRowCount = computed(() => rows.value.filter(row => isOutsideScheduledTime(row)).length)
+const applicationPeriods = computed(() => embedded.value ? props.applicationPeriods : activityDetail?.value?.venueApplicationDates)
+const venuePeriods = computed(() => new Map(venues.value.map(venue => [
+  venue.venueId,
+  doorAccessPeriods(venue.venueId, venue.rows, applicationPeriods.value),
+])))
 const extraVenue = computed(() => venues.value.find(venue => venue.venueId === extraVenueId.value) ?? null)
 const selectedVenue = computed(() => {
   const selected = selectedEntryKey.value
@@ -203,14 +214,18 @@ function entryRowDomId(venueId: string, date: string) {
 }
 
 function openEntryModal(venue: DoorAccessVenue, row: DoorAccessRow) {
+  if (readOnly.value) return
   syncTimeDraft(venue.venueId, row)
   rowErrors[rowKey(venue.venueId, row)] = ''
   selectedEntryKey.value = { venueId: venue.venueId, date: row.date }
+  nextTick(() => entryCloseButton.value?.focus())
 }
 
 function closeEntryModal() {
   if (savingRowKey.value || signingKey.value) return
+  const entry = selectedEntryKey.value
   selectedEntryKey.value = null
+  if (entry) nextTick(() => document.getElementById(entryRowDomId(entry.venueId, entry.date))?.focus())
 }
 
 function hasSavedTimes(row: DoorAccessRow) {
@@ -250,13 +265,14 @@ function entryStatusLabel(row: DoorAccessRow) {
 }
 
 function actualTimeLabel(row: DoorAccessRow) {
-  return hasSavedTimes(row) ? `${row.actualEntryTime}–${row.actualExitTime}` : '尚未登錄'
+  if (!row.actualEntryTime && !row.actualExitTime) return '尚未登錄'
+  return `${row.actualEntryTime || '—'}–${row.actualExitTime || '—'}`
 }
 
-function readOnlyRowStatus(row: DoorAccessRow) {
-  if (!hasSavedTimes(row)) return { label: '尚未登錄', className: 'bg-gray-100 text-gray-600' }
-  if (isOutsideScheduledTime(row)) return { label: '時間異常', className: 'bg-red-50 text-red-700' }
-  return { label: '已登錄', className: 'bg-emerald-50 text-emerald-700' }
+function rowStageLabels(venueId: string, row: DoorAccessRow) {
+  const periods = venuePeriods.value.get(venueId)
+  const labels = !row.isExtra && periods ? doorAccessDayPeriodLabels(row.date, periods) : []
+  return labels.length ? labels : [formatDoorAccessStageLabel(row.stageLabel)]
 }
 
 function isRowDirty(venueId: string, row: DoorAccessRow) {
@@ -267,7 +283,7 @@ function isRowDirty(venueId: string, row: DoorAccessRow) {
 
 function canSign(venueId: string, row: DoorAccessRow) {
   return Boolean(
-    !props.readOnly
+    !readOnly.value
     && row.id
     && row.actualEntryTime
     && row.actualExitTime
@@ -318,7 +334,7 @@ function removeRow(venueId: string, row: DoorAccessRow) {
 }
 
 async function saveRow(venue: DoorAccessVenue, row: DoorAccessRow) {
-  if (props.readOnly) return
+  if (readOnly.value) return
 
   const key = rowKey(venue.venueId, row)
   const draft = draftFor(venue.venueId, row)
@@ -353,7 +369,7 @@ async function saveRow(venue: DoorAccessVenue, row: DoorAccessRow) {
 }
 
 async function saveSignature(venue: DoorAccessVenue, row: DoorAccessRow, key: SignatureKey, signature: string) {
-  if (props.readOnly || !row.id || row.signatureSaved[key]) return
+  if (readOnly.value || !row.id || row.signatureSaved[key]) return
   const stateKey = `${row.id}:${key}`
   signingKey.value = stateKey
   rowErrors[rowKey(venue.venueId, row)] = ''
@@ -392,6 +408,7 @@ function nextUnsignedSignature(row: DoorAccessRow) {
 }
 
 function openSignatureRecord(venue: DoorAccessVenue, row: DoorAccessRow, key: SignatureKey, label: string) {
+  if (readOnly.value) return
   const signature = row.signatures[key]
   if (!row.signatureSaved[key] || !signature) return
 
@@ -409,7 +426,7 @@ function closeSignatureRecord() {
 }
 
 function openExtraModal(venue: DoorAccessVenue) {
-  if (props.readOnly) return
+  if (readOnly.value) return
 
   extraVenueId.value = venue.venueId
   extraForm.date = ''
@@ -423,7 +440,7 @@ function closeExtraModal() {
 }
 
 async function createExtraEntry() {
-  if (props.readOnly) return
+  if (readOnly.value) return
 
   const venue = extraVenue.value
   if (!venue || !extraForm.date) {
@@ -470,7 +487,7 @@ async function createExtraEntry() {
 }
 
 function requestDelete(venue: DoorAccessVenue, row: DoorAccessRow) {
-  if (props.readOnly || !row.isExtra || !row.id) return
+  if (readOnly.value || !row.isExtra || !row.id) return
   pendingDelete.value = { venueId: venue.venueId, row }
   deleteError.value = ''
 }
@@ -482,7 +499,7 @@ function closeDeleteModal() {
 }
 
 async function confirmDelete() {
-  if (props.readOnly) return
+  if (readOnly.value) return
 
   const pending = pendingDelete.value
   if (!pending?.row.id) return
@@ -527,18 +544,6 @@ function formatDateTime(value?: string | null) {
   }).format(new Date(value))
 }
 
-function venuePeriod(venue: DoorAccessVenue) {
-  if (!venue.periodStart && !venue.periodEnd) return '—'
-  if (venue.periodStart === venue.periodEnd) return formatDate(venue.periodStart)
-  return `${formatDate(venue.periodStart)}～${formatDate(venue.periodEnd)}`
-}
-
-function readOnlyVenuePeriod(venue: DoorAccessVenue) {
-  const start = formatDate(venue.periodStart)
-  const end = formatDate(venue.periodEnd)
-  return start === end ? start : `${start}－${end}`
-}
-
 function contactNames() {
   const names = activity.value?.contacts.map(contact => contact.name).filter(Boolean) ?? []
   return names.join('、') || '—'
@@ -550,7 +555,7 @@ function contactPhones() {
 }
 
 async function printSheets() {
-  if (import.meta.server || isPrinting.value) return
+  if (import.meta.server || readOnly.value || isPrinting.value) return
 
   isPrinting.value = true
   try {
@@ -569,152 +574,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="space-y-4">
-    <template v-if="readOnly">
-      <NuxtLink :to="backRoute" class="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700">
-        <LucideArrowLeft class="h-4 w-4" />
-        返回維運詳情
-      </NuxtLink>
-
-      <div v-if="status === 'pending'" class="flex items-center justify-center gap-2 py-16 text-sm text-gray-500">
-        <LucideLoader2 class="h-5 w-5 animate-spin text-teal-700" />
-        載入開關門紀錄中
-      </div>
-
-      <div v-else-if="loadError" class="rounded-xl border border-red-200 bg-red-50 px-5 py-12 text-center">
-        <LucideCircleAlert class="mx-auto h-8 w-8 text-red-400" />
-        <p class="mt-3 text-sm text-gray-600">開關門紀錄載入失敗。</p>
-        <button
-          type="button"
-          class="mt-3 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
-          @click="refresh()"
-        >
-          重新載入
-        </button>
-      </div>
-
-      <section
-        v-else-if="activity"
-        class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
-      >
-        <div class="flex items-center gap-3 border-b border-gray-100 px-5 py-4 lg:px-6">
-          <span class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal-50 text-teal-700">
-            <LucideDoorOpen class="h-5 w-5" />
-          </span>
-          <div class="min-w-0">
-            <h1 class="truncate font-semibold text-gray-900">{{ activity.activityName || '未命名活動' }}</h1>
-            <p class="mt-0.5 truncate text-xs text-gray-500">{{ activity.organizationName || '—' }} · 開關門紀錄</p>
-          </div>
-        </div>
-
-        <dl class="grid grid-cols-3 divide-x divide-gray-100 border-b border-gray-100 bg-gray-50/70">
-          <div class="px-3 py-4 text-center sm:px-5">
-            <dt class="text-xs text-gray-500">申請日期數</dt>
-            <dd class="mt-1 text-xl font-bold text-gray-900">{{ readOnlyRows.length }}</dd>
-          </div>
-          <div class="px-3 py-4 text-center sm:px-5">
-            <dt class="text-xs text-gray-500">已登錄</dt>
-            <dd class="mt-1 text-xl font-bold text-emerald-700">{{ readOnlyRecordedRowCount }}</dd>
-          </div>
-          <div class="px-3 py-4 text-center sm:px-5">
-            <dt class="text-xs text-gray-500">時間異常</dt>
-            <dd class="mt-1 text-xl font-bold" :class="readOnlyMismatchRowCount ? 'text-red-600' : 'text-gray-900'">
-              {{ readOnlyMismatchRowCount }}
-            </dd>
-          </div>
-        </dl>
-
-        <div v-if="!venues.length" class="px-5 py-12 text-center text-sm text-gray-500">
-          此活動尚無場地開關門資料
-        </div>
-
-        <div v-else class="divide-y divide-gray-100">
-          <article v-for="venue in venues" :key="venue.venueId" class="px-4 py-5 sm:px-5 lg:px-6">
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <div class="flex items-center gap-2">
-                  <LucideMapPin class="h-4 w-4 text-teal-700" />
-                  <h2 class="font-semibold text-gray-900">{{ venue.venueName }}</h2>
-                </div>
-                <p class="mt-1 text-xs text-gray-500">{{ readOnlyVenuePeriod(venue) }}</p>
-              </div>
-              <span class="text-xs text-gray-400">共 {{ venue.rows.length }} 日</span>
-            </div>
-
-            <div class="mt-4 space-y-3 md:hidden">
-              <div v-for="row in venue.rows" :key="`${venue.venueId}-${row.date}`" class="rounded-lg bg-gray-50 p-4">
-                <div class="flex items-start justify-between gap-3">
-                  <div>
-                    <p class="text-sm font-semibold text-gray-900">{{ formatDate(row.date) }}（{{ row.weekday }}）</p>
-                    <p class="mt-1 text-xs text-gray-500">{{ formatDoorAccessStageLabel(row.stageLabel) }}<span v-if="row.isExtra"> · 額外日期</span></p>
-                  </div>
-                  <span class="shrink-0 rounded-full px-2 py-1 text-xs font-medium" :class="readOnlyRowStatus(row).className">
-                    {{ readOnlyRowStatus(row).label }}
-                  </span>
-                </div>
-                <dl class="mt-3 grid grid-cols-3 gap-3 border-t border-gray-200 pt-3 text-sm">
-                  <div>
-                    <dt class="text-xs text-gray-500">申請時段</dt>
-                    <dd class="mt-1 text-gray-700">{{ row.scheduledEntryTime }}－{{ row.scheduledExitTime }}</dd>
-                  </div>
-                  <div>
-                    <dt class="text-xs text-gray-500">實際開門</dt>
-                    <dd class="mt-1 font-medium" :class="isOutsideScheduledTime(row) ? 'text-red-600' : 'text-gray-900'">
-                      {{ row.actualEntryTime || '—' }}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt class="text-xs text-gray-500">實際關門</dt>
-                    <dd class="mt-1 font-medium" :class="isOutsideScheduledTime(row) ? 'text-red-600' : 'text-gray-900'">
-                      {{ row.actualExitTime || '—' }}
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-            </div>
-
-            <div class="mt-4 hidden overflow-x-auto rounded-lg border border-gray-200 md:block">
-              <table class="min-w-full divide-y divide-gray-200">
-                <thead class="bg-gray-50">
-                  <tr>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">日期</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">類型</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">申請時段</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">實際開門</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">實際關門</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">狀態</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100">
-                  <tr v-for="row in venue.rows" :key="`${venue.venueId}-${row.date}`">
-                    <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-900">{{ formatDate(row.date) }}（{{ row.weekday }}）</td>
-                    <td class="px-4 py-3 text-sm text-gray-600">
-                      {{ formatDoorAccessStageLabel(row.stageLabel) }}<span v-if="row.isExtra" class="text-xs text-gray-400">（額外）</span>
-                    </td>
-                    <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-600">{{ row.scheduledEntryTime }}－{{ row.scheduledExitTime }}</td>
-                    <td class="whitespace-nowrap px-4 py-3 text-sm font-medium" :class="isOutsideScheduledTime(row) ? 'text-red-600' : 'text-gray-900'">
-                      {{ row.actualEntryTime || '—' }}
-                    </td>
-                    <td class="whitespace-nowrap px-4 py-3 text-sm font-medium" :class="isOutsideScheduledTime(row) ? 'text-red-600' : 'text-gray-900'">
-                      {{ row.actualExitTime || '—' }}
-                    </td>
-                    <td class="px-4 py-3">
-                      <span class="inline-flex rounded-full px-2 py-1 text-xs font-medium" :class="readOnlyRowStatus(row).className">
-                        {{ readOnlyRowStatus(row).label }}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </article>
-        </div>
-      </section>
-    </template>
-
-    <template v-else>
     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div>
-        <NuxtLink :to="backRoute" class="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700">
+        <NuxtLink v-if="!embedded" :to="backRoute" class="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700">
           <LucideArrowLeft class="h-4 w-4" />
           {{ readOnly ? '返回維運詳情' : '返回場務詳情' }}
         </NuxtLink>
@@ -729,7 +591,16 @@ onBeforeUnmount(() => {
         </p>
       </div>
       <button
-        v-if="venues.length"
+        v-if="embedded"
+        type="button"
+        class="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
+        @click="emit('close')"
+      >
+        <LucideX class="h-4 w-4" />
+        收合紀錄
+      </button>
+      <button
+        v-else-if="!readOnly && venues.length"
         type="button"
         :disabled="isPrinting"
         class="inline-flex items-center justify-center gap-2 rounded-lg border border-teal-700 bg-white px-3 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50"
@@ -745,7 +616,7 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else-if="loadError" class="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">
-      <p>開關門資料載入失敗。</p>
+      <p>{{ responseMessage(loadError, '開關門資料載入失敗。') }}</p>
       <button type="button" class="mt-3 rounded-lg bg-red-700 px-4 py-2 font-medium text-white" @click="refresh()">重新載入</button>
     </div>
 
@@ -769,6 +640,20 @@ onBeforeUnmount(() => {
             <p class="mt-1 text-sm font-semibold text-gray-800">{{ contactPhones() }}</p>
           </div>
         </div>
+        <dl v-if="readOnly" class="mt-4 grid grid-cols-3 gap-2 border-t border-gray-100 pt-3 text-sm">
+          <div>
+            <dt class="text-xs text-gray-500">申請日期數</dt>
+            <dd class="mt-1 font-semibold text-gray-800">{{ rows.length }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500">已登錄</dt>
+            <dd class="mt-1 font-semibold text-emerald-700">{{ recordedRowCount }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-gray-500">時間異常</dt>
+            <dd class="mt-1 font-semibold" :class="mismatchRowCount ? 'text-red-600' : 'text-gray-800'">{{ mismatchRowCount }}</dd>
+          </div>
+        </dl>
       </section>
 
       <section v-if="venues.length" class="space-y-3">
@@ -785,7 +670,6 @@ onBeforeUnmount(() => {
                   <h2 class="text-base font-bold text-gray-900">{{ venue.venueName }}</h2>
                   <span class="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-700">{{ venue.rows.length }} 天</span>
                 </div>
-                <p class="mt-0.5 text-xs text-gray-500">申請期間：{{ venuePeriod(venue) }}</p>
               </div>
               <LucideChevronDown class="h-5 w-5 shrink-0 text-gray-400 transition-transform" :class="isVenueExpanded(venue.venueId) ? 'rotate-180' : ''" />
             </button>
@@ -800,6 +684,25 @@ onBeforeUnmount(() => {
             </button>
           </div>
 
+          <div class="@container space-y-2 px-4 pb-3" aria-label="活動時間">
+            <div
+              v-for="period in venuePeriods.get(venue.venueId)"
+              :key="period.number"
+              :class="(venuePeriods.get(venue.venueId)?.length ?? 0) > 1 ? 'rounded-lg bg-gray-50 px-3 py-2.5' : ''"
+            >
+              <p v-if="(venuePeriods.get(venue.venueId)?.length ?? 0) > 1" class="mb-1.5 text-xs font-semibold text-gray-700">時段 {{ period.number }}</p>
+              <dl class="grid grid-cols-1 gap-x-5 gap-y-1.5 text-sm @min-[42rem]:grid-cols-3">
+                <div v-for="stage in period.stages" :key="stage.key" class="flex min-w-0 items-baseline gap-2">
+                  <dt class="shrink-0 font-medium text-gray-500">{{ stage.label }}</dt>
+                  <dd class="min-w-0 text-gray-700">
+                    <span v-for="range in stage.ranges" :key="range.start" class="block">{{ formatCalendarDateRange(range.start, range.end) }}</span>
+                    <span v-if="stage.ranges.length === 0">—</span>
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+
           <div v-show="isVenueExpanded(venue.venueId)" class="border-t border-gray-100 p-4">
             <div class="overflow-hidden rounded-xl border border-gray-200 bg-white">
               <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 bg-gray-50/80 px-3 py-2.5">
@@ -807,7 +710,7 @@ onBeforeUnmount(() => {
                   <h3 class="text-sm font-bold text-gray-800">活動日期</h3>
                   <p class="mt-0.5 text-xs text-gray-500">
                     {{ readOnly
-                      ? '僅列出有活動或額外新增的日期，點選後檢視紀錄。'
+                      ? '各日期的實際進離場時間與簽名進度呈現在下方。'
                       : '僅列出有活動或額外新增的日期，點選後開啟紀錄視窗。' }}
                   </p>
                 </div>
@@ -816,22 +719,22 @@ onBeforeUnmount(() => {
               </div>
 
               <div class="divide-y divide-gray-100">
-                <button
+                <component
+                  :is="readOnly ? 'div' : 'button'"
                   v-for="row in venue.rows"
                   :id="entryRowDomId(venue.venueId, row.date)"
                   :key="row.date"
-                  type="button"
-                  class="group relative grid w-full min-w-0 gap-3 overflow-hidden px-3 py-3 text-left transition sm:grid-cols-[minmax(9rem,0.85fr)_minmax(8rem,0.8fr)] sm:items-center sm:px-4 lg:grid-cols-[minmax(9rem,0.85fr)_minmax(8rem,0.8fr)_minmax(15rem,1.35fr)_14rem]"
+                  :type="readOnly ? undefined : 'button'"
+                  class="relative grid w-full min-w-0 gap-3 overflow-hidden px-3 py-3 text-left sm:grid-cols-[minmax(9rem,0.85fr)_minmax(8rem,0.8fr)] sm:items-center sm:px-4 lg:grid-cols-[minmax(9rem,0.85fr)_minmax(8rem,0.8fr)_minmax(15rem,1.35fr)_14rem]"
                   :class="[
-                    isOutsideScheduledTime(row)
-                      ? 'bg-gradient-to-r from-rose-50/90 via-white to-amber-50/60 hover:from-rose-100/80 hover:to-amber-50'
-                      : 'bg-white hover:bg-teal-50/70',
+                    isOutsideScheduledTime(row) ? 'bg-gradient-to-r from-rose-50/90 via-white to-amber-50/60' : 'bg-white',
+                    readOnly ? '' : 'group transition hover:bg-teal-50/70 hover:from-rose-100/80 hover:to-amber-50',
                     recentlyAddedRowKey === rowKey(venue.venueId, row)
                       ? 'z-10 bg-teal-50 ring-2 ring-inset ring-teal-400'
                       : '',
                   ]"
-                  :aria-label="`${formatDate(row.date)}，${entryStatusLabel(row)}，${readOnly ? '檢視開關門紀錄' : '開啟開關門紀錄視窗'}`"
-                  @click="openEntryModal(venue, row)"
+                  :aria-label="readOnly ? undefined : `${formatDate(row.date)}，${entryStatusLabel(row)}，開啟開關門紀錄視窗`"
+                  v-on="readOnly ? {} : { click: () => openEntryModal(venue, row) }"
                 >
                   <span v-if="isOutsideScheduledTime(row)" class="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-rose-500 to-amber-400" />
 
@@ -849,8 +752,8 @@ onBeforeUnmount(() => {
                   </span>
 
                   <span class="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span class="rounded-md px-2 py-1 text-xs font-semibold" :class="row.isExtra ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-blue-700'">
-                      {{ formatDoorAccessStageLabel(row.stageLabel) }}
+                    <span v-for="label in rowStageLabels(venue.venueId, row)" :key="label" class="rounded-md px-2 py-1 text-xs font-semibold" :class="row.isExtra ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-blue-700'">
+                      {{ label }}
                     </span>
                     <span v-if="row.isExtra" class="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-700">額外日期</span>
                   </span>
@@ -894,13 +797,25 @@ onBeforeUnmount(() => {
                         {{ signatureStatusLabel(row) }}
                       </span>
                     </span>
-                    <LucideChevronRight class="h-5 w-5 shrink-0 text-gray-300 transition-transform group-hover:translate-x-0.5 group-hover:text-teal-600" />
+                    <LucideChevronRight v-if="!readOnly" class="h-5 w-5 shrink-0 text-gray-300 transition-transform group-hover:translate-x-0.5 group-hover:text-teal-600" />
                   </span>
-                </button>
+                  <details v-if="readOnly && savedSignatureCount(row)" class="col-span-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm">
+                    <summary class="w-fit cursor-pointer font-medium text-teal-700">查看簽章</summary>
+                    <div class="mt-2 grid gap-3 sm:grid-cols-2">
+                      <template v-for="unit in signatureUnits" :key="unit.key">
+                        <div v-if="row.signatureSaved[unit.key] && row.signatures[unit.key]" class="min-w-0 rounded-md bg-gray-50 p-3">
+                          <p class="text-xs font-semibold text-gray-700">{{ unit.label }}</p>
+                          <p class="mt-1 text-xs text-gray-500">{{ formatDateTime(row.signatureSavedAt[unit.key]) }}</p>
+                          <img :src="row.signatures[unit.key]" :alt="`${unit.label}簽名紀錄`" loading="lazy" class="mt-2 max-h-24 max-w-full object-contain" />
+                        </div>
+                      </template>
+                    </div>
+                  </details>
+                </component>
               </div>
 
               <div class="border-t border-gray-100 bg-gray-50 px-3 py-2 text-xs text-gray-500">
-                共 {{ venue.rows.length }} 個活動日期，{{ readOnly ? '點選任一列即可檢視時間與簽名紀錄。' : '點選任一列即可記錄實際進離場時間及完成簽名。' }}
+                共 {{ venue.rows.length }} 個活動日期<span v-if="!readOnly">，點選任一列即可記錄實際進離場時間及完成簽名。</span>
               </div>
             </div>
           </div>
@@ -908,7 +823,6 @@ onBeforeUnmount(() => {
       </section>
 
       <p v-else class="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">此活動尚未設定申請場地。</p>
-    </template>
     </template>
 
     <Teleport v-if="!readOnly" to="body">
@@ -928,12 +842,12 @@ onBeforeUnmount(() => {
                 <div class="flex flex-wrap items-center gap-2">
                   <h2 id="door-access-entry-title" class="text-lg font-bold text-gray-900">{{ formatDate(selectedRow.date) }} 開關門紀錄</h2>
                   <span class="rounded-md px-2 py-1 text-xs font-semibold" :class="selectedRow.isExtra ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-blue-700'">
-                    {{ formatDoorAccessStageLabel(selectedRow.stageLabel) }}
+                    {{ rowStageLabels(selectedVenue.venueId, selectedRow).join('；') }}
                   </span>
                 </div>
                 <p class="mt-1 truncate text-sm text-gray-500">{{ selectedVenue.venueName }}｜星期{{ selectedRow.weekday }}</p>
               </div>
-              <button type="button" class="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600" aria-label="關閉開關門紀錄" @click="closeEntryModal">
+              <button ref="entryCloseButton" type="button" class="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600" aria-label="關閉開關門紀錄" @click="closeEntryModal">
                 <LucideX class="h-5 w-5" />
               </button>
             </div>
@@ -958,7 +872,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
 
-              <section v-if="!readOnly" class="mt-4 rounded-xl border border-gray-200 p-3 sm:p-4">
+              <section class="mt-4 rounded-xl border border-gray-200 p-3 sm:p-4">
                 <div class="mb-3 flex items-center gap-2">
                   <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-700"><LucideClock3 class="h-4 w-4" /></span>
                   <div>
@@ -1030,7 +944,7 @@ onBeforeUnmount(() => {
                     </div>
                     <div class="w-24 shrink-0">
                       <SignaturePad
-                        v-if="!readOnly && !selectedRow.signatureSaved[unit.key]"
+                        v-if="!selectedRow.signatureSaved[unit.key]"
                         :model-value="selectedRow.signatures[unit.key]"
                         :label="`${unit.label}簽名`"
                         compact
@@ -1040,12 +954,6 @@ onBeforeUnmount(() => {
                         :saving="signatureSaving(selectedRow, unit.key)"
                         @save="saveSignature(selectedVenue, selectedRow, unit.key, $event)"
                       />
-                      <span
-                        v-else-if="!selectedRow.signatureSaved[unit.key]"
-                        class="inline-flex w-full items-center justify-center rounded-lg bg-gray-50 px-2 py-2 text-xs font-medium text-gray-500"
-                      >
-                        尚無紀錄
-                      </span>
                       <button
                         v-else
                         type="button"
@@ -1063,7 +971,7 @@ onBeforeUnmount(() => {
 
             <div class="flex shrink-0 items-center justify-between gap-3 border-t border-gray-100 bg-gray-50 px-4 py-3 sm:px-5">
               <button
-                v-if="!readOnly && selectedRow.isExtra"
+                v-if="selectedRow.isExtra"
                 type="button"
                 class="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50"
                 @click="requestDelete(selectedVenue, selectedRow)"
@@ -1079,7 +987,7 @@ onBeforeUnmount(() => {
       </Transition>
 
       <Transition name="door-access-modal">
-        <div v-if="!readOnly && extraVenue" class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="extra-door-access-title">
+        <div v-if="extraVenue" class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="extra-door-access-title">
           <form class="w-full max-w-md rounded-2xl bg-white shadow-2xl" @submit.prevent="createExtraEntry">
             <div class="flex items-start justify-between border-b border-gray-100 p-5">
               <div>
@@ -1116,7 +1024,7 @@ onBeforeUnmount(() => {
       </Transition>
 
       <Transition name="door-access-modal">
-        <div v-if="!readOnly && pendingDelete" class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-door-access-title">
+        <div v-if="pendingDelete" class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-door-access-title">
           <div class="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
             <div class="flex gap-3">
               <div class="flex h-10 w-10 shrink-0 self-start items-center justify-center rounded-full bg-red-100 text-red-700"><LucideTrash2 class="h-5 w-5" /></div>
@@ -1201,8 +1109,13 @@ onBeforeUnmount(() => {
           <div class="door-access-print-meta">
             <p>◎活動／展覽／演出名稱：{{ activity.activityName || '' }}</p>
             <p>◎申請單位：{{ activity.organizationName || '' }}</p>
-            <div><p>◎申請期間：{{ venuePeriod(venue) }}</p><p>技術會議：{{ formatDateTime(activity.coordinationMeetingAt) }}</p></div>
-            <p>◎申請場地：{{ venue.venueName }}</p>
+            <div><p>◎申請場地：{{ venue.venueName }}</p><p>技術會議：{{ formatDateTime(activity.coordinationMeetingAt) }}</p></div>
+            <template v-for="period in venuePeriods.get(venue.venueId)" :key="period.number">
+              <p v-if="(venuePeriods.get(venue.venueId)?.length ?? 0) > 1"><strong>時段 {{ period.number }}</strong></p>
+              <div class="door-access-print-dates">
+                <p v-for="stage in period.stages" :key="stage.key">{{ stage.label }} {{ stage.ranges.map(range => formatCalendarDateRange(range.start, range.end)).join('、') || '—' }}</p>
+              </div>
+            </template>
           </div>
 
           <table class="door-access-print-table">
@@ -1231,7 +1144,7 @@ onBeforeUnmount(() => {
                 <td class="door-access-signature-cell"><img v-if="row.signatures.venueAcceptance" :src="row.signatures.venueAcceptance" data-print-signature alt="場地驗收簽章" /></td>
                 <td class="door-access-print-notes">
                   <span>□進場／撤場　□展演</span>
-                  <span>類型：{{ formatDoorAccessStageLabel(row.stageLabel) }}</span>
+                  <span>類型：{{ rowStageLabels(venue.venueId, row).join('；') }}</span>
                   <strong v-if="row.timeMismatch">☑實際時段與原申請不符</strong>
                   <span v-else>□實際時段與原申請不符</span>
                 </td>
@@ -1338,6 +1251,13 @@ onBeforeUnmount(() => {
   .door-access-print-meta > div {
     display: flex;
     justify-content: space-between;
+  }
+
+  .door-access-print-meta > .door-access-print-dates {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2mm;
+    font-size: 9pt;
   }
 
   .door-access-print-table,

@@ -49,3 +49,9 @@ export function parseAndFormatDateTime(dateStr: string): string {
   if (isNaN(date.getTime())) return dateStr
   return formatDateTime(date)
 }
+
+export function formatCalendarDateRange(start?: string | null, end?: string | null): string {
+  const startDate = start ? start.slice(0, 10).replaceAll('-', '/') : '—'
+  const endDate = end ? end.slice(0, 10).replaceAll('-', '/') : '—'
+  return startDate === endDate ? startDate : `${startDate}－${endDate}`
+}

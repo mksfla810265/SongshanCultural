@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { INDOOR_VENUES, OUTDOOR_VENUES, VENUES } from '~~/shared/constants/venues'
 import type { BusinessVerifyRequest, BusinessVerifyResponse, BusinessVerifyVenueDates } from '~~/shared/types'
+import { formatCalendarDateRange } from '~~/shared/utils/date'
+import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
 import DateRangePicker from '~/components/form/DateRangePicker.vue'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
@@ -216,15 +218,8 @@ function displayText(value?: string | null) {
   return value?.trim() || '—'
 }
 
-function formatDisplayDate(value?: string | null) {
-  const date = dateOnly(value)
-  return date ? date.replaceAll('-', '/') : '—'
-}
-
 function formatDateRange(range: DateRange) {
-  const start = formatDisplayDate(range.start)
-  const end = formatDisplayDate(range.end)
-  return start === end ? start : `${start}－${end}`
+  return formatCalendarDateRange(range.start, range.end)
 }
 
 function formatFileSize(bytes?: number) {
@@ -309,22 +304,6 @@ function formatDateTime(value?: string | null) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return date.toLocaleString('zh-TW')
-}
-
-function formatPeriod(item: ApprovedApplicationItem) {
-  const venueDates = toArray(item.basicInfo?.venueApplicationDates)
-  if (venueDates.length > 1) return `${venueDates.length} 個場地獨立設定`
-  if (venueDates.length === 1) {
-    const dates = venueDates[0].activity
-    if (dates.start && dates.end) return `${dates.start} ~ ${dates.end}`
-  }
-
-  const start = item.basicInfo?.activityStartDate
-  const end = item.basicInfo?.activityEndDate
-  if (start && end) return `${start} ~ ${end}`
-  if (start) return `${start} ~`
-  if (end) return `~ ${end}`
-  return '-'
 }
 
 function emptyVenueDates(venueId: string, venueName = ''): VenueApplicationDates {
@@ -1314,8 +1293,8 @@ async function deleteActivityUnit() {
               <dd class="mt-0.5 break-words text-gray-700">{{ formatDateTime(getApprovedTime(application)) }}</dd>
             </div>
             <div>
-              <dt class="text-xs text-gray-500">活動期間</dt>
-              <dd class="mt-0.5 break-words text-gray-700">{{ formatPeriod(application) }}</dd>
+              <dt class="text-xs text-gray-500">活動時間</dt>
+              <dd class="mt-1"><ActivityTimeSummary :basic-info="application.basicInfo" /></dd>
             </div>
             <div>
               <dt class="text-xs text-gray-500">帳號</dt>
@@ -1332,8 +1311,8 @@ async function deleteActivityUnit() {
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">建檔時間</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">申請單位</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動名稱</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">案件狀態</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">活動期間</th>
+              <th class="px-4 py-3 text-left text-xs font-medium whitespace-nowrap text-gray-500">案件狀態</th>
+              <th class="min-w-60 px-4 py-3 text-left text-xs font-medium text-gray-500">活動時間</th>
               <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">帳號</th>
               <th class="px-4 py-3 text-right text-xs font-medium text-gray-500">操作</th>
             </tr>
@@ -1343,17 +1322,17 @@ async function deleteActivityUnit() {
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
                 {{ formatDateTime(getApprovedTime(application)) }}
               </td>
-              <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
+              <td class="min-w-36 max-w-xs px-4 py-3 text-sm break-words text-gray-700">
                 {{ application.basicInfo?.organizationName || '-' }}
               </td>
-              <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
+              <td class="min-w-40 max-w-sm px-4 py-3 text-sm break-words text-gray-700">
                 {{ application.basicInfo?.activityName || '-' }}
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
                 {{ statusLabels[application.status] ?? application.status }}
               </td>
-              <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
-                {{ formatPeriod(application) }}
+              <td class="px-4 py-3">
+                <ActivityTimeSummary :basic-info="application.basicInfo" />
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
                 {{ application.applicant?.account || '-' }}

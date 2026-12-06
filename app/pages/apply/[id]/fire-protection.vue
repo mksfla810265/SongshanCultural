@@ -21,22 +21,25 @@ const { data: basicInfo } = await useFetch(`/api/applications/${applicationId}/b
 const validationSchema = toTypedSchema(fireProtectionSchema)
 
 interface DateRange {
-  start?: string
-  end?: string
+  start: string
+  end: string
 }
 
 interface VenueApplicationDates {
   venueId?: string
   venueName?: string
-  activity?: DateRange
+  moveIn?: Partial<DateRange> | null
+  activity?: Partial<DateRange> | null
+  moveOut?: Partial<DateRange> | null
 }
 
-interface ActivityPeriodDisplay {
+interface VenuePeriodDisplay {
   key: string
   venueName: string
   periodNumber: number
-  start: string
-  end: string
+  moveIn: DateRange
+  activity: DateRange
+  moveOut: DateRange
   dayCount: number
 }
 
@@ -139,25 +142,34 @@ function getDayCount(startValue: string, endValue: string) {
   return Math.max(dayCount, 0)
 }
 
-function formatDateRange(start: string, end: string) {
+function normalizeDateRange(start: unknown, end: unknown): DateRange {
+  return { start: normalizeDateInput(start), end: normalizeDateInput(end) }
+}
+
+function formatDateRange({ start, end }: DateRange) {
   if (start && end) return `${start} ~ ${end}`
   if (start) return `${start} ~`
   if (end) return `~ ${end}`
   return '-'
 }
 
-const activityPeriods = computed<ActivityPeriodDisplay[]>(() => {
+const usagePeriods = computed<VenuePeriodDisplay[]>(() => {
   const info = getBasicInfoRecord()
   const venueDates = Array.isArray(info.venueApplicationDates)
-    ? info.venueApplicationDates as VenueApplicationDates[]
+    ? info.venueApplicationDates as (VenueApplicationDates | null)[]
     : []
   const venuePeriodCounts = new Map<string, number>()
 
   const periods = venueDates
     .map((item, index) => {
-      const start = normalizeDateInput(item.activity?.start)
-      const end = normalizeDateInput(item.activity?.end)
-      if (!start && !end) return null
+      if (!item) return null
+
+      const ranges = {
+        moveIn: normalizeDateRange(item.moveIn?.start, item.moveIn?.end),
+        activity: normalizeDateRange(item.activity?.start, item.activity?.end),
+        moveOut: normalizeDateRange(item.moveOut?.start, item.moveOut?.end),
+      }
+      if (!Object.values(ranges).some(({ start, end }) => start || end)) return null
 
       const venueId = normalizeString(item.venueId)
       const venueName = normalizeString(item.venueName) || (venueId ? getVenueName(venueId) : '')
@@ -166,29 +178,30 @@ const activityPeriods = computed<ActivityPeriodDisplay[]>(() => {
       venuePeriodCounts.set(venueKey, periodNumber)
 
       return {
-        key: `${venueId || 'venue'}-${index}-${start}-${end}`,
+        key: `${venueKey}-${index}`,
         venueName: venueName || `場地 ${index + 1}`,
         periodNumber,
-        start,
-        end,
-        dayCount: getDayCount(start, end),
+        ...ranges,
+        dayCount: getDayCount(ranges.activity.start, ranges.activity.end),
       }
     })
-    .filter((item): item is ActivityPeriodDisplay => item != null)
+    .filter((item): item is VenuePeriodDisplay => item != null)
 
   if (periods.length > 0) return periods
 
-  const start = normalizeDateInput(info.activityStartDate)
-  const end = normalizeDateInput(info.activityEndDate)
-  if (!start && !end) return []
+  const ranges = {
+    moveIn: normalizeDateRange(info.moveInStartDate, info.moveInEndDate),
+    activity: normalizeDateRange(info.activityStartDate, info.activityEndDate),
+    moveOut: normalizeDateRange(info.moveOutStartDate, info.moveOutEndDate),
+  }
+  if (!Object.values(ranges).some(({ start, end }) => start || end)) return []
 
   return [{
-    key: `legacy-${start}-${end}`,
+    key: 'legacy',
     venueName: displayActivityLocation.value,
     periodNumber: 1,
-    start,
-    end,
-    dayCount: getDayCount(start, end),
+    ...ranges,
+    dayCount: getDayCount(ranges.activity.start, ranges.activity.end),
   }]
 })
 
@@ -430,20 +443,30 @@ const onSubmit = handleSubmit(
           </div>
 
           <div class="rounded-lg bg-gray-50 p-4 sm:col-span-2">
-            <p class="text-xs font-medium text-gray-500">活動期間</p>
-            <div v-if="activityPeriods.length" class="mt-3 space-y-2">
+            <p class="text-xs font-medium text-gray-500">使用時段</p>
+            <div v-if="usagePeriods.length" class="mt-3 space-y-2">
               <div
-                v-for="period in activityPeriods"
+                v-for="period in usagePeriods"
                 :key="period.key"
-                class="rounded-md bg-white p-3"
+                class="@container rounded-md bg-white p-3"
               >
                 <p class="text-xs font-medium text-gray-500">
-                  {{ period.venueName }}{{ activityPeriods.length > 1 ? ` / 時段 ${period.periodNumber}` : '' }}
+                  {{ period.venueName }}{{ usagePeriods.length > 1 ? ` / 時段 ${period.periodNumber}` : '' }}
                 </p>
-                <p class="mt-1 font-medium text-gray-900">
-                  {{ formatDateRange(period.start, period.end) }}
-                  <span v-if="period.dayCount > 0" class="ml-2 text-xs text-gray-500">連續 {{ period.dayCount }} 天</span>
-                </p>
+                <dl class="mt-2 grid grid-cols-1 gap-3 @min-[34rem]:grid-cols-3">
+                  <div>
+                    <dt class="text-xs text-gray-500">進場</dt>
+                    <dd class="mt-1 text-sm font-medium tabular-nums text-gray-900">{{ formatDateRange(period.moveIn) }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-xs text-gray-500">活動 ( 連續 {{ period.dayCount }} 天 )</dt>
+                    <dd class="mt-1 text-sm font-medium tabular-nums text-gray-900">{{ formatDateRange(period.activity) }}</dd>
+                  </div>
+                  <div>
+                    <dt class="text-xs text-gray-500">撤場</dt>
+                    <dd class="mt-1 text-sm font-medium tabular-nums text-gray-900">{{ formatDateRange(period.moveOut) }}</dd>
+                  </div>
+                </dl>
               </div>
             </div>
             <p v-else class="mt-1 text-sm font-semibold text-gray-900">-</p>

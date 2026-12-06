@@ -33,8 +33,12 @@ interface AssignmentItem {
     account: string
     passwordConfigured?: boolean
   } | null
-  activityStartDate?: string
-  activityEndDate?: string
+  moveInStartDate?: string | null
+  moveInEndDate?: string | null
+  activityStartDate?: string | null
+  activityEndDate?: string | null
+  moveOutStartDate?: string | null
+  moveOutEndDate?: string | null
   status: string
   assignment?: ActivityAssignment | null
   assignments?: ActivityAssignment[]
@@ -208,6 +212,19 @@ const isRemovingAssignment = computed(() =>
   && !!assignedPerson(activeAssignment.value)
   && modalAssigneeId.value === '',
 )
+
+function formatDateRange(start?: string | null, end?: string | null) {
+  if (!start && !end) return '-'
+  return `${start || '-'} ～ ${end || '-'}`
+}
+
+function assignmentDateItems(item: AssignmentItem) {
+  return [
+    { label: '進場日期', value: formatDateRange(item.moveInStartDate, item.moveInEndDate) },
+    { label: '活動日期', value: formatDateRange(item.activityStartDate, item.activityEndDate) },
+    { label: '撤場日期', value: formatDateRange(item.moveOutStartDate, item.moveOutEndDate) },
+  ]
+}
 
 function assignedPerson(item: AssignmentItem) {
   return assignmentPeople(item)[0] ?? null
@@ -480,15 +497,15 @@ async function saveAssignment() {
       <table class="w-full table-fixed divide-y divide-gray-200">
         <thead class="bg-gray-50">
           <tr>
-            <th class="w-[23%] px-2 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500 sm:px-4">活動</th>
+            <th class="w-[23%] px-2 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500 sm:px-4 xl:w-[21%]">活動</th>
             <th class="w-[18%] px-2 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500 sm:px-4">單位</th>
-            <th class="w-[20%] px-2 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500 sm:px-4">日期</th>
-            <th class="w-[19%] px-2 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500 sm:px-4">目前指派</th>
+            <th class="hidden w-1/4 px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500 xl:table-cell">日期</th>
+            <th class="w-[19%] px-2 py-3 text-left text-xs font-medium uppercase tracking-wide text-gray-500 sm:px-4 xl:w-[16%]">目前指派</th>
             <th class="w-[112px] px-2 py-3 text-center text-xs font-medium uppercase tracking-wide text-gray-500 sm:w-[128px] sm:px-4 xl:w-[220px] xl:text-right">操作</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-gray-100">
-          <tr v-if="status === 'pending'">
+        <tbody v-if="status === 'pending'">
+          <tr>
             <td colspan="5" class="px-4 py-8 text-center text-sm text-gray-500">
               <span class="inline-flex items-center gap-2">
                 <LucideLoader2 class="h-4 w-4 animate-spin" />
@@ -496,7 +513,9 @@ async function saveAssignment() {
               </span>
             </td>
           </tr>
-          <tr v-for="item in visibleAssignments" :key="item.id" class="transition-colors hover:bg-gray-50/70">
+        </tbody>
+        <tbody v-for="item in visibleAssignments" :key="item.id">
+          <tr class="transition-colors hover:bg-gray-50/70">
             <td class="px-2 py-4 align-middle sm:px-4">
               <p class="break-words text-sm font-semibold text-gray-900">{{ item.activityName || '未命名活動' }}</p>
               <p class="mt-1 break-all text-xs text-gray-400">#{{ item.id }}</p>
@@ -560,17 +579,13 @@ async function saveAssignment() {
               </div>
               <p v-else class="mt-2 text-xs text-gray-400">尚無活動單位帳號</p>
             </td>
-            <td class="px-2 py-4 align-middle text-sm text-gray-600 sm:px-4">
-              <div class="space-y-1.5">
-                <p class="flex min-w-0 gap-1">
-                  <span class="shrink-0 text-xs text-gray-400">起</span>
-                  <span class="min-w-0 break-all">{{ item.activityStartDate || '-' }}</span>
-                </p>
-                <p class="flex min-w-0 gap-1">
-                  <span class="shrink-0 text-xs text-gray-400">迄</span>
-                  <span class="min-w-0 break-all">{{ item.activityEndDate || '-' }}</span>
-                </p>
-              </div>
+            <td class="hidden px-4 py-4 align-middle xl:table-cell">
+              <dl class="space-y-1.5">
+                <div v-for="date in assignmentDateItems(item)" :key="date.label" class="flex flex-wrap items-baseline gap-x-2">
+                  <dt class="shrink-0 text-xs text-gray-500">{{ date.label }}</dt>
+                  <dd class="text-xs text-gray-700 tabular-nums">{{ date.value }}</dd>
+                </div>
+              </dl>
             </td>
             <td class="px-2 py-4 align-middle sm:px-4">
               <div v-if="assignedPerson(item)" class="flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:items-center">
@@ -607,7 +622,19 @@ async function saveAssignment() {
               </div>
             </td>
           </tr>
-          <tr v-if="status !== 'pending' && visibleAssignments.length === 0">
+          <tr class="xl:hidden">
+            <td colspan="4" class="px-2 pb-4 sm:px-4">
+              <dl class="space-y-1.5 rounded-md bg-gray-50 px-3 py-2.5">
+                <div v-for="date in assignmentDateItems(item)" :key="date.label" class="flex flex-wrap items-baseline gap-x-2">
+                  <dt class="shrink-0 text-xs text-gray-500">{{ date.label }}</dt>
+                  <dd class="text-xs text-gray-700 tabular-nums">{{ date.value }}</dd>
+                </div>
+              </dl>
+            </td>
+          </tr>
+        </tbody>
+        <tbody v-if="status !== 'pending' && visibleAssignments.length === 0">
+          <tr>
             <td colspan="5" class="px-4 py-12 text-center">
               <LucideClipboardList class="mx-auto h-10 w-10 text-gray-300" />
               <p class="mt-3 text-sm text-gray-500">
@@ -827,12 +854,12 @@ async function saveAssignment() {
                   <p class="text-xs font-medium text-gray-400">活動單位</p>
                   <p class="mt-1 font-medium text-gray-700">{{ activeAssignment.organizationName || '-' }}</p>
                 </div>
-                <div>
-                  <p class="text-xs font-medium text-gray-400">活動日期</p>
-                  <p class="mt-1 font-medium text-gray-700">
-                    {{ activeAssignment.activityStartDate || '-' }} ～ {{ activeAssignment.activityEndDate || '-' }}
-                  </p>
-                </div>
+                <dl class="space-y-1.5">
+                  <div v-for="date in assignmentDateItems(activeAssignment)" :key="date.label" class="flex flex-wrap items-baseline gap-x-2">
+                    <dt class="shrink-0 text-xs text-gray-500">{{ date.label }}</dt>
+                    <dd class="text-xs font-medium text-gray-700 tabular-nums">{{ date.value }}</dd>
+                  </div>
+                </dl>
               </div>
 
               <div class="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

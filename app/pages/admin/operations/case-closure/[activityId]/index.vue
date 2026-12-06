@@ -57,8 +57,12 @@ type CaseClosureDetail = {
   activityName?: string
   organizationName?: string
   venueName?: string
-  activityPeriod?: string
-  moveOutEndDate?: string
+  moveInStartDate?: string | null
+  moveInEndDate?: string | null
+  activityStartDate?: string | null
+  activityEndDate?: string | null
+  moveOutStartDate?: string | null
+  moveOutEndDate?: string | null
   closureDueDate?: string
   closureStatus: ClosureStatus | LegacyClosureStatus
   caseSummary?: CaseSummarySection[]
@@ -73,7 +77,6 @@ type PrintableClosureRecord = {
     name?: string | null
     organizationName?: string | null
     venueName?: string | null
-    period?: string | null
   }
   garbageBags: {
     purchased: number
@@ -156,6 +159,15 @@ const actorRoleLabels: Record<string, string> = {
   super_admin: '系統管理員',
 }
 
+const activityDateItems = computed(() => {
+  const item = caseData.value
+  return [
+    { label: '進場日期', value: formatDateRange(item?.moveInStartDate, item?.moveInEndDate) },
+    { label: '活動日期', value: formatDateRange(item?.activityStartDate, item?.activityEndDate) },
+    { label: '撤場日期', value: formatDateRange(item?.moveOutStartDate, item?.moveOutEndDate) },
+  ]
+})
+
 const summaryItems = computed(() => {
   const item = caseData.value
 
@@ -163,8 +175,7 @@ const summaryItems = computed(() => {
     { label: '活動名稱', value: item?.activityName },
     { label: '活動單位', value: item?.organizationName },
     { label: '使用場地', value: item?.venueName },
-    { label: '活動期間', value: item?.activityPeriod },
-    { label: '撤場迄日', value: item?.moveOutEndDate },
+    ...activityDateItems.value,
     { label: '結案期限', value: item?.closureDueDate },
   ]
 })
@@ -190,6 +201,15 @@ function normalizeClosureStatus(status?: ClosureStatus | LegacyClosureStatus): C
     default:
       return 'pending'
   }
+}
+
+function formatDateRange(start?: string | null, end?: string | null): string {
+  if (start && end && start !== end) {
+    return `${formatDateTime(start)} - ${formatDateTime(end)}`
+  }
+
+  const date = start || end
+  return date ? formatDateTime(date) : ''
 }
 
 function formatDateTime(value?: string | null): string {
@@ -569,7 +589,10 @@ async function printClosureRecord() {
             <div><dt>活動名稱</dt><dd>{{ printRecord.activity.name || '—' }}</dd></div>
             <div><dt>活動單位</dt><dd>{{ printRecord.activity.organizationName || '—' }}</dd></div>
             <div><dt>使用場地</dt><dd>{{ printRecord.activity.venueName || '—' }}</dd></div>
-            <div><dt>活動期間</dt><dd>{{ printRecord.activity.period || '—' }}</dd></div>
+            <div v-for="item in activityDateItems" :key="item.label">
+              <dt>{{ item.label }}</dt>
+              <dd>{{ item.value || '—' }}</dd>
+            </div>
             <div><dt>承辦人</dt><dd>{{ printRecord.handler?.name || '未指派' }}</dd></div>
             <div><dt>結案狀態</dt><dd>{{ statusLabels[printRecord.closure.status] || printRecord.closure.status }}</dd></div>
           </dl>

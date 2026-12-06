@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { INDOOR_VENUES, OUTDOOR_VENUES, VENUES } from '~~/shared/constants/venues'
+import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
 import DateRangePicker from '~/components/form/DateRangePicker.vue'
-import { formatDoorAccessStageLabel } from '~/utils/doorAccess'
 
 definePageMeta({ layout: 'admin' })
 
@@ -27,7 +27,7 @@ interface ApplicationItem {
     unifiedBusinessNumber?: string | null
     activityName?: string | null
     venueIds?: string[] | null
-    venueApplicationDates?: VenueApplicationDates[] | null
+    venueApplicationDates?: VenueApplicationDates[] | VenueApplicationDates | null
     moveInStartDate?: string | null
     moveInEndDate?: string | null
     activityStartDate?: string | null
@@ -35,36 +35,6 @@ interface ApplicationItem {
     moveOutStartDate?: string | null
     moveOutEndDate?: string | null
   } | null
-}
-
-interface DoorAccessRow {
-  id: string | null
-  date: string
-  weekday: string
-  stageLabel: string
-  isExtra: boolean
-  scheduledEntryTime: string
-  scheduledExitTime: string
-  actualEntryTime: string | null
-  actualExitTime: string | null
-  timeMismatch: boolean
-}
-
-interface DoorAccessVenue {
-  venueId: string
-  venueName: string
-  periodStart: string | null
-  periodEnd: string | null
-  rows: DoorAccessRow[]
-}
-
-interface DoorAccessPayload {
-  activity: {
-    id: string
-    activityName: string | null
-    organizationName: string | null
-  }
-  venues: DoorAccessVenue[]
 }
 
 interface Filters {
@@ -112,12 +82,9 @@ const {
   default: () => [],
 })
 
-const selectedApplication = ref<ApplicationItem | null>(null)
-const doorAccessData = ref<DoorAccessPayload | null>(null)
-const detailStatus = ref<'idle' | 'pending' | 'success' | 'error'>('idle')
-const detailError = ref('')
+const selectedApplicationId = ref<string | null>(null)
+const selectedApplication = computed(() => applications.value.find(application => application.id === selectedApplicationId.value))
 const detailSection = ref<HTMLElement | null>(null)
-let detailSequence = 0
 
 const statusLabels: Record<string, string> = {
   draft: '草稿',
@@ -171,18 +138,15 @@ const filteredApplications = computed(() => applications.value.filter((applicati
     && stageMatches(venueDates, 'moveOut', filters.moveOutStart, filters.moveOutEnd)
 }))
 
-const detailRows = computed(() => doorAccessData.value?.venues.flatMap(venue => venue.rows) ?? [])
-const recordedRowCount = computed(() => detailRows.value.filter(hasActualTimes).length)
-const mismatchRowCount = computed(() => detailRows.value.filter(isOutsideScheduledTime).length)
-
 function venueName(venueId: string) {
   return VENUES.find(venue => venue.id === venueId)?.name ?? venueId
 }
 
 function applicationVenueDates(application: ApplicationItem): VenueApplicationDates[] {
   const basicInfo = application.basicInfo
-  const stored = basicInfo?.venueApplicationDates ?? []
-  if (stored.length > 0) return stored
+  const stored = basicInfo?.venueApplicationDates
+  if (Array.isArray(stored) && stored.length > 0) return stored
+  if (stored && !Array.isArray(stored)) return [stored]
 
   return (basicInfo?.venueIds ?? []).map(venueId => ({
     venueId,
@@ -232,76 +196,15 @@ function updateFilterRange(startKey: DateFilterKey, endKey: DateFilterKey, range
   filters[endKey] = range.end
 }
 
-function activityPeriod(application: ApplicationItem) {
-  const basicInfo = application.basicInfo
-  return formatRange(basicInfo?.activityStartDate, basicInfo?.activityEndDate)
-}
-
-function formatDate(value?: string | null) {
-  return value ? value.slice(0, 10).replaceAll('-', '/') : '—'
-}
-
-function formatRange(start?: string | null, end?: string | null) {
-  const startLabel = formatDate(start)
-  const endLabel = formatDate(end)
-  return startLabel === endLabel ? startLabel : `${startLabel}－${endLabel}`
-}
-
-function timeInMinutes(value: string | null) {
-  if (!value) return null
-  const [hour, minute] = value.split(':').map(Number)
-  return Number.isFinite(hour) && Number.isFinite(minute) ? hour * 60 + minute : null
-}
-
-function hasActualTimes(row: DoorAccessRow) {
-  return Boolean(row.actualEntryTime && row.actualExitTime)
-}
-
-function isOutsideScheduledTime(row: DoorAccessRow) {
-  const actualEntry = timeInMinutes(row.actualEntryTime)
-  const actualExit = timeInMinutes(row.actualExitTime)
-  const scheduledEntry = timeInMinutes(row.scheduledEntryTime)
-  const scheduledExit = timeInMinutes(row.scheduledExitTime)
-  if (actualEntry === null || actualExit === null || scheduledEntry === null || scheduledExit === null) return false
-  return actualEntry < scheduledEntry || actualExit > scheduledExit
-}
-
-function rowStatus(row: DoorAccessRow) {
-  if (!hasActualTimes(row)) return { label: '尚未登錄', className: 'bg-gray-100 text-gray-600' }
-  if (isOutsideScheduledTime(row)) return { label: '時間異常', className: 'bg-red-50 text-red-700' }
-  return { label: '已登錄', className: 'bg-emerald-50 text-emerald-700' }
-}
-
 async function openDoorAccess(application: ApplicationItem) {
-  const sequence = ++detailSequence
-  selectedApplication.value = application
-  doorAccessData.value = null
-  detailError.value = ''
-  detailStatus.value = 'pending'
+  selectedApplicationId.value = application.id
 
   await nextTick()
   detailSection.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-
-  try {
-    const response = await $fetch<DoorAccessPayload>(
-      `/api/admin/business/activities/${encodeURIComponent(application.id)}/door-access`,
-    )
-    if (sequence !== detailSequence) return
-    doorAccessData.value = response
-    detailStatus.value = 'success'
-  } catch (cause: any) {
-    if (sequence !== detailSequence) return
-    detailError.value = cause?.data?.message ?? cause?.message ?? '無法載入開關門紀錄。'
-    detailStatus.value = 'error'
-  }
 }
 
 function closeDoorAccess() {
-  detailSequence += 1
-  selectedApplication.value = null
-  doorAccessData.value = null
-  detailError.value = ''
-  detailStatus.value = 'idle'
+  selectedApplicationId.value = null
 }
 </script>
 
@@ -440,13 +343,11 @@ function closeDoorAccess() {
       </div>
 
       <div v-else class="divide-y divide-gray-100 md:hidden">
-        <button
+        <article
           v-for="application in filteredApplications"
           :key="application.id"
-          type="button"
-          class="block w-full px-5 py-4 text-left transition hover:bg-gray-50"
+          class="block w-full px-5 py-4 text-left"
           :class="selectedApplication?.id === application.id ? 'bg-teal-50/60' : ''"
-          @click="openDoorAccess(application)"
         >
           <div class="flex items-start justify-between gap-3">
             <div class="min-w-0">
@@ -459,13 +360,16 @@ function closeDoorAccess() {
           </div>
           <div class="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">
             <span>#{{ application.id }}</span>
-            <span>{{ activityPeriod(application) }}</span>
             <span>{{ (application.basicInfo?.venueIds ?? []).map(venueName).join('、') || '未選場地' }}</span>
           </div>
-          <span class="mt-3 inline-flex items-center gap-1 text-xs font-medium text-teal-700">
+          <div class="mt-3 space-y-1">
+            <p class="text-xs text-gray-500">活動時間</p>
+            <ActivityTimeSummary :basic-info="application.basicInfo" />
+          </div>
+          <button type="button" class="mt-3 inline-flex items-center gap-1 rounded-md py-1 text-xs font-medium text-teal-700 hover:text-teal-900" @click="openDoorAccess(application)">
             查看開關門紀錄 <LucideArrowRight class="h-3.5 w-3.5" />
-          </span>
-        </button>
+          </button>
+        </article>
       </div>
 
       <div v-if="filteredApplications.length > 0" class="hidden overflow-x-auto md:block">
@@ -474,8 +378,8 @@ function closeDoorAccess() {
             <tr>
               <th class="px-5 py-3 text-left text-xs font-medium text-gray-500">活動／申請單位</th>
               <th class="px-5 py-3 text-left text-xs font-medium text-gray-500">場地</th>
-              <th class="px-5 py-3 text-left text-xs font-medium text-gray-500">活動期間</th>
-              <th class="px-5 py-3 text-left text-xs font-medium text-gray-500">狀態</th>
+              <th class="min-w-60 px-5 py-3 text-left text-xs font-medium text-gray-500">活動時間</th>
+              <th class="px-5 py-3 text-left text-xs font-medium whitespace-nowrap text-gray-500">狀態</th>
               <th class="px-5 py-3 text-right text-xs font-medium text-gray-500">操作</th>
             </tr>
           </thead>
@@ -494,16 +398,18 @@ function closeDoorAccess() {
               <td class="max-w-xs px-5 py-4 text-sm text-gray-600">
                 {{ (application.basicInfo?.venueIds ?? []).map(venueName).join('、') || '—' }}
               </td>
-              <td class="whitespace-nowrap px-5 py-4 text-sm text-gray-600">{{ activityPeriod(application) }}</td>
+              <td class="px-5 py-4 text-sm text-gray-600">
+                <ActivityTimeSummary :basic-info="application.basicInfo" />
+              </td>
               <td class="px-5 py-4">
                 <span class="rounded-full px-2 py-1 text-xs font-medium" :class="statusClasses[application.status] || statusClasses.draft">
                   {{ statusLabels[application.status] || application.status }}
                 </span>
               </td>
               <td class="px-5 py-4 text-right">
-                <span class="inline-flex items-center gap-1 text-xs font-medium text-teal-700">
+                <button type="button" class="inline-flex items-center gap-1 rounded-md py-1 text-xs font-medium whitespace-nowrap text-teal-700 hover:text-teal-900" @click.stop="openDoorAccess(application)">
                   查看紀錄 <LucideArrowRight class="h-3.5 w-3.5" />
-                </span>
+                </button>
               </td>
             </tr>
           </tbody>
@@ -511,136 +417,14 @@ function closeDoorAccess() {
       </div>
     </section>
 
-    <section
-      v-if="selectedApplication"
-      ref="detailSection"
-      class="scroll-mt-20 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm"
-    >
-      <div class="flex flex-col gap-3 border-b border-gray-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between lg:px-6">
-        <div class="flex min-w-0 items-center gap-3">
-          <span class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-teal-50 text-teal-700">
-            <LucideDoorOpen class="h-5 w-5" />
-          </span>
-          <div class="min-w-0">
-            <h2 class="truncate font-semibold text-gray-900">{{ selectedApplication.basicInfo?.activityName || '未命名活動' }}</h2>
-            <p class="mt-0.5 truncate text-xs text-gray-500">{{ selectedApplication.basicInfo?.organizationName }} · 開關門紀錄</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          class="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
-          @click="closeDoorAccess"
-        >
-          <LucideX class="h-4 w-4" /> 收合紀錄
-        </button>
-      </div>
-
-      <div v-if="detailStatus === 'pending'" class="flex items-center justify-center gap-2 py-16 text-sm text-gray-500">
-        <LucideLoader2 class="h-5 w-5 animate-spin text-teal-700" />
-        載入開關門紀錄中
-      </div>
-      <div v-else-if="detailStatus === 'error'" class="px-5 py-12 text-center">
-        <LucideCircleAlert class="mx-auto h-8 w-8 text-red-400" />
-        <p class="mt-3 text-sm text-gray-600">{{ detailError }}</p>
-        <button
-          type="button"
-          class="mt-3 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50"
-          @click="openDoorAccess(selectedApplication)"
-        >
-          重新載入
-        </button>
-      </div>
-
-      <template v-else-if="doorAccessData">
-        <dl class="grid grid-cols-3 divide-x divide-gray-100 border-b border-gray-100 bg-gray-50/70">
-          <div class="px-3 py-4 text-center sm:px-5">
-            <dt class="text-xs text-gray-500">申請日期數</dt>
-            <dd class="mt-1 text-xl font-bold text-gray-900">{{ detailRows.length }}</dd>
-          </div>
-          <div class="px-3 py-4 text-center sm:px-5">
-            <dt class="text-xs text-gray-500">已登錄</dt>
-            <dd class="mt-1 text-xl font-bold text-emerald-700">{{ recordedRowCount }}</dd>
-          </div>
-          <div class="px-3 py-4 text-center sm:px-5">
-            <dt class="text-xs text-gray-500">時間異常</dt>
-            <dd class="mt-1 text-xl font-bold" :class="mismatchRowCount ? 'text-red-600' : 'text-gray-900'">{{ mismatchRowCount }}</dd>
-          </div>
-        </dl>
-
-        <div v-if="doorAccessData.venues.length === 0" class="px-5 py-12 text-center text-sm text-gray-500">
-          此活動尚無場地開關門資料
-        </div>
-
-        <div v-else class="divide-y divide-gray-100">
-          <article v-for="venue in doorAccessData.venues" :key="venue.venueId" class="px-4 py-5 sm:px-5 lg:px-6">
-            <div class="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <div class="flex items-center gap-2">
-                  <LucideMapPin class="h-4 w-4 text-teal-700" />
-                  <h3 class="font-semibold text-gray-900">{{ venue.venueName }}</h3>
-                </div>
-                <p class="mt-1 text-xs text-gray-500">{{ formatRange(venue.periodStart, venue.periodEnd) }}</p>
-              </div>
-              <span class="text-xs text-gray-400">共 {{ venue.rows.length }} 日</span>
-            </div>
-
-            <div class="mt-4 space-y-3 md:hidden">
-              <div v-for="row in venue.rows" :key="`${venue.venueId}-${row.date}`" class="rounded-lg bg-gray-50 p-4">
-                <div class="flex items-start justify-between gap-3">
-                  <div>
-                    <p class="text-sm font-semibold text-gray-900">{{ formatDate(row.date) }}（{{ row.weekday }}）</p>
-                    <p class="mt-1 text-xs text-gray-500">{{ formatDoorAccessStageLabel(row.stageLabel) }}<span v-if="row.isExtra"> · 額外日期</span></p>
-                  </div>
-                  <span class="shrink-0 rounded-full px-2 py-1 text-xs font-medium" :class="rowStatus(row).className">
-                    {{ rowStatus(row).label }}
-                  </span>
-                </div>
-                <dl class="mt-3 grid grid-cols-3 gap-3 border-t border-gray-200 pt-3 text-sm">
-                  <div>
-                    <dt class="text-xs text-gray-500">申請時段</dt>
-                    <dd class="mt-1 text-gray-700">{{ row.scheduledEntryTime }}－{{ row.scheduledExitTime }}</dd>
-                  </div>
-                  <div>
-                    <dt class="text-xs text-gray-500">實際開門</dt>
-                    <dd class="mt-1 font-medium text-gray-900">{{ row.actualEntryTime || '—' }}</dd>
-                  </div>
-                  <div>
-                    <dt class="text-xs text-gray-500">實際關門</dt>
-                    <dd class="mt-1 font-medium text-gray-900">{{ row.actualExitTime || '—' }}</dd>
-                  </div>
-                </dl>
-              </div>
-            </div>
-
-            <div class="mt-4 hidden overflow-x-auto rounded-lg border border-gray-200 md:block">
-              <table class="min-w-full divide-y divide-gray-200">
-                <thead class="bg-gray-50">
-                  <tr>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">日期</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">類型</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">申請時段</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">實際開門</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">實際關門</th>
-                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500">狀態</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-gray-100">
-                  <tr v-for="row in venue.rows" :key="`${venue.venueId}-${row.date}`">
-                    <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-900">{{ formatDate(row.date) }}（{{ row.weekday }}）</td>
-                    <td class="px-4 py-3 text-sm text-gray-600">{{ formatDoorAccessStageLabel(row.stageLabel) }}<span v-if="row.isExtra" class="text-xs text-gray-400">（額外）</span></td>
-                    <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-600">{{ row.scheduledEntryTime }}－{{ row.scheduledExitTime }}</td>
-                    <td class="whitespace-nowrap px-4 py-3 text-sm font-medium" :class="isOutsideScheduledTime(row) ? 'text-red-600' : 'text-gray-900'">{{ row.actualEntryTime || '—' }}</td>
-                    <td class="whitespace-nowrap px-4 py-3 text-sm font-medium" :class="isOutsideScheduledTime(row) ? 'text-red-600' : 'text-gray-900'">{{ row.actualExitTime || '—' }}</td>
-                    <td class="px-4 py-3">
-                      <span class="rounded-full px-2 py-1 text-xs font-medium" :class="rowStatus(row).className">{{ rowStatus(row).label }}</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </article>
-        </div>
-      </template>
+    <section v-if="selectedApplication" ref="detailSection" class="scroll-mt-20">
+      <DoorAccessManager
+        :key="selectedApplication.id"
+        :activity-id="selectedApplication.id"
+        :application-periods="selectedApplication.basicInfo?.venueApplicationDates"
+        base-path="/admin/business"
+        @close="closeDoorAccess"
+      />
     </section>
   </div>
 </template>
