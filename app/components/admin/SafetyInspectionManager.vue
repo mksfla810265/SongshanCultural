@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toTaipeiTimestamp } from '~~/shared/utils/date'
 import FormDateInput from '~/components/form/FormDateInput.vue'
 import SignaturePad from '~/components/form/SignaturePad.vue'
 import FileUpload, { type FileInfo } from '~/components/form/FileUpload.vue'
@@ -38,6 +39,7 @@ interface SafetyRecord {
   failureReasons: ChecklistKey[]
   reinspectionTime: string | null
   otherNotes: string | null
+  signatureSavedAt?: Partial<Record<keyof SafetySignatures, string | null>>
   signatures?: Partial<SafetySignatures> | null
   applicantSignature?: string | null
   timestamp: string | null
@@ -64,6 +66,7 @@ interface InspectionForm {
   checklist: Record<ChecklistKey, ChecklistItem>
   reinspectionAt: string
   otherNotes: string
+  signatureSavedAt: Partial<Record<keyof SafetySignatures, string | null>>
   signatures: SafetySignatures
 }
 
@@ -99,6 +102,7 @@ function blankForm(): InspectionForm {
     checklist: blankChecklist(),
     reinspectionAt: '',
     otherNotes: '',
+    signatureSavedAt: {},
     signatures: {
       applicant: '',
       venueOps: '',
@@ -273,6 +277,7 @@ function hydrateForm(number: number, record: SafetyRecord | null) {
   }
   form.reinspectionAt = record.reinspectionTime?.slice(0, 10) ?? ''
   form.otherNotes = record.otherNotes ?? ''
+  form.signatureSavedAt = record.signatureSavedAt ?? {}
   form.signatures = {
     applicant: record.signatures?.applicant ?? record.applicantSignature ?? '',
     venueOps: record.signatures?.venueOps ?? '',
@@ -318,6 +323,7 @@ async function confirmReset() {
       method: 'DELETE', query: { inspectionNumber: number, recordId: activeRecord.value?.id },
     })
 
+    forms[number]!.signatureSavedAt = {}
     forms[number]!.signatures = {
       applicant: '',
       venueOps: '',
@@ -415,6 +421,7 @@ async function submitInspection() {
           ? activeForm.value.reinspectionAt
           : null,
         otherNotes: activeForm.value.otherNotes.trim() || null,
+        signatureSavedAt: activeForm.value.signatureSavedAt,
         signatures: activeForm.value.signatures,
       },
     })
@@ -664,6 +671,7 @@ async function openPhoto(photo: FileInfo) {
             <SignaturePad
               :key="`applicant-${activeNumber}-${isReadOnly}`"
               v-model="activeForm.signatures.applicant"
+              @save="activeForm.signatureSavedAt.applicant = toTaipeiTimestamp()"
               label="申請單位簽名"
               :disabled="isReadOnly"
               fluid
@@ -677,6 +685,7 @@ async function openPhoto(photo: FileInfo) {
             <SignaturePad
               :key="`venueOps-${activeNumber}-${isReadOnly}`"
               v-model="activeForm.signatures.venueOps"
+              @save="activeForm.signatureSavedAt.venueOps = toTaipeiTimestamp()"
               label="場務簽名"
               :disabled="isReadOnly"
               fluid

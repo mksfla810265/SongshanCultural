@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { toTaipeiTimestamp } from '~~/shared/utils/date'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
 import { OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
 
@@ -210,7 +211,7 @@ function hydrateFromSavedData() {
   if (sheet) {
     const nextSignatures = normalizeSignatures(sheet.signatures)
     const nextSignatureSaved = normalizeSignatureSaved(sheet.signatureSaved, nextSignatures, !!sheet.returnCompleted)
-    const nextSignatureSavedAt = normalizeSignatureSavedAt(sheet.signatureSavedAt, nextSignatures, sheet.returnCompletedAt, !!sheet.returnCompleted)
+    const nextSignatureSavedAt = { ...blankSignatureSavedAt(), ...sheet.signatureSavedAt }
     operations.value = normalizeOperations(
       sheet.operations,
       signatureUnits.some(unit => !!nextSignatures[unit.key]),
@@ -223,7 +224,6 @@ function hydrateFromSavedData() {
     returnCompletedById.value = sheet.returnCompletedById || null
     returnCompletedByName.value = sheet.returnCompletedByName || null
     returnCompletedByRole.value = sheet.returnCompletedByRole || null
-    persistRecoveredSignatureTimestamps(sheet, nextSignatures, nextSignatureSaved, nextSignatureSavedAt)
     return
   }
 
@@ -234,7 +234,7 @@ function hydrateFromSavedData() {
       sequence: 1,
       action: 'borrow',
       items: oldEquipment,
-      operatedAt: new Date().toISOString(),
+      operatedAt: toTaipeiTimestamp(),
       operatorName: '系統匯入',
       quantityConfirmed: false,
     }]
@@ -299,7 +299,7 @@ function normalizeOperations(source: any[], legacyQuantityConfirmed = false): Eq
         }))
         .filter((item: EquipmentLineItem) => item.name && item.quantity > 0)
       : [],
-    operatedAt: operation.operatedAt || new Date().toISOString(),
+    operatedAt: operation.operatedAt || toTaipeiTimestamp(),
     operatorId: operation.operatorId ?? null,
     operatorName: operation.operatorName || '未記錄',
     operatorRole: operation.operatorRole ?? null,
@@ -390,7 +390,7 @@ async function submitModal() {
         name: item.name,
         quantity: item.quantity,
       })),
-      operatedAt: new Date().toISOString(),
+      operatedAt: toTaipeiTimestamp(),
       operatorId: authStore.userId,
       operatorName: operatorName.value,
       operatorRole: authStore.role,
@@ -452,7 +452,7 @@ async function completeReturn() {
 
   savingCompletion.value = true
   saveError.value = ''
-  const completedAt = new Date().toISOString()
+  const completedAt = toTaipeiTimestamp()
   const completedById = authStore.userId || null
   const completedByName = operatorName.value
   const completedByRole = authStore.role || null
@@ -504,7 +504,7 @@ async function confirmSaveSignature() {
 
   savingSignature.value = key
   saveError.value = ''
-  const savedAt = new Date().toISOString()
+  const savedAt = toTaipeiTimestamp()
 
   try {
     const nextSignatureSaved = {
@@ -602,51 +602,13 @@ function applySavedSheet(sheet: EquipmentBorrowSheet) {
   )
   signatures.value = nextSignatures
   signatureSaved.value = normalizeSignatureSaved(sheet.signatureSaved, nextSignatures, !!sheet.returnCompleted)
-  signatureSavedAt.value = normalizeSignatureSavedAt(sheet.signatureSavedAt, nextSignatures, sheet.returnCompletedAt, !!sheet.returnCompleted)
+  signatureSavedAt.value = { ...blankSignatureSavedAt(), ...sheet.signatureSavedAt }
   returnCompleted.value = !!sheet.returnCompleted
   returnCompletedAt.value = sheet.returnCompletedAt || null
   returnCompletedById.value = sheet.returnCompletedById || null
   returnCompletedByName.value = sheet.returnCompletedByName || null
   returnCompletedByRole.value = sheet.returnCompletedByRole || null
   if (returnCompleted.value) modalAction.value = null
-}
-
-async function persistRecoveredSignatureTimestamps(
-  sheet: EquipmentBorrowSheet,
-  nextSignatures: Record<string, string>,
-  nextSignatureSaved: Record<string, boolean>,
-  nextSignatureSavedAt: Record<string, string | null>,
-) {
-  if (readOnly.value || !hasMissingSignatureTimestamp(sheet.signatureSavedAt, nextSignatures)) return
-
-  try {
-    applySavedSheet(await saveSheet(
-      normalizeOperations(
-        sheet.operations,
-        signatureUnits.some(unit => !!nextSignatures[unit.key]),
-      ),
-      nextSignatures,
-      nextSignatureSaved,
-      nextSignatureSavedAt,
-      !!sheet.returnCompleted,
-      sheet.returnCompletedAt || null,
-    ))
-  }
-  catch (err) {
-    if (handleCaseClosureLockedError(err)) return
-
-    console.error('Failed to persist recovered signature timestamps:', err)
-  }
-}
-
-function hasMissingSignatureTimestamp(
-  source: Record<string, string | null> | undefined,
-  currentSignatures: Record<string, string>,
-) {
-  return Boolean(
-    (currentSignatures.applicant && !source?.applicant)
-    || (currentSignatures.venueOps && !source?.venueOps),
-  )
 }
 
 function buildOutstandingEquipment(source: EquipmentOperation[]) {
@@ -711,27 +673,6 @@ function normalizeSignatureSaved(
   return {
     applicant: !!source?.applicant || !!currentSignatures.applicant,
     venueOps: !!source?.venueOps || !!currentSignatures.venueOps,
-  }
-}
-
-function normalizeSignatureSavedAt(
-  source: Record<string, string | null> | undefined,
-  currentSignatures: Record<string, string>,
-  completedAt: string | null | undefined,
-  completed: boolean,
-) {
-  const fallbackAt = completedAt || new Date().toISOString()
-
-  if (completed) {
-    return {
-      applicant: source?.applicant || (currentSignatures.applicant ? fallbackAt : null),
-      venueOps: source?.venueOps || (currentSignatures.venueOps ? fallbackAt : null),
-    }
-  }
-
-  return {
-    applicant: source?.applicant || (currentSignatures.applicant ? fallbackAt : null),
-    venueOps: source?.venueOps || (currentSignatures.venueOps ? fallbackAt : null),
   }
 }
 

@@ -6,6 +6,17 @@ export function toROCYear(year: number): number {
   return year - 1911
 }
 
+const taipeiTimestamp = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Taipei',
+  year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+})
+
+export function toTaipeiTimestamp(date = new Date()): string {
+  const milliseconds = String(date.getMilliseconds()).padStart(3, '0')
+  return `${taipeiTimestamp.format(date).replace(' ', 'T')}.${milliseconds}+08:00`
+}
+
 /**
  * Format a Date object to 民國年 format.
  * Example: 2025-04-06 => "114年04月06日"

@@ -1,3 +1,4 @@
+import { toTaipeiTimestamp } from '~~/shared/utils/date'
 import {
   defineEventHandler,
   getRequestURL,
@@ -20,7 +21,7 @@ export default defineEventHandler((event) => {
     return
   }
 
-  const timestamp = new Date().toISOString()
+  const timestamp = toTaipeiTimestamp()
   const method = event.method
   const userId = event.context.user?.id ?? 'anonymous'
   const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
