@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ACTIVITY_SEARCH_ROLES } from '~~/shared/constants/activity-search'
+import { ACTIVITY_SEARCH_ROLES, OPERATIONS_ACTIVITY_SEARCH_API } from '~~/shared/constants/activity-search'
 import { buildDeviceEstimates } from '~~/shared/utils/power-estimates'
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 import {
@@ -127,10 +127,14 @@ const activityId = computed(() => route.params.activityId as string)
 const applicantDataMissingText = '未填寫'
 const notificationStore = useNotificationStore()
 const authStore = useAuthStore()
-const canEditPowerEstimate = computed(() => authStore.roles.some(role => ACTIVITY_SEARCH_ROLES.includes(role)))
+const readOnly = useActivitySearchReadOnly()
+const operationsSearch = useOperationsActivitySearch()
+const canEditPowerEstimate = computed(() => !readOnly.value && authStore.roles.some(role => ACTIVITY_SEARCH_ROLES.includes(role)))
 
 const { data: activity, status: activityStatus, error: activityError } = useFetch<ActivityDetail>(
-  computed(() => `/api/admin/venue-ops/activities/${activityId.value}`),
+  computed(() => operationsSearch.value
+    ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${activityId.value}`
+    : `/api/admin/venue-ops/activities/${activityId.value}`),
 )
 const {
   data: electricity,
@@ -138,14 +142,18 @@ const {
   error: electricityError,
   refresh: refreshElectricity,
 } = useFetch<ApplicantElectricity | null>(
-  computed(() => `/api/applications/${activityId.value}/electricity`),
+  computed(() => operationsSearch.value
+    ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${activityId.value}/application-sections/electricity`
+    : `/api/applications/${activityId.value}/electricity`),
 )
 const {
   data: powerSupplyData,
   status: powerSupplyStatus,
   error: powerSupplyError,
 } = useFetch<VenuePowerSupplyResponse>(
-  computed(() => `/api/applications/${activityId.value}/venue-power-supplies`),
+  computed(() => operationsSearch.value
+    ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${activityId.value}/venue-power-supplies`
+    : `/api/applications/${activityId.value}/venue-power-supplies`),
 )
 const {
   data: powerRecords,
@@ -153,7 +161,9 @@ const {
   error: powerError,
   refresh: refreshPowerRecords,
 } = useFetch<PowerRecord[]>(
-  computed(() => `/api/admin/venue-ops/${activityId.value}/power`),
+  computed(() => operationsSearch.value
+    ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${activityId.value}/sections/power`
+    : `/api/admin/venue-ops/${activityId.value}/power`),
   { default: () => [] },
 )
 
@@ -570,7 +580,7 @@ function isSignatureSaved(mode: PowerSignatureMode, key: PowerSignatureKey) {
 
 async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureKey, signature: string) {
   const stateKey = signatureStateKey(mode, key)
-  if (!signature || savingSignatureKey.value || isSignatureSaved(mode, key)) return
+  if (readOnly.value || !signature || savingSignatureKey.value || isSignatureSaved(mode, key)) return
 
   savingSignatureKey.value = stateKey
   try {
@@ -1056,7 +1066,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
       <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div class="mb-6">
           <h2 class="text-lg font-bold text-slate-900">接拆電簽名檔</h2>
-          <p class="mt-1 text-sm text-slate-500">共六個簽名；每一筆簽名確認後會立即儲存，申請單位及場務單位簽名由兩個階段共用。</p>
+          <p class="mt-1 text-sm text-slate-500">{{ readOnly ? '申請單位及場務單位簽名由接電與拆電共用。' : '每一筆簽名確認後會立即儲存，申請單位及場務單位簽名由接電與拆電共用。' }}</p>
         </div>
 
         <div class="mb-6 grid gap-2 rounded-xl bg-slate-100 p-1.5 sm:grid-cols-3">
@@ -1102,7 +1112,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
             </span>
             <div>
               <h3 class="font-bold text-slate-900">接電簽名檔</h3>
-              <p class="mt-0.5 text-xs text-slate-500">請完成兩位接電檢核人簽名。</p>
+              <p v-if="!readOnly" class="mt-0.5 text-xs text-slate-500">請完成兩位接電檢核人簽名。</p>
             </div>
           </div>
           <div class="grid gap-6 lg:grid-cols-2">
@@ -1111,6 +1121,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
               label="申請單位的接電檢核人"
               fluid
               require-confirmation
+              :disabled="readOnly"
               :confirmed="isSignatureSaved('connect', 'electricianSignature')"
               :saving="savingSignatureKey === signatureStateKey('connect', 'electricianSignature')"
               @save="savePowerSignature('connect', 'electricianSignature', $event)"
@@ -1120,6 +1131,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
               label="園區設備承商接電檢核人"
               fluid
               require-confirmation
+              :disabled="readOnly"
               :confirmed="isSignatureSaved('connect', 'facilitySignature')"
               :saving="savingSignatureKey === signatureStateKey('connect', 'facilitySignature')"
               @save="savePowerSignature('connect', 'facilitySignature', $event)"
@@ -1134,7 +1146,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
             </span>
             <div>
               <h3 class="font-bold text-slate-900">拆電簽名檔</h3>
-              <p class="mt-0.5 text-xs text-slate-500">請完成兩位拆電檢核人簽名。</p>
+              <p v-if="!readOnly" class="mt-0.5 text-xs text-slate-500">請完成兩位拆電檢核人簽名。</p>
             </div>
           </div>
           <div class="grid gap-6 lg:grid-cols-2">
@@ -1143,6 +1155,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
               label="申請單位的拆電檢核人"
               fluid
               require-confirmation
+              :disabled="readOnly"
               :confirmed="isSignatureSaved('disconnect', 'electricianSignature')"
               :saving="savingSignatureKey === signatureStateKey('disconnect', 'electricianSignature')"
               @save="savePowerSignature('disconnect', 'electricianSignature', $event)"
@@ -1152,6 +1165,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
               label="園區設備承商拆電檢核人"
               fluid
               require-confirmation
+              :disabled="readOnly"
               :confirmed="isSignatureSaved('disconnect', 'facilitySignature')"
               :saving="savingSignatureKey === signatureStateKey('disconnect', 'facilitySignature')"
               @save="savePowerSignature('disconnect', 'facilitySignature', $event)"
@@ -1175,6 +1189,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
               label="申請單位"
               fluid
               require-confirmation
+              :disabled="readOnly"
               :confirmed="isSignatureSaved('shared', 'applicantSignature')"
               :saving="savingSignatureKey === signatureStateKey('shared', 'applicantSignature')"
               @save="savePowerSignature('shared', 'applicantSignature', $event)"
@@ -1184,6 +1199,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
               label="場務單位"
               fluid
               require-confirmation
+              :disabled="readOnly"
               :confirmed="isSignatureSaved('shared', 'managementSignature')"
               :saving="savingSignatureKey === signatureStateKey('shared', 'managementSignature')"
               @save="savePowerSignature('shared', 'managementSignature', $event)"
@@ -1195,7 +1211,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
           <div>
             <p class="text-sm font-semibold text-slate-800">簽名進度：{{ completedSignatureCount }} / 6</p>
             <p class="mt-1 text-xs" :class="allSignaturesComplete ? 'text-emerald-700' : 'text-slate-500'">
-              {{ allSignaturesComplete ? '六個簽名均已完成儲存。' : '每完成一筆簽名即會立即儲存，不必等待六筆全部完成。' }}
+              {{ allSignaturesComplete ? '六個簽名均已完成儲存。' : readOnly ? '尚有簽名未完成。' : '每完成一筆簽名即會立即儲存，不必等待六筆全部完成。' }}
             </p>
           </div>
         </div>
@@ -1205,7 +1221,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
     <Teleport to="body">
       <Transition name="modal-fade">
         <div
-          v-if="editingPowerEstimateGroup"
+          v-if="canEditPowerEstimate && editingPowerEstimateGroup"
           class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/55 p-4"
           role="dialog"
           aria-modal="true"

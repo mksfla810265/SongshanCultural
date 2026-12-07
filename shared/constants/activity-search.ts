@@ -9,6 +9,8 @@ export const ACTIVITY_SEARCH_PATHS = {
 
 export type ActivitySearchPath = (typeof ACTIVITY_SEARCH_PATHS)[keyof typeof ACTIVITY_SEARCH_PATHS]
 
+export const OPERATIONS_ACTIVITY_SEARCH_API = '/api/admin/operations/activity-search'
+
 export const ACTIVITY_SEARCH_ROLES: readonly Role[] = [
   'venue_ops',
   'operations_staff',

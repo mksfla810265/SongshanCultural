@@ -3,7 +3,7 @@ import FormDateInput from '~/components/form/FormDateInput.vue'
 import SignaturePad from '~/components/form/SignaturePad.vue'
 import FileUpload, { type FileInfo } from '~/components/form/FileUpload.vue'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
-import type { ActivitySearchPath } from '~~/shared/constants/activity-search'
+import { OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
 
 type InspectionType = 'initial' | 'reinspection'
 type ChecklistStatus = 'passed' | 'failed' | 'notApplicable'
@@ -106,8 +106,15 @@ function blankForm(): InspectionForm {
   }
 }
 
-const activityEndpoint = computed(() => `/api/admin/venue-ops/activities/${props.activityId}`)
-const recordsEndpoint = computed(() => `${activityEndpoint.value}/safety`)
+const operationsSearch = useOperationsActivitySearch()
+const activityEndpoint = computed(() => operationsSearch.value
+  ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${props.activityId}`
+  : `/api/admin/venue-ops/activities/${props.activityId}`)
+const recordsEndpoint = computed(() => `${activityEndpoint.value}/${operationsSearch.value ? 'sections/safety' : 'safety'}`)
+const recordsWriteEndpoint = computed(() => props.basePath === '/admin/operations'
+  ? `/api/admin/operations/activities/${props.activityId}/safety`
+  : `/api/admin/venue-ops/activities/${props.activityId}/safety`)
+const activitySearchReadOnly = useActivitySearchReadOnly()
 const backRoute = computed(() => `${props.basePath}/${props.activityId}`)
 
 const { data: activity, status: activityStatus } = useFetch<ActivitySummary>(activityEndpoint)
@@ -141,13 +148,13 @@ const initialRecord = computed(() => records.value?.find(record => record.inspec
 const reinspectionRecords = computed(() => (records.value ?? []).filter(record => record.inspectionNumber > 0).sort((a, b) => a.inspectionNumber - b.inspectionNumber))
 const latestRecord = computed(() => reinspectionRecords.value.at(-1) ?? initialRecord.value)
 const nextNumber = computed(() => (latestRecord.value?.inspectionNumber ?? 0) + 1)
-const canReinspect = computed(() => Boolean(latestRecord.value?.failureReasons.length))
+const canReinspect = computed(() => !activitySearchReadOnly.value && Boolean(latestRecord.value?.failureReasons.length))
 const previousRecord = computed(() => records.value?.find(record => record.inspectionNumber === activeNumber.value - 1) ?? null)
 const activeForm = computed(() => forms[activeNumber.value]!)
 const uploadingPhotos = computed(() => activeForm.value.photos.some(photo => !photo.error && !photo.id))
 const activeRecord = computed(() => records.value?.find(record => record.inspectionNumber === activeNumber.value) ?? null)
-const isReadOnly = computed(() => Boolean(activeRecord.value))
-const canModifyActive = computed(() => Boolean(activeRecord.value && activeRecord.value.id === latestRecord.value?.id))
+const isReadOnly = computed(() => activitySearchReadOnly.value || Boolean(activeRecord.value))
+const canModifyActive = computed(() => !activitySearchReadOnly.value && Boolean(activeRecord.value && activeRecord.value.id === latestRecord.value?.id))
 const visibleDefinitions = computed(() => activeInspection.value === 'initial'
   ? checklistDefinitions
   : checklistDefinitions.filter(item => previousRecord.value?.failureReasons.includes(item.key)))
@@ -298,7 +305,7 @@ function closeResetModal() {
 
 async function confirmReset() {
   const number = resetTarget.value
-  if (number === null || resetting.value) return
+  if (activitySearchReadOnly.value || number === null || resetting.value) return
   const inspectionType = number === 0 ? 'initial' : 'reinspection'
 
   resetting.value = true
@@ -307,7 +314,7 @@ async function confirmReset() {
   submitSuccess.value = ''
 
   try {
-    await $fetch(`${recordsEndpoint.value}/${inspectionType}`, {
+    await $fetch(`${recordsWriteEndpoint.value}/${inspectionType}`, {
       method: 'DELETE', query: { inspectionNumber: number, recordId: activeRecord.value?.id },
     })
 
@@ -377,6 +384,7 @@ function responseMessage(cause: unknown) {
 }
 
 async function submitInspection() {
+  if (activitySearchReadOnly.value) return
   if (!canSubmit.value) {
     submitError.value = '尚有資料未完成，請依各項目內的提示補齊後再儲存。'
     return
@@ -396,7 +404,7 @@ async function submitInspection() {
       }]
     }))
 
-    const savedRecord = await $fetch<SafetyRecord>(recordsEndpoint.value, {
+    const savedRecord = await $fetch<SafetyRecord>(recordsWriteEndpoint.value, {
       method: 'POST',
       body: {
         inspectionType: activeInspection.value,
@@ -514,10 +522,13 @@ async function openPhoto(photo: FileInfo) {
           <p class="mt-2 text-sm">接續前次 {{ latestRecord?.failureReasons.length }} 項待改善內容。</p>
         </button>
       </section>
-      <p v-if="latestRecord && !canReinspect" class="mb-4 text-sm text-emerald-700">最新一次檢查已全部符合，無須新增複檢。</p>
+      <p v-if="latestRecord && !latestRecord.failureReasons.length" class="mb-4 text-sm text-emerald-700">最新一次檢查已全部符合，無須新增複檢。</p>
 
       <div v-if="activeRecord" class="mb-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-700">
-        <template v-if="!canModifyActive">
+        <template v-if="activitySearchReadOnly">
+          {{ activeLabel }}已儲存，可檢視檢查內容及簽名。
+        </template>
+        <template v-else-if="!canModifyActive">
           {{ activeLabel }}已有後續複檢紀錄，僅可查看；如需調整，請由最新一次檢查開始修改。
         </template>
         <template v-else>
@@ -647,7 +658,7 @@ async function openPhoto(photo: FileInfo) {
 
       <section class="mt-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
         <h2 class="mb-1 font-semibold text-gray-900">{{ activeLabel }}簽名</h2>
-        <p class="mb-4 text-sm text-gray-500">申請單位與場務皆完成簽名後，才可儲存本次檢查。</p>
+        <p v-if="!activitySearchReadOnly" class="mb-4 text-sm text-gray-500">申請單位與場務皆完成簽名後，才可儲存本次檢查。</p>
         <div class="grid items-start gap-4 md:grid-cols-2">
           <div>
             <SignaturePad
@@ -705,7 +716,7 @@ async function openPhoto(photo: FileInfo) {
     </template>
 
     <div
-      v-if="resetTarget !== null"
+      v-if="!activitySearchReadOnly && resetTarget !== null"
       class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       role="dialog"
       aria-modal="true"

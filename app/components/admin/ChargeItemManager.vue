@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { apiErrorMessage, handleCaseClosureLockedError } from '~/utils/apiError'
-import type { ActivitySearchPath } from '~~/shared/constants/activity-search'
+import { OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
 
 type ChargeAction = 'purchase' | 'return'
 
@@ -22,8 +22,15 @@ const props = withDefaults(defineProps<{
 })
 
 const unitPrice = 500
-const activityUrl = computed(() => `/api/admin/venue-ops/activities/${props.activityId}`)
-const chargesUrl = computed(() => `${activityUrl.value}/charges`)
+const readOnly = useActivitySearchReadOnly()
+const operationsSearch = useOperationsActivitySearch()
+const activityUrl = computed(() => operationsSearch.value
+  ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${props.activityId}`
+  : `/api/admin/venue-ops/activities/${props.activityId}`)
+const chargesUrl = computed(() => `${activityUrl.value}/${operationsSearch.value ? 'sections/charges' : 'charges'}`)
+const chargesWriteUrl = computed(() => props.basePath === '/admin/operations'
+  ? `/api/admin/operations/activities/${props.activityId}/charges`
+  : `/api/admin/venue-ops/activities/${props.activityId}/charges`)
 
 const { data: activity, status: activityStatus } = useFetch<any>(activityUrl)
 const { data: savedRecords, status: recordsStatus, error: recordsError } = useFetch<ChargeRecord[]>(chargesUrl, {
@@ -74,6 +81,7 @@ function totalQuantity(action: ChargeAction) {
 }
 
 function openModal(action: ChargeAction) {
+  if (readOnly.value) return
   modalAction.value = action
   quantity.value = 1
   saveError.value = ''
@@ -100,13 +108,13 @@ function adjustQuantity(delta: number) {
 }
 
 async function submitRecord() {
-  if (!modalAction.value || saving.value) return
+  if (readOnly.value || !modalAction.value || saving.value) return
 
   saving.value = true
   saveError.value = ''
 
   try {
-    const record = await $fetch<ChargeRecord>(chargesUrl.value, {
+    const record = await $fetch<ChargeRecord>(chargesWriteUrl.value, {
       method: 'POST',
       body: {
         action: modalAction.value,
@@ -182,7 +190,7 @@ function formatDateTime(value: string | null) {
           </p>
         </div>
 
-        <div class="flex flex-wrap gap-2">
+        <div v-if="!readOnly" class="flex flex-wrap gap-2">
           <button
             type="button"
             class="inline-flex items-center gap-2 rounded-lg border border-teal-700 bg-white px-4 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50"
@@ -285,7 +293,7 @@ function formatDateTime(value: string | null) {
     </template>
 
     <div
-      v-if="modalAction"
+      v-if="!readOnly && modalAction"
       class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4"
       role="dialog"
       aria-modal="true"

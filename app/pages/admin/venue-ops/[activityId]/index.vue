@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { OPERATIONS_ACTIVITY_SEARCH_API } from '~~/shared/constants/activity-search'
 import { getVenueNames } from '~~/shared/constants/venues'
 import type { ApplicationSupplement } from '~~/shared/types/application-supplement'
 import type { CoordinationMeetingRecord } from '~~/shared/types/coordination-meeting'
@@ -82,6 +83,7 @@ interface PersonnelSectionPayload {
 
 const route = useRoute()
 const basePath = useActivitySearchBasePath()
+const operationsSearch = useOperationsActivitySearch()
 const activityId = computed(() => route.params.activityId as string)
 const selectedDate = computed(() => {
   const date = Array.isArray(route.query.date) ? route.query.date[0] : route.query.date
@@ -93,11 +95,15 @@ const activityListRoute = computed(() => ({
 }))
 
 const { data: activity, status, error } = useFetch<ActivityDetail>(
-  computed(() => `/api/admin/venue-ops/activities/${activityId.value}`),
+  computed(() => operationsSearch.value
+    ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${activityId.value}`
+    : `/api/admin/venue-ops/activities/${activityId.value}`),
 )
 
 const { data: personnelSection } = useFetch<PersonnelSectionPayload>(
-  computed(() => `/api/applications/${activityId.value}/personnel`),
+  computed(() => operationsSearch.value
+    ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${activityId.value}/application-sections/personnel`
+    : `/api/applications/${activityId.value}/personnel`),
 )
 
 const venueText = computed(() => {

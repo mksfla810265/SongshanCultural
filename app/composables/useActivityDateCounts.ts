@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import type { MaybeRefOrGetter } from 'vue'
 
 interface ActivityDateRange {
   startDate: string
@@ -12,7 +13,7 @@ interface DateBoundActivity {
 
 export function useActivityDateCounts<T extends DateBoundActivity>(
   key: string,
-  endpoint: string,
+  endpoint: MaybeRefOrGetter<string>,
   initialDate: string,
 ) {
   const initial = dayjs(initialDate)
@@ -23,8 +24,8 @@ export function useActivityDateCounts<T extends DateBoundActivity>(
   })
 
   const { data: rangeActivities } = useAsyncData<T[]>(
-    key,
-    () => $fetch<T[]>(endpoint, { query: visibleDateRange.value }),
+    computed(() => `${key}:${toValue(endpoint)}`),
+    () => $fetch<T[]>(toValue(endpoint), { query: visibleDateRange.value }),
     {
       watch: [visibleDateRange],
       default: () => [],

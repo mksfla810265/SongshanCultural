@@ -2,7 +2,7 @@
 import dayjs from 'dayjs'
 import FormDateTimeInput from '~/components/form/FormDateTimeInput.vue'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
-import type { ActivitySearchPath } from '~~/shared/constants/activity-search'
+import { OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
 
 interface AnomalyUser {
   id: string | null
@@ -72,14 +72,18 @@ const props = defineProps<{
 
 const authStore = useAuthStore()
 const { can } = usePermission()
-const canContribute = computed(() => can('write', 'anomaly'))
+const readOnly = useActivitySearchReadOnly()
+const operationsSearch = useOperationsActivitySearch()
+const canContribute = computed(() => !readOnly.value && can('write', 'anomaly'))
 const endpoint = computed(() => `/api/admin/activities/${props.activityId}/anomalies`)
 const backRoute = computed(() => ({
   path: `${props.basePath}/${props.activityId}`,
   query: props.date ? { date: props.date } : undefined,
 }))
 
-const { data, status, error, refresh } = useFetch<AnomalyFeedPayload>(endpoint)
+const { data, status, error, refresh } = useFetch<AnomalyFeedPayload>(computed(() => operationsSearch.value
+  ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${props.activityId}/anomalies`
+  : endpoint.value))
 const activityVenues = computed(() => data.value?.activity.venues ?? [])
 const locationOptions = computed(() => [
   ...activityVenues.value,
@@ -174,12 +178,14 @@ function releasePhotos(photos: PendingPhoto[]) {
 }
 
 function openCreateModal() {
+  if (!canContribute.value) return
   editingRecordId.value = null
   resetCreateForm()
   isCreateOpen.value = true
 }
 
 function openEditModal(record: AnomalyRecord) {
+  if (readOnly.value || !record.canEdit) return
   editingRecordId.value = record.id
   resetCreateForm()
   createForm.occurredOn = record.occurredOn
@@ -261,6 +267,7 @@ function getCommentEditDraft(commentId: string): CommentEditDraft {
 }
 
 function startCommentEdit(comment: AnomalyComment) {
+  if (readOnly.value || !comment.canEdit) return
   if (editingCommentId.value && editingCommentId.value !== comment.id) {
     cancelCommentEdit(editingCommentId.value)
   }
@@ -337,6 +344,7 @@ function responseMessage(cause: unknown, fallback: string) {
 }
 
 async function submitRecord() {
+  if (readOnly.value) return
   if (!createForm.subject.trim() || !createForm.location.trim() || !createForm.description.trim()) {
     createError.value = '請填寫主旨、選擇發生場地並填寫異常內容'
     return
@@ -376,6 +384,7 @@ async function submitRecord() {
 }
 
 async function submitCommentEdit(recordId: string, commentId: string) {
+  if (readOnly.value) return
   const draft = getCommentEditDraft(commentId)
   if (!draft.message.trim() && draft.retainedPhotoFileIds.length === 0 && draft.photos.length === 0) {
     draft.error = '請輸入歷程內容或選擇照片'
@@ -414,6 +423,7 @@ async function submitCommentEdit(recordId: string, commentId: string) {
 }
 
 async function submitComment(recordId: string) {
+  if (!canContribute.value) return
   const draft = getCommentDraft(recordId)
   if (!draft.message.trim() && draft.photos.length === 0) {
     draft.error = '請輸入歷程內容或選擇照片'
@@ -596,7 +606,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <button
-                v-if="record.canEdit"
+                v-if="!readOnly && record.canEdit"
                 type="button"
                 class="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium text-gray-500 hover:bg-gray-100 hover:text-gray-700"
                 @click="openEditModal(record)"
@@ -662,7 +672,7 @@ onBeforeUnmount(() => {
                     <div class="flex items-center gap-2">
                       <p class="text-xs" :class="isOwnComment(comment) ? 'text-teal-700/70' : 'text-gray-400'">{{ formatCreatedAt(comment.createdAt) }}</p>
                       <button
-                        v-if="comment.canEdit && editingCommentId !== comment.id"
+                        v-if="!readOnly && comment.canEdit && editingCommentId !== comment.id"
                         type="button"
                         class="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium"
                         :class="isOwnComment(comment)
@@ -677,7 +687,7 @@ onBeforeUnmount(() => {
                   </div>
 
                   <form
-                    v-if="editingCommentId === comment.id"
+                    v-if="!readOnly && editingCommentId === comment.id"
                     class="mt-3"
                     @submit.prevent="submitCommentEdit(record.id, comment.id)"
                   >
@@ -905,7 +915,7 @@ onBeforeUnmount(() => {
 
       <Transition name="modal-fade">
         <div
-          v-if="isCreateOpen"
+          v-if="!readOnly && isCreateOpen"
           class="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/55 p-4"
           role="dialog"
           aria-modal="true"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ActivitySearchPath } from '~~/shared/constants/activity-search'
+import { OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
 import { formatCalendarDateRange } from '~~/shared/utils/date'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
 import { doorAccessDayPeriodLabels, doorAccessPeriods, extraDoorAccessStageLabel, formatDoorAccessStageLabel, type DoorAccessApplicationPeriods } from '~/utils/doorAccess'
@@ -82,12 +82,18 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{ close: [] }>()
-const readOnly = computed(() => props.basePath !== '/admin/venue-ops')
+const activitySearchReadOnly = useActivitySearchReadOnly()
+const operationsSearch = useOperationsActivitySearch()
+const readOnly = computed(() => activitySearchReadOnly.value || props.basePath !== '/admin/venue-ops')
 const embedded = computed(() => props.basePath === '/admin/business')
 const endpoint = computed(() => `/api${props.basePath}/activities/${encodeURIComponent(props.activityId)}/door-access`)
-const { data, status, error: loadError, refresh } = useFetch<DoorAccessPayload>(endpoint)
+const { data, status, error: loadError, refresh } = useFetch<DoorAccessPayload>(computed(() => operationsSearch.value
+  ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${encodeURIComponent(props.activityId)}/door-access`
+  : endpoint.value))
 const activityDetail = embedded.value ? undefined : useFetch<{ venueApplicationDates?: DoorAccessApplicationPeriods }>(
-  computed(() => `/api/admin/venue-ops/activities/${encodeURIComponent(props.activityId)}`),
+  computed(() => operationsSearch.value
+    ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${encodeURIComponent(props.activityId)}`
+    : `/api/admin/venue-ops/activities/${encodeURIComponent(props.activityId)}`),
   { pick: ['venueApplicationDates'] },
 ).data
 const notificationStore = useNotificationStore()
@@ -657,7 +663,7 @@ onBeforeUnmount(() => {
       <div>
         <NuxtLink v-if="!embedded" :to="backRoute" class="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700">
           <LucideArrowLeft class="h-4 w-4" />
-          {{ readOnly ? '返回維運詳情' : '返回場務詳情' }}
+          {{ activitySearchReadOnly ? '返回活動詳情' : readOnly ? '返回維運詳情' : '返回場務詳情' }}
         </NuxtLink>
         <div class="mt-2 flex flex-wrap items-center gap-2">
           <h1 class="text-xl font-bold text-gray-900">開關門紀錄</h1>

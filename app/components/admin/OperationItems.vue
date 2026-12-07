@@ -12,6 +12,7 @@ const props = withDefaults(defineProps<{
 })
 
 const { can } = usePermission()
+const readOnly = useActivitySearchReadOnly()
 
 const sections = computed(() => [
   { key: 'handover', label: '點交點回紀錄', icon: 'ClipboardCheck', description: '活動交接與現場確認紀錄' },
@@ -24,12 +25,12 @@ const sections = computed(() => [
     key: 'door-access',
     label: '開關門紀錄',
     icon: 'DoorOpen',
-    description: props.basePath === '/admin/operations'
+    description: readOnly.value || props.basePath === '/admin/operations'
       ? '檢視各場地每日實際進離場時間與雙方簽章'
       : '記錄各場地每日實際進離場時間與雙方簽章',
   },
   ...(can('read', 'anomaly')
-    ? [{ key: 'anomalies', label: '活動異常紀錄', icon: 'MessageSquareWarning', description: '記錄活動異常、照片與處理歷程' }]
+    ? [{ key: 'anomalies', label: '活動異常紀錄', icon: 'MessageSquareWarning', description: '活動異常、照片與處理歷程' }]
     : []),
   ...(props.basePath === '/admin/operations'
     ? [

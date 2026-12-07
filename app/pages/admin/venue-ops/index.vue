@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import ActivityDateNavigator from '~/components/admin/ActivityDateNavigator.vue'
+import { OPERATIONS_ACTIVITY_SEARCH_API } from '~~/shared/constants/activity-search'
 import { getVenueNames } from '~~/shared/constants/venues'
 import type { Role } from '~~/shared/constants/roles'
 
@@ -55,11 +56,15 @@ const today = dayjs().format('YYYY-MM-DD')
 const route = useRoute()
 const router = useRouter()
 const basePath = useActivitySearchBasePath()
+const operationsSearch = useOperationsActivitySearch()
+const activitiesEndpoint = computed(() => operationsSearch.value
+  ? OPERATIONS_ACTIVITY_SEARCH_API
+  : '/api/admin/venue-ops/activities')
 const initialDate = routeDate(route.query.date) || today
 const selectedDate = ref(initialDate)
 const selectedOrganizationNames = ref<string[]>([])
 
-const { data: rawActivities, status, error } = useFetch<VenueOpsActivity[]>('/api/admin/venue-ops/activities', {
+const { data: rawActivities, status, error } = useFetch<VenueOpsActivity[]>(activitiesEndpoint, {
   query: computed(() => ({ date: selectedDate.value })),
   watch: [selectedDate],
   default: () => [],
@@ -67,7 +72,7 @@ const { data: rawActivities, status, error } = useFetch<VenueOpsActivity[]>('/ap
 
 const { activityCounts, setVisibleDateRange } = useActivityDateCounts<VenueOpsActivity>(
   'venue-ops-activity-counts',
-  '/api/admin/venue-ops/activities',
+  activitiesEndpoint,
   initialDate,
 )
 
@@ -80,6 +85,8 @@ const availableOrganizationOptions = computed(() => {
     if (organizationName) {
       const activityName = activity.activityName?.trim() || '未命名活動'
       options.set(organizationName, `${activityName}(${organizationName})`)
+    } else if (operationsSearch.value) {
+      options.set('', '未填寫單位')
     }
   }
   return Array.from(options, ([name, label]) => ({ name, label }))

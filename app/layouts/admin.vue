@@ -59,9 +59,7 @@ const navGroups = computed<NavItem[]>(() => {
       to: '/admin/operations',
       resource: 'operations',
       children: [
-        ...(currentDepartments.value.includes('operations')
-          ? [{ label: '活動查詢', icon: 'search', to: ACTIVITY_SEARCH_PATHS.operations, resource: 'operations' as const }]
-          : []),
+        { label: '活動查詢', icon: 'search', to: ACTIVITY_SEARCH_PATHS.operations, resource: 'operations' },
         { label: '被指派活動', icon: 'layout-dashboard', to: '/admin/operations', resource: 'operations' },
         { label: '結案作業', icon: 'file-check', to: '/admin/operations/case-closure', resource: 'operations' },
         ...managementChildren('/admin/operations', 'operations'),
@@ -117,9 +115,7 @@ const navGroups = computed<NavItem[]>(() => {
       to: '/admin/business',
       resource: 'business',
       children: [
-        ...(currentDepartments.value.includes('business')
-          ? [{ label: '活動查詢', icon: 'search', to: ACTIVITY_SEARCH_PATHS.business, resource: 'business' as const }]
-          : []),
+        { label: '活動查詢', icon: 'search', to: ACTIVITY_SEARCH_PATHS.business, resource: 'business' },
         { label: '場地實際使用時間表', icon: 'door-open', to: '/admin/business/usage-times', resource: 'business' },
         { label: '場地使用率', icon: 'bar-chart-2', to: '/admin/business/venue-utilization', resource: 'business' },
       ],

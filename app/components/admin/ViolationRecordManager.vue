@@ -3,7 +3,7 @@ import FormDateInput from '~/components/form/FormDateInput.vue'
 import UnitSignatureSet from '~/components/form/UnitSignatureSet.vue'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
 import { preparePrintAssets } from '~/utils/printAssets'
-import { ACTIVITY_SEARCH_ROLES, getActivitySearchBasePath, type ActivitySearchPath } from '~~/shared/constants/activity-search'
+import { ACTIVITY_SEARCH_ROLES, getActivitySearchBasePath, OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
 
 type DocumentType = 'advisory' | 'contract'
 type ModalStep = 'type' | 'form'
@@ -101,9 +101,12 @@ const signatureUnits = [
 ]
 
 const authStore = useAuthStore()
+const activitySearchReadOnly = useActivitySearchReadOnly()
+const operationsSearch = useOperationsActivitySearch()
+const readOnly = computed(() => props.readOnly || activitySearchReadOnly.value)
 const canManageSignatures = computed(() => authStore.roles.some(role => ['operations_manager', 'operations_staff'].includes(role)))
 const canCreateRecords = computed(() =>
-  !props.readOnly && props.basePath !== '/apply' && (
+  !readOnly.value && props.basePath !== '/apply' && (
     canManageSignatures.value
     || authStore.roles.includes('venue_ops')
     || (getActivitySearchBasePath(props.basePath) && authStore.roles.some(role => ACTIVITY_SEARCH_ROLES.includes(role)))
@@ -114,6 +117,9 @@ const disabledSignatureKeys = computed(() => canManageSignatures.value ? [] : ['
 
 const activityEndpoint = computed(() => props.activityApiPath || `/api/admin/venue-ops/activities/${props.activityId}`)
 const recordsEndpoint = computed(() => props.recordsApiPath || `${activityEndpoint.value}/violation`)
+const recordsWriteEndpoint = computed(() => props.basePath === '/admin/operations' && !props.recordsApiPath
+  ? `/api/admin/operations/activities/${props.activityId}/violation`
+  : recordsEndpoint.value)
 const backRoute = computed(() => ({
   path: `${props.basePath}/${props.activityId}`,
   query: props.date ? { date: props.date } : undefined,
@@ -122,12 +128,16 @@ const backRoute = computed(() => ({
 const {
   data: activity,
   refresh: refreshActivity,
-} = useFetch<ActivitySummary>(activityEndpoint)
+} = useFetch<ActivitySummary>(computed(() => operationsSearch.value
+  ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${props.activityId}`
+  : activityEndpoint.value))
 const {
   data: records,
   error: recordsError,
   refresh: refreshRecords,
-} = useFetch<ViolationRecord[]>(recordsEndpoint, {
+} = useFetch<ViolationRecord[]>(computed(() => operationsSearch.value
+  ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${props.activityId}/sections/violation`
+  : recordsEndpoint.value), {
   default: () => [],
   transform: normalizeRecords,
 })
@@ -438,7 +448,7 @@ async function submitRecord() {
     const documentType = form.documentType
     const targetRecordId = editingRecordId.value
     const saved = await $fetch<ViolationRecord>(
-      targetRecordId ? `${recordsEndpoint.value}/${targetRecordId}` : recordsEndpoint.value,
+      targetRecordId ? `${recordsWriteEndpoint.value}/${targetRecordId}` : recordsWriteEndpoint.value,
       {
         method: targetRecordId ? 'PUT' : 'POST',
         body: {
@@ -492,7 +502,7 @@ async function confirmDeleteRecord() {
   deleteError.value = ''
 
   try {
-    await $fetch(`${recordsEndpoint.value}/${id}`, { method: 'DELETE' })
+    await $fetch(`${recordsWriteEndpoint.value}/${id}`, { method: 'DELETE' })
     records.value = allRecords.value.filter(item => recordId(item) !== id)
     if (expandedRecordIds[record.documentType] === id) expandedRecordIds[record.documentType] = null
     delete signatureDrafts[id]
@@ -507,7 +517,7 @@ async function confirmDeleteRecord() {
 }
 
 function requestRecordSignatureSave(record: ViolationRecord, key: string) {
-  if (props.readOnly || disabledSignatureKeys.value.includes(key)) return
+  if (readOnly.value || disabledSignatureKeys.value.includes(key)) return
   const signatureKey = key as ViolationSignatureKey
   const signatures = signatureDraft(record)
   const saved = recordSignatureSaved(record)
@@ -525,7 +535,7 @@ function closeSignatureConfirm() {
 
 async function confirmSaveSignature() {
   const pending = pendingSignature.value
-  if (!pending) return
+  if (readOnly.value || !pending) return
 
   const savingKey = `${pending.recordId}:${pending.key}`
   savingSignature.value = savingKey
@@ -536,7 +546,7 @@ async function confirmSaveSignature() {
     const signature = record ? signatureDraft(record)[pending.key] : ''
     if (!record || !signature) return
 
-    const updated = await $fetch<ViolationRecord>(`${recordsEndpoint.value}/${pending.recordId}/signature`, {
+    const updated = await $fetch<ViolationRecord>(`${recordsWriteEndpoint.value}/${pending.recordId}/signature`, {
       method: 'POST',
       body: {
         key: pending.key,
@@ -860,7 +870,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                       <UnitSignatureSet
                         :model-value="signatureDraft(record)"
                         :units="signatureUnits"
-                        :disabled="props.readOnly"
+                        :disabled="readOnly"
                         :disabled-keys="disabledSignatureKeys"
                         :saved-signatures="recordSignatureSaved(record)"
                         :saved-at="recordSignatureSavedAt(record)"
@@ -916,7 +926,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
     <Teleport to="body">
       <Transition name="violation-modal">
         <div
-          v-if="!props.readOnly && isCreateModalOpen"
+          v-if="!readOnly && isCreateModalOpen"
           class="violation-modal fixed inset-0 z-50 flex items-center justify-center bg-gray-950/55 p-4"
           role="dialog"
           aria-modal="true"
@@ -1138,7 +1148,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
 
       <Transition name="violation-modal">
         <div
-          v-if="!props.readOnly && pendingSignature"
+          v-if="!readOnly && pendingSignature"
           class="violation-modal fixed inset-0 z-[60] flex items-center justify-center bg-gray-950/60 p-4"
           role="dialog"
           aria-modal="true"
@@ -1170,7 +1180,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
 
       <Transition name="violation-modal">
         <div
-          v-if="!props.readOnly && signatureSuccess"
+          v-if="!readOnly && signatureSuccess"
           class="violation-modal fixed inset-0 z-[60] flex items-center justify-center bg-gray-950/60 p-4"
           role="dialog"
           aria-modal="true"

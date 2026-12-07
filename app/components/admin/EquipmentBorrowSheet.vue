@@ -1,6 +1,6 @@
 ﻿<script setup lang="ts">
 import { handleCaseClosureLockedError } from '~/utils/apiError'
-import type { ActivitySearchPath } from '~~/shared/constants/activity-search'
+import { OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
 
 type EquipmentAction = 'borrow' | 'return'
 
@@ -47,9 +47,16 @@ const props = defineProps<{
 }>()
 
 const authStore = useAuthStore()
+const readOnly = useActivitySearchReadOnly()
+const operationsSearch = useOperationsActivitySearch()
 
-const activityUrl = computed(() => `/api/admin/venue-ops/activities/${props.activityId}`)
-const equipmentUrl = computed(() => `/api/admin/venue-ops/activities/${props.activityId}/equipment`)
+const activityUrl = computed(() => operationsSearch.value
+  ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${props.activityId}`
+  : `/api/admin/venue-ops/activities/${props.activityId}`)
+const equipmentUrl = computed(() => `${activityUrl.value}/${operationsSearch.value ? 'sections/equipment' : 'equipment'}`)
+const equipmentWriteUrl = computed(() => props.basePath === '/admin/operations'
+  ? `/api/admin/operations/activities/${props.activityId}/equipment`
+  : `/api/admin/venue-ops/activities/${props.activityId}/equipment`)
 
 const { data: activity, status: activityStatus } = useFetch(activityUrl)
 const { data: savedEquipment, status: equipmentStatus } = useFetch(equipmentUrl)
@@ -142,9 +149,10 @@ const allOperationsQuantityConfirmed = computed(() => (
   && operations.value.every(operation => operation.quantityConfirmed)
 ))
 const hasSavedSignature = computed(() => signatureUnits.some(unit => signatureSaved.value[unit.key]))
-const canOperateEquipment = computed(() => !returnCompleted.value && !hasSavedSignature.value)
+const canOperateEquipment = computed(() => !readOnly.value && !returnCompleted.value && !hasSavedSignature.value)
 const canCompleteReturn = computed(() => (
-  isBalanced.value
+  !readOnly.value
+  && isBalanced.value
   && !returnCompleted.value
   && allOperationsQuantityConfirmed.value
   && areAllSignaturesSaved(signatureSaved.value)
@@ -408,7 +416,7 @@ async function submitModal() {
 }
 
 async function setQuantityConfirmed(operationId: string, checked: boolean) {
-  if (returnCompleted.value || hasSavedSignature.value || savingConfirmationId.value) return
+  if (!canOperateEquipment.value || savingConfirmationId.value) return
 
   const nextOperations = operations.value.map(operation => (
     operation.id === operationId
@@ -473,6 +481,7 @@ async function completeReturn() {
 }
 
 async function saveSignature(key: string) {
+  if (readOnly.value) return
   if (!allOperationsQuantityConfirmed.value) {
     quantityConfirmationWarning.value = true
     return
@@ -488,7 +497,7 @@ function closeSignatureConfirm() {
 
 async function confirmSaveSignature() {
   const key = pendingSignatureKey.value
-  if (!key || returnCompleted.value || signatureSaved.value[key] || !signatures.value[key]) {
+  if (readOnly.value || !key || returnCompleted.value || signatureSaved.value[key] || !signatures.value[key]) {
     pendingSignatureKey.value = null
     return
   }
@@ -548,7 +557,7 @@ async function saveSheet(
     returnCompletedByRole: nextReturnCompletedByRole,
   }
 
-  const response = await $fetch<any>(equipmentUrl.value, {
+  const response = await $fetch<any>(equipmentWriteUrl.value, {
     method: 'POST',
     body: {
       equipmentBorrowSheet,
@@ -608,7 +617,7 @@ async function persistRecoveredSignatureTimestamps(
   nextSignatureSaved: Record<string, boolean>,
   nextSignatureSavedAt: Record<string, string | null>,
 ) {
-  if (!hasMissingSignatureTimestamp(sheet.signatureSavedAt, nextSignatures)) return
+  if (readOnly.value || !hasMissingSignatureTimestamp(sheet.signatureSavedAt, nextSignatures)) return
 
   try {
     applySavedSheet(await saveSheet(
@@ -784,10 +793,10 @@ function formatDateTime(value: string | null | undefined) {
                 操作狀態
               </h2>
               <p class="mt-1 text-sm text-gray-500">
-                以每次操作建立借用或歸還紀錄。
+                {{ readOnly ? '檢視已登錄的借用及歸還紀錄。' : '以每次操作建立借用或歸還紀錄。' }}
               </p>
             </div>
-            <div class="flex gap-2">
+            <div v-if="!readOnly" class="flex gap-2">
               <button
                 type="button"
                 :disabled="!canOperateEquipment"
@@ -869,7 +878,7 @@ function formatDateTime(value: string | null | undefined) {
                       <input
                         type="checkbox"
                         :checked="operation.quantityConfirmed"
-                        :disabled="returnCompleted || hasSavedSignature || !!savingConfirmationId"
+                        :disabled="!canOperateEquipment || !!savingConfirmationId"
                         class="h-4 w-4 rounded border-gray-300 text-teal-600 focus:ring-teal-500 disabled:cursor-not-allowed disabled:opacity-50"
                         @change="setQuantityConfirmed(operation.id, ($event.target as HTMLInputElement).checked)"
                       />
@@ -902,14 +911,14 @@ function formatDateTime(value: string | null | undefined) {
           </div>
           <div v-else class="space-y-4">
             <div
-              v-if="!allOperationsQuantityConfirmed"
+              v-if="!readOnly && !allOperationsQuantityConfirmed"
               class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
             >
               請先勾選每筆借用或歸還紀錄的「已與單位確認數量無誤」，才能進行簽名。
             </div>
             <UnitSignatureSet
               v-model="signatures"
-              :disabled="returnCompleted"
+              :disabled="readOnly || returnCompleted"
               :blocked="!allOperationsQuantityConfirmed"
               :units="signatureUnits"
               :saved-signatures="signatureSaved"
@@ -919,7 +928,7 @@ function formatDateTime(value: string | null | undefined) {
               @save-signature="saveSignature"
             />
             <button
-              v-if="!returnCompleted"
+              v-if="!readOnly && !returnCompleted"
               type="button"
               :disabled="!canCompleteReturn || savingCompletion"
               class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-700 px-5 py-3 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
@@ -1001,7 +1010,7 @@ function formatDateTime(value: string | null | undefined) {
     </template>
 
     <div
-      v-if="modalAction"
+      v-if="!readOnly && modalAction"
       class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4"
       role="dialog"
       aria-modal="true"
@@ -1128,7 +1137,7 @@ function formatDateTime(value: string | null | undefined) {
     </div>
 
     <div
-      v-if="quantityConfirmationWarning"
+      v-if="!readOnly && quantityConfirmationWarning"
       class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4"
       role="alertdialog"
       aria-modal="true"
@@ -1157,7 +1166,7 @@ function formatDateTime(value: string | null | undefined) {
     </div>
 
     <div
-      v-if="pendingSignatureKey"
+      v-if="!readOnly && pendingSignatureKey"
       class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4"
       role="dialog"
       aria-modal="true"

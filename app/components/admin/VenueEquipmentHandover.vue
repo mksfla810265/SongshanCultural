@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { inlineApiErrorMessage } from '~/utils/apiError'
+import { OPERATIONS_ACTIVITY_SEARCH_API } from '~~/shared/constants/activity-search'
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 
 type SignatureKey = 'applicant' | 'venueOps'
@@ -84,15 +85,22 @@ const props = defineProps<{
   backTo: string | Record<string, any>
 }>()
 
+const readOnly = useActivitySearchReadOnly()
+const operationsSearch = useOperationsActivitySearch()
+
 const signatureKeys: SignatureKey[] = ['applicant', 'venueOps']
 const signatureUnits = [
   { key: 'applicant', label: '活動單位' },
   { key: 'venueOps', label: '場務單位' },
 ]
 
-const { data, status, error, refresh } = useFetch<HandoverPayload>(() => props.apiPath)
+const { data, status, error, refresh } = useFetch<HandoverPayload>(() => operationsSearch.value
+  ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${props.activityId}/handover`
+  : props.apiPath)
 const { data: activity, status: activityStatus } = useFetch<ActivityDetail>(
-  computed(() => `/api/admin/venue-ops/activities/${props.activityId}`),
+  computed(() => operationsSearch.value
+    ? `${OPERATIONS_ACTIVITY_SEARCH_API}/${props.activityId}`
+    : `/api/admin/venue-ops/activities/${props.activityId}`),
 )
 
 const expanded = ref<Record<string, boolean>>({})
@@ -351,7 +359,7 @@ function returnCompletedAt(venue: NormalizedVenue) {
 }
 
 function canSave(venue: NormalizedVenue) {
-  if (isHandoverCompleted(venue)) return false
+  if (readOnly.value || isHandoverCompleted(venue)) return false
   if (!confirmed.value[venue.venueId]) return false
   if (!venue.hasEquipment) return true
 
@@ -369,7 +377,7 @@ function saveDisabledReason(venue: NormalizedVenue) {
 }
 
 function canSaveReturn(venue: NormalizedVenue) {
-  if (isReturnCompleted(venue)) return false
+  if (readOnly.value || isReturnCompleted(venue)) return false
   return isHandoverCompleted(venue)
     && areAllSignaturesSaved(returnSignatureSaved.value[venue.venueId] || blankSignatureSaved())
     && !!cleanupConfirmed.value[venue.venueId]
@@ -399,6 +407,7 @@ function activeSavingKey(mode: HandoverMode, venueId: string) {
 }
 
 function saveSignature(mode: HandoverMode, venueId: string, key: SignatureKey) {
+  if (readOnly.value) return
   const currentSignatures = mode === 'return' ? returnSignatures.value : signatures.value
   const currentSaved = mode === 'return' ? returnSignatureSaved.value : signatureSaved.value
   if (currentSaved[venueId]?.[key] || !currentSignatures[venueId]?.[key]) return
@@ -412,7 +421,7 @@ function closeSignatureConfirm() {
 
 async function confirmSaveSignature() {
   const pending = pendingSignature.value
-  if (!pending) return
+  if (readOnly.value || !pending) return
 
   const venue = venues.value.find(item => item.venueId === pending.venueId)
   const currentSignatures = pending.mode === 'return' ? returnSignatures.value : signatures.value
@@ -781,6 +790,7 @@ function formatDateTime(value: string | null | undefined) {
             <UnitSignatureSet
               v-model="signatures[venue.venueId]"
               :units="signatureUnits"
+              :disabled="readOnly"
               :saved-signatures="signatureSaved[venue.venueId]"
               :saved-at="signatureSavedAt[venue.venueId]"
               :saving-key="activeSavingKey('handover', venue.venueId)"
@@ -794,8 +804,8 @@ function formatDateTime(value: string | null | undefined) {
               v-model="notes[venue.venueId]"
               type="text"
               class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500 read-only:bg-gray-50 read-only:text-gray-500"
-              placeholder="請輸入其它點交事項..."
-              :readonly="isHandoverCompleted(venue)"
+              :placeholder="readOnly ? undefined : '請輸入其它點交事項...'"
+              :readonly="readOnly || isHandoverCompleted(venue)"
             />
           </div>
 
@@ -809,21 +819,21 @@ function formatDateTime(value: string | null | undefined) {
               v-model="confirmed[venue.venueId]"
               type="checkbox"
               class="mt-0.5 size-5 shrink-0 cursor-pointer rounded border-amber-300 text-teal-700 focus:ring-2 focus:ring-teal-500"
-              :disabled="isHandoverCompleted(venue)"
+              :disabled="readOnly || isHandoverCompleted(venue)"
             />
             <span class="min-w-0">
               <span class="block text-sm font-semibold text-gray-900">
                 完成場地設備點交確認
                 <span class="text-red-600">*</span>
               </span>
-              <span class="mt-1 block text-xs text-gray-600">
+              <span v-if="!readOnly" class="mt-1 block text-xs text-gray-600">
                 確認場地狀態與設備清單、數量皆正確後勾選，才能儲存點交作業
               </span>
             </span>
           </label>
 
           <button
-            v-if="!isHandoverCompleted(venue)"
+            v-if="!readOnly && !isHandoverCompleted(venue)"
             type="button"
             class="inline-flex w-full items-center justify-center rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
             :disabled="!canSave(venue) || submittingVenueId === venue.venueId"
@@ -836,7 +846,7 @@ function formatDateTime(value: string | null | undefined) {
             儲存此場地點交
           </button>
           <p
-            v-if="!isHandoverCompleted(venue) && saveDisabledReason(venue)"
+            v-if="!readOnly && !isHandoverCompleted(venue) && saveDisabledReason(venue)"
             class="text-sm text-amber-700"
           >
             {{ saveDisabledReason(venue) }}
@@ -848,14 +858,14 @@ function formatDateTime(value: string | null | undefined) {
                 <h3 class="text-sm font-semibold text-gray-900">
                   場地點回及簽名
                 </h3>
-                <p class="mt-1 text-xs text-gray-500">
+                <p v-if="!readOnly" class="mt-1 text-xs text-gray-500">
                   撤場後確認清潔、設備功能與損毀異常狀況，並完成雙方點回簽名。活動單位及場務單位皆須逐一儲存簽名，完成後才能進行最終確認。
                 </p>
               </div>
               <UnitSignatureSet
                 v-model="returnSignatures[venue.venueId]"
                 :units="signatureUnits"
-                :disabled="isReturnCompleted(venue)"
+                :disabled="readOnly || isReturnCompleted(venue)"
                 :saved-signatures="returnSignatureSaved[venue.venueId]"
                 :saved-at="returnSignatureSavedAt[venue.venueId]"
                 :saving-key="activeSavingKey('return', venue.venueId)"
@@ -876,14 +886,14 @@ function formatDateTime(value: string | null | undefined) {
                 v-model="cleanupConfirmed[venue.venueId]"
                 type="checkbox"
                 class="mt-0.5 size-5 shrink-0 cursor-pointer rounded border-amber-300 text-teal-700 focus:ring-2 focus:ring-teal-500"
-                :disabled="isReturnCompleted(venue) || !hasAllReturnSignatures(venue.venueId)"
+                :disabled="readOnly || isReturnCompleted(venue) || !hasAllReturnSignatures(venue.venueId)"
               />
               <span class="min-w-0">
                 <span class="block text-sm font-semibold text-gray-900">
                   完成場地點回確認
                   <span class="text-red-600">*</span>
                 </span>
-                <span class="mt-1 block text-xs text-gray-600">
+                <span v-if="!readOnly" class="mt-1 block text-xs text-gray-600">
                   雙方點回簽名皆已儲存，且場地已完成清潔、設備功能正常，無損毀異常狀況
                 </span>
               </span>
@@ -895,13 +905,13 @@ function formatDateTime(value: string | null | undefined) {
                 v-model="returnNotes[venue.venueId]"
                 type="text"
                 class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-teal-500 focus:outline-none focus:ring-1 focus:ring-teal-500 read-only:bg-gray-50 read-only:text-gray-500"
-                placeholder="請輸入其它點回事項..."
-                :readonly="isReturnCompleted(venue)"
+                :placeholder="readOnly ? undefined : '請輸入其它點回事項...'"
+                :readonly="readOnly || isReturnCompleted(venue)"
               />
             </div>
 
             <button
-              v-if="!isReturnCompleted(venue)"
+              v-if="!readOnly && !isReturnCompleted(venue)"
               type="button"
               class="inline-flex w-full items-center justify-center rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               :disabled="!canSaveReturn(venue) || submittingReturnVenueId === venue.venueId"
@@ -914,7 +924,7 @@ function formatDateTime(value: string | null | undefined) {
               儲存此場地點回
             </button>
             <p
-              v-if="!isReturnCompleted(venue) && returnDisabledReason(venue)"
+              v-if="!readOnly && !isReturnCompleted(venue) && returnDisabledReason(venue)"
               class="text-sm text-amber-700"
             >
               {{ returnDisabledReason(venue) }}
@@ -932,7 +942,7 @@ function formatDateTime(value: string | null | undefined) {
     </p>
 
     <div
-      v-if="pendingSignature"
+      v-if="!readOnly && pendingSignature"
       class="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/45 p-4"
       role="dialog"
       aria-modal="true"
