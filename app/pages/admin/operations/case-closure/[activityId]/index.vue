@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
+import { caseClosureContactLines, caseClosurePersonnel, type CaseClosureActivityInfo, type CaseClosurePersonnel } from '~/utils/caseClosure'
+
 definePageMeta({ layout: 'admin' })
 
 type ClosureStatus =
@@ -52,17 +55,10 @@ type ClosureHistoryItem = {
   occurredAt?: string | null
 }
 
-type CaseClosureDetail = {
+interface CaseClosureDetail extends CaseClosurePersonnel, CaseClosureActivityInfo {
   activityId: string
   activityName?: string
   organizationName?: string
-  venueName?: string
-  moveInStartDate?: string | null
-  moveInEndDate?: string | null
-  activityStartDate?: string | null
-  activityEndDate?: string | null
-  moveOutStartDate?: string | null
-  moveOutEndDate?: string | null
   closureDueDate?: string
   closureStatus: ClosureStatus | LegacyClosureStatus
   caseSummary?: CaseSummarySection[]
@@ -71,12 +67,11 @@ type CaseClosureDetail = {
   attachmentsPurgeMessage?: string | null
 }
 
-type PrintableClosureRecord = {
-  activity: {
+interface PrintableClosureRecord extends CaseClosurePersonnel {
+  activity: CaseClosureActivityInfo & {
     id: string
     name?: string | null
     organizationName?: string | null
-    venueName?: string | null
   }
   garbageBags: {
     purchased: number
@@ -89,11 +84,6 @@ type PrintableClosureRecord = {
     recordedAt?: string | null
     history: ClosureHistoryItem[]
   }
-  handler?: {
-    id: string
-    name: string
-    role?: string | null
-  } | null
 }
 
 const route = useRoute()
@@ -159,24 +149,12 @@ const actorRoleLabels: Record<string, string> = {
   super_admin: '系統管理員',
 }
 
-const activityDateItems = computed(() => {
-  const item = caseData.value
-  return [
-    { label: '進場日期', value: formatDateRange(item?.moveInStartDate, item?.moveInEndDate) },
-    { label: '活動日期', value: formatDateRange(item?.activityStartDate, item?.activityEndDate) },
-    { label: '撤場日期', value: formatDateRange(item?.moveOutStartDate, item?.moveOutEndDate) },
-  ]
-})
-
 const summaryItems = computed(() => {
   const item = caseData.value
 
   return [
     { label: '活動名稱', value: item?.activityName },
     { label: '活動單位', value: item?.organizationName },
-    { label: '使用場地', value: item?.venueName },
-    ...activityDateItems.value,
-    { label: '結案期限', value: item?.closureDueDate },
   ]
 })
 
@@ -201,15 +179,6 @@ function normalizeClosureStatus(status?: ClosureStatus | LegacyClosureStatus): C
     default:
       return 'pending'
   }
-}
-
-function formatDateRange(start?: string | null, end?: string | null): string {
-  if (start && end && start !== end) {
-    return `${formatDateTime(start)} - ${formatDateTime(end)}`
-  }
-
-  const date = start || end
-  return date ? formatDateTime(date) : ''
 }
 
 function formatDateTime(value?: string | null): string {
@@ -349,11 +318,34 @@ async function printClosureRecord() {
 
       <section class="mb-6 rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
         <h2 class="mb-4 text-lg font-semibold text-gray-900">活動資訊</h2>
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div class="mb-4 flex flex-wrap gap-2">
+          <span
+            v-for="person in caseClosurePersonnel(caseData)"
+            :key="person.label"
+            class="max-w-full break-words rounded-full px-3 py-1 text-xs font-medium"
+            :class="person.color"
+          >
+            {{ person.label }}：{{ person.value }}
+          </span>
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div v-for="item in summaryItems" :key="item.label">
             <span class="text-xs text-gray-400">{{ item.label }}</span>
             <p class="mt-1 whitespace-pre-wrap text-sm font-medium text-gray-800">{{ item.value || '未填寫' }}</p>
           </div>
+          <div>
+            <span class="text-xs text-gray-400">聯絡人</span>
+            <div class="mt-1 space-y-1 break-words text-sm font-medium text-gray-800">
+              <p v-for="contact in caseClosureContactLines(caseData)" :key="contact">{{ contact }}</p>
+            </div>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">結案期限</span>
+            <p class="mt-1 text-sm font-medium text-gray-800">{{ caseData.closureDueDate || '未填寫' }}</p>
+          </div>
+        </div>
+        <div class="mt-5 border-t border-gray-100 pt-4">
+          <ActivityTimeSummary :basic-info="caseData" inline />
         </div>
       </section>
 
@@ -583,19 +575,26 @@ async function printClosureRecord() {
           <p>案件編號：{{ printRecord.activity.id }}</p>
         </header>
 
-        <section>
+        <section class="print-activity-section">
           <h2>活動資訊</h2>
           <dl class="print-grid">
             <div><dt>活動名稱</dt><dd>{{ printRecord.activity.name || '—' }}</dd></div>
             <div><dt>活動單位</dt><dd>{{ printRecord.activity.organizationName || '—' }}</dd></div>
-            <div><dt>使用場地</dt><dd>{{ printRecord.activity.venueName || '—' }}</dd></div>
-            <div v-for="item in activityDateItems" :key="item.label">
-              <dt>{{ item.label }}</dt>
-              <dd>{{ item.value || '—' }}</dd>
+            <div class="print-contact">
+              <dt>聯絡人</dt>
+              <dd class="min-w-0 break-words">
+                <span v-for="contact in caseClosureContactLines(printRecord.activity)" :key="contact" class="block">{{ contact }}</span>
+              </dd>
             </div>
-            <div><dt>承辦人</dt><dd>{{ printRecord.handler?.name || '未指派' }}</dd></div>
+            <div v-for="person in caseClosurePersonnel(printRecord)" :key="person.label">
+              <dt>{{ person.label }}</dt>
+              <dd>{{ person.value }}</dd>
+            </div>
             <div><dt>結案狀態</dt><dd>{{ statusLabels[printRecord.closure.status] || printRecord.closure.status }}</dd></div>
           </dl>
+          <div class="print-schedule">
+            <ActivityTimeSummary :basic-info="printRecord.activity" inline stack-stages />
+          </div>
         </section>
 
         <section>
@@ -682,7 +681,7 @@ async function printClosureRecord() {
     margin-bottom: 7mm;
   }
 
-  #case-closure-print-area section:not(.print-history-section) {
+  #case-closure-print-area section:not(.print-activity-section, .print-history-section) {
     break-inside: avoid;
     page-break-inside: avoid;
   }
@@ -707,6 +706,22 @@ async function printClosureRecord() {
   #case-closure-print-area .print-grid div {
     display: grid;
     grid-template-columns: 24mm 1fr;
+  }
+
+  #case-closure-print-area .print-contact {
+    grid-column: 1 / -1;
+  }
+
+  #case-closure-print-area .print-schedule {
+    margin-top: 4mm;
+  }
+
+  #case-closure-print-area .print-schedule tbody {
+    break-inside: avoid;
+  }
+
+  #case-closure-print-area .print-schedule tbody td:first-child {
+    border-left: 0;
   }
 
   #case-closure-print-area dt,

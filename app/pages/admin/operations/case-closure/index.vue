@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
+import { caseClosureContactLines, caseClosurePersonnel, type CaseClosureActivityInfo, type CaseClosurePersonnel } from '~/utils/caseClosure'
 import { getVenueNames } from '~~/shared/constants/venues'
-import type { Role } from '~~/shared/types'
 
 definePageMeta({ layout: 'admin' })
 
@@ -17,36 +18,10 @@ type LegacyClosureStatus =
   | 'review-accounting'
   | 'review-final'
 
-interface ContactInfo {
-  name?: string
-  phone?: string
-  email?: string
-}
-
-interface StaffUser {
-  id: string
-  name?: string
-  role?: Role
-}
-
-interface ActivityAssignment {
-  assignee?: StaffUser | null
-  assignedAt?: string
-}
-
-interface CaseClosureActivity {
+interface CaseClosureActivity extends CaseClosurePersonnel, CaseClosureActivityInfo {
   id: string
   activityName?: string
   organizationName?: string
-  venueIds?: string[]
-  venueName?: string
-  moveInStartDate?: string
-  moveInEndDate?: string
-  activityStartDate?: string
-  activityEndDate?: string
-  moveOutStartDate?: string
-  moveOutEndDate?: string
-  primaryContact?: ContactInfo | null
   closureDueDate?: string
   closureStatus?: ClosureStatus | LegacyClosureStatus
   allowedClosureTransitions?: ClosureStatus[]
@@ -54,8 +29,6 @@ interface CaseClosureActivity {
   reopenUntil?: string | null
   reopenState?: 'not-closed' | 'reopenable' | 'expired'
   approvalChain?: Array<{ role?: string, approved?: boolean }>
-  assignment?: ActivityAssignment | null
-  assignments?: ActivityAssignment[]
 }
 
 const statusFilter = ref<'all' | ClosureStatus>('all')
@@ -160,17 +133,6 @@ function venueText(activity: CaseClosureActivity) {
 function formatDate(value?: string) {
   if (!value) return '-'
   return dayjs(value).format('YYYY/MM/DD')
-}
-
-function formatDateRange(start?: string, end?: string) {
-  if (!start && !end) return '-'
-  if (start && end && start !== end) return `${formatDate(start)} - ${formatDate(end)}`
-  return formatDate(start || end)
-}
-
-function contactText(contact?: ContactInfo | null) {
-  if (!contact) return '-'
-  return [contact.name, contact.phone, contact.email].filter(Boolean).join(' / ') || '-'
 }
 
 interface ClosureTransitionAction {
@@ -324,6 +286,14 @@ async function submitStatusTransition() {
                   #{{ index + 1 }}
                 </span>
                 <span
+                  v-for="person in caseClosurePersonnel(activity)"
+                  :key="person.label"
+                  class="max-w-full break-words rounded-full px-3 py-1 text-xs font-medium"
+                  :class="person.color"
+                >
+                  {{ person.label }}：{{ person.value }}
+                </span>
+                <span
                   class="inline-flex rounded-full px-3 py-1 text-xs font-medium ring-1"
                   :class="statusColors[activity.closureStatus || 'pending']"
                 >
@@ -373,7 +343,9 @@ async function submitStatusTransition() {
               <LucideUserRound class="h-4 w-4 text-teal-700" />
               聯絡人
             </div>
-            <p class="text-sm text-gray-600">{{ contactText(activity.primaryContact) }}</p>
+            <p v-for="contact in caseClosureContactLines(activity)" :key="contact" class="text-sm text-gray-600">
+              {{ contact }}
+            </p>
           </div>
 
           <div class="rounded-md bg-gray-50 px-3 py-3">
@@ -385,19 +357,8 @@ async function submitStatusTransition() {
           </div>
         </div>
 
-        <div class="grid gap-x-6 gap-y-3 border-t border-gray-100 px-5 py-4 text-sm md:grid-cols-3">
-          <div>
-            <span class="text-gray-500">進場日期</span>
-            <p class="mt-1 text-gray-800">{{ formatDateRange(activity.moveInStartDate, activity.moveInEndDate) }}</p>
-          </div>
-          <div>
-            <span class="text-gray-500">活動日期</span>
-            <p class="mt-1 text-gray-800">{{ formatDateRange(activity.activityStartDate, activity.activityEndDate) }}</p>
-          </div>
-          <div>
-            <span class="text-gray-500">撤場日期</span>
-            <p class="mt-1 text-gray-800">{{ formatDateRange(activity.moveOutStartDate, activity.moveOutEndDate) }}</p>
-          </div>
+        <div class="border-t border-gray-100 px-5 py-4">
+          <ActivityTimeSummary :basic-info="activity" inline />
         </div>
       </div>
     </div>
