@@ -1,5 +1,39 @@
 import type { BusinessVerifyVenueDates } from '~~/shared/types'
 
+export type ClosureStatus = 'pending' | 'review-handler' | 'review-manager' | 'completed'
+export type LegacyClosureStatus = 'applicant-filling' | 'review-ops' | 'review-accounting' | 'review-final'
+
+export const closureStatusLabels: Record<ClosureStatus, string> = {
+  pending: '待結案',
+  'review-handler': '承辦人員',
+  'review-manager': '管理人',
+  completed: '結案',
+}
+
+export const closureStatusColors: Record<ClosureStatus, string> = {
+  pending: 'bg-amber-50 text-amber-700 ring-amber-100',
+  'review-handler': 'bg-blue-50 text-blue-700 ring-blue-100',
+  'review-manager': 'bg-orange-50 text-orange-700 ring-orange-100',
+  completed: 'bg-green-50 text-green-700 ring-green-100',
+}
+
+export function normalizeClosureStatus(status?: ClosureStatus | LegacyClosureStatus | null): ClosureStatus | undefined {
+  switch (status) {
+    case 'applicant-filling':
+      return 'pending'
+    case 'review-ops':
+      return 'review-handler'
+    case 'review-accounting':
+    case 'review-final':
+      return 'review-manager'
+    case 'pending':
+    case 'review-handler':
+    case 'review-manager':
+    case 'completed':
+      return status
+  }
+}
+
 interface ContactInfo {
   name?: string
   phone?: string

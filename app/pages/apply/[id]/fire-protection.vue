@@ -3,11 +3,13 @@ import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { fireProtectionSchema, type FireProtectionForm } from '~~/shared/schemas'
 import { getVenueById } from '~~/shared/constants/venues'
+import { normalizeDateInput } from '~~/shared/utils/date'
 import {
   calculateFireProtectionCompletionPercent,
   isFireProtectionPlanExempt,
 } from '~~/shared/utils/fire-protection-progress'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
+import { resolveFileInfo } from '~/utils/fileInfo'
 
 definePageMeta({ layout: 'applicant' })
 
@@ -53,19 +55,6 @@ const defaultValues: FireProtectionForm = {
 
 function normalizeString(value: unknown) {
   return typeof value === 'string' ? value : ''
-}
-
-function normalizeDateInput(value: unknown) {
-  if (!value || typeof value !== 'string') return ''
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
-
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return ''
-
-  const year = parsed.getFullYear()
-  const month = String(parsed.getMonth() + 1).padStart(2, '0')
-  const date = String(parsed.getDate()).padStart(2, '0')
-  return `${year}-${month}-${date}`
 }
 
 function normalizeNumber(value: unknown) {
@@ -209,22 +198,6 @@ const fireProtectionPlanExempt = computed(() =>
   isFireProtectionPlanExempt(getBasicInfoRecord()),
 )
 
-watchEffect(() => {
-  const info = basicInfo.value as Record<string, unknown> | null
-  if (!info) return
-
-  const activityName = normalizeString(info.activityName)
-  if (activityName) values.activityName = activityName
-
-  const venueIds = Array.isArray(info.venueIds) ? info.venueIds as string[] : []
-  const venueNames = Array.isArray(info.venueNames) ? info.venueNames.map(normalizeString).filter(Boolean) : []
-  if (venueNames.length > 0) {
-    values.activityLocation = venueNames.join('、')
-  } else if (venueIds.length > 0) {
-    values.activityLocation = venueIds.map(getVenueName).join('、')
-  }
-})
-
 function cleanFireProtectionPayload(data: FireProtectionForm): FireProtectionForm {
   return {
     activityName: displayActivityName.value === '-' ? '' : displayActivityName.value.trim(),
@@ -303,16 +276,6 @@ function getApiValidationMessages(error: any) {
     .map(getFriendlyValidationMessage)
 
   return [...new Set(messages.length > 0 ? messages : ['資料暫時無法儲存，請確認欄位後再試。'])]
-}
-
-async function resolveFileInfo(file: FileInfo) {
-  if (!file.id) return file
-  const metadata = await $fetch<FileInfo & { filename?: string }>(`/api/files/${file.id}`)
-  return {
-    ...file,
-    ...metadata,
-    name: metadata.name ?? metadata.filename ?? file.name,
-  }
 }
 
 async function openPdfPreview(file: FileInfo) {

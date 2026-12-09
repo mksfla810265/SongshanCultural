@@ -40,17 +40,20 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
   const isSaving = ref(false)
   const lastSavedAt = ref<Date | null>(null)
 
+  let revision = 0
+  let disposed = false
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
   let periodicTimer: ReturnType<typeof setInterval> | null = null
 
   async function persist(trigger: 'automatic' | 'manual') {
-    if (isSaving.value || !canSave.value) return
+    if (disposed || isSaving.value || !canSave.value) return
 
+    const savedRevision = revision
     isSaving.value = true
     try {
       const value = isRef(data) ? data.value : (data as () => T)()
       await saveFn(value)
-      isDirty.value = false
+      isDirty.value = revision !== savedRevision
       lastSavedAt.value = new Date()
       notificationStore.add(
         'success',
@@ -62,6 +65,8 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
       console.error('[useAutoSave] Save failed:', error)
     } finally {
       isSaving.value = false
+      // A newer edit's debounce timer can expire while this request is saving.
+      if (revision !== savedRevision && debounceTimer === null) scheduleDebouncedSave()
     }
   }
 
@@ -80,7 +85,7 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
   }
 
   function scheduleDebouncedSave() {
-    if (!canSave.value) return
+    if (disposed || !canSave.value) return
 
     if (debounceTimer) {
       clearTimeout(debounceTimer)
@@ -95,6 +100,7 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
   watch(data, () => {
     if (!canSave.value) return
 
+    revision++
     isDirty.value = true
     scheduleDebouncedSave()
   }, { deep: true })
@@ -108,6 +114,7 @@ export function useAutoSave<T>(options: UseAutoSaveOptions<T>) {
 
   // Cleanup on scope disposal
   onScopeDispose(() => {
+    disposed = true
     if (debounceTimer) clearTimeout(debounceTimer)
     if (periodicTimer) clearInterval(periodicTimer)
   })

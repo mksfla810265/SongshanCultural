@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import ActivityDateNavigator from '~/components/admin/ActivityDateNavigator.vue'
+import { activityContactText, type ActivityListContacts } from '~/utils/activityContacts'
 import { OPERATIONS_ACTIVITY_SEARCH_API } from '~~/shared/constants/activity-search'
 import { getVenueNames } from '~~/shared/constants/venues'
 import type { Role } from '~~/shared/constants/roles'
@@ -22,7 +23,7 @@ interface ActivityAssignment {
   assignedAt?: string
 }
 
-interface VenueOpsActivity {
+interface VenueOpsActivity extends ActivityListContacts {
   id: string
   activityName?: string
   organizationName?: string
@@ -34,22 +35,10 @@ interface VenueOpsActivity {
   activityEndDate?: string
   moveOutStartDate?: string
   moveOutEndDate?: string
-  primaryContact?: {
-    name?: string
-    phone?: string
-    email?: string
-  }
-  businessContacts?: PersonnelEntry[] | null
   activityType?: string
   admissionType?: string
   activityDescription?: string
   assignments?: ActivityAssignment[]
-}
-
-interface PersonnelEntry {
-  name?: string | null
-  phone?: string | null
-  responsibility?: string | null
 }
 
 const today = dayjs().format('YYYY-MM-DD')
@@ -160,36 +149,6 @@ function venueText(activity: VenueOpsActivity) {
   const names = getVenueNames(activity.venueIds || [])
   if (names.length) return names.join('、')
   return activity.venueName || '-'
-}
-
-function normalizeContactRows(entries?: PersonnelEntry[] | null) {
-  return (entries ?? [])
-    .map((entry) => ({
-      name: entry?.name?.trim() ?? '',
-      phone: entry?.phone?.trim() ?? '',
-      responsibility: entry?.responsibility?.trim() ?? '',
-    }))
-    .filter((entry) => entry.name || entry.phone || entry.responsibility)
-}
-
-function primaryContactNameText(activity: VenueOpsActivity) {
-  const names = normalizeContactRows(activity.businessContacts)
-    .map(person => person.name)
-    .filter(Boolean)
-
-  if (names.length) return names.join('、')
-
-  return activity.primaryContact?.name || '-'
-}
-
-function primaryContactPhoneText(activity: VenueOpsActivity) {
-  const phones = normalizeContactRows(activity.businessContacts)
-    .map(person => person.phone)
-    .filter(Boolean)
-
-  if (phones.length) return phones.join('、')
-
-  return activity.primaryContact?.phone || '-'
 }
 
 function assignerText(activity: VenueOpsActivity) {
@@ -341,11 +300,11 @@ function assigneeNames(activity: VenueOpsActivity) {
           </div>
           <div>
             <span class="text-xs text-gray-400">主要聯絡人</span>
-            <p class="text-sm font-medium text-gray-700">{{ primaryContactNameText(activity) }}</p>
+            <p class="text-sm font-medium text-gray-700">{{ activityContactText(activity, 'name') }}</p>
           </div>
           <div>
             <span class="text-xs text-gray-400">聯絡電話</span>
-            <p class="text-sm font-medium text-gray-700">{{ primaryContactPhoneText(activity) }}</p>
+            <p class="text-sm font-medium text-gray-700">{{ activityContactText(activity, 'phone') }}</p>
           </div>
         </div>
 

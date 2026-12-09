@@ -17,6 +17,19 @@ export function toTaipeiTimestamp(date = new Date()): string {
   return `${taipeiTimestamp.format(date).replace(' ', 'T')}.${milliseconds}+08:00`
 }
 
+export function normalizeDateInput(value: unknown): string {
+  if (!value || typeof value !== 'string') return ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return ''
+
+  const year = parsed.getFullYear()
+  const month = String(parsed.getMonth() + 1).padStart(2, '0')
+  const day = String(parsed.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
 /**
  * Format a Date object to 民國年 format.
  * Example: 2025-04-06 => "114年04月06日"

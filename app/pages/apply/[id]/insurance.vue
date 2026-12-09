@@ -4,6 +4,7 @@ import { toTypedSchema } from '@vee-validate/zod'
 import { insuranceSchema, type InsuranceForm } from '~~/shared/schemas'
 import { calculateInsuranceCompletionPercent } from '~~/shared/utils/insurance-progress'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
+import { resolveFileInfo } from '~/utils/fileInfo'
 
 definePageMeta({ layout: 'applicant' })
 
@@ -63,17 +64,6 @@ function getApiValidationMessages(error: any) {
   return Object.values(errors)
     .flatMap((item) => Array.isArray(item) ? item : [item])
     .filter((item): item is string => typeof item === 'string' && item.length > 0)
-}
-
-async function resolveFileInfo(file: FileInfo) {
-  if (!file.id) return file
-
-  const metadata = await $fetch<FileInfo & { filename?: string }>(`/api/files/${file.id}`)
-  return {
-    ...file,
-    ...metadata,
-    name: metadata.name ?? metadata.filename ?? file.name,
-  }
 }
 
 async function openPdfPreview(file: FileInfo) {

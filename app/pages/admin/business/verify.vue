@@ -5,6 +5,7 @@ import { formatCalendarDateRange } from '~~/shared/utils/date'
 import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
 import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
+import { resolveFileInfo } from '~/utils/fileInfo'
 import DateRangePicker from '~/components/form/DateRangePicker.vue'
 import { useBusinessActivityUnits, type BusinessActivityFilters } from '~/composables/useBusinessActivityUnits'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
@@ -754,16 +755,6 @@ function fileInfoFromId(id: string): FileInfo {
     id,
     name: id,
     size: 0,
-  }
-}
-
-async function resolveFileInfo(file: FileInfo) {
-  if (!file.id) return file
-  const metadata = await $fetch<FileInfo & { filename?: string }>(`/api/files/${file.id}`)
-  return {
-    ...file,
-    ...metadata,
-    name: metadata.name ?? metadata.filename ?? file.name,
   }
 }
 

@@ -4,6 +4,7 @@ import { toTypedSchema } from '@vee-validate/zod'
 import { basicInfoSchema, type BasicInfoForm } from '~~/shared/schemas'
 import { VENUES } from '~~/shared/constants/venues'
 import { calculateBasicInfoCompletionPercent } from '~~/shared/utils/basic-info-progress'
+import { normalizeDateInput } from '~~/shared/utils/date'
 
 definePageMeta({ layout: 'applicant' })
 
@@ -46,17 +47,6 @@ interface ApplicationWithApplicant {
     businessContacts?: MaybeArray<BusinessContact>
     primaryContact?: BusinessContact | null
   }) | null
-}
-
-function normalizeDateInput(value: unknown): string {
-  if (!value || typeof value !== 'string') return ''
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return ''
-  const y = parsed.getFullYear()
-  const m = String(parsed.getMonth() + 1).padStart(2, '0')
-  const d = String(parsed.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
 }
 
 function getDefaultBasicInfoValues(): BasicInfoForm {
@@ -106,12 +96,12 @@ function normalizeBasicInfoValues(value: unknown): BasicInfoForm {
           phone: contact?.phone ?? '',
         }))
       : defaults.secondaryContacts,
-    moveInStartDate: normalizeDateInput((data as any).moveInStartDate),
-    moveInEndDate: normalizeDateInput((data as any).moveInEndDate),
-    activityStartDate: normalizeDateInput((data as any).activityStartDate),
-    activityEndDate: normalizeDateInput((data as any).activityEndDate),
-    moveOutStartDate: normalizeDateInput((data as any).moveOutStartDate),
-    moveOutEndDate: normalizeDateInput((data as any).moveOutEndDate),
+    moveInStartDate: normalizeDateInput(data.moveInStartDate),
+    moveInEndDate: normalizeDateInput(data.moveInEndDate),
+    activityStartDate: normalizeDateInput(data.activityStartDate),
+    activityEndDate: normalizeDateInput(data.activityEndDate),
+    moveOutStartDate: normalizeDateInput(data.moveOutStartDate),
+    moveOutEndDate: normalizeDateInput(data.moveOutEndDate),
     activityType: data.activityType ?? '',
     admissionType: data.admissionType ?? '',
   }

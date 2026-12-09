@@ -1,23 +1,22 @@
 <script setup lang="ts">
 import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
 import ChargeTotalsCards from '~/components/admin/ChargeTotalsCards.vue'
-import { caseClosureContactLines, caseClosurePersonnel, type CaseClosureActivityInfo, type CaseClosurePersonnel } from '~/utils/caseClosure'
+import {
+  caseClosureContactLines,
+  caseClosurePersonnel,
+  closureStatusColors,
+  closureStatusLabels,
+  normalizeClosureStatus,
+  type CaseClosureActivityInfo,
+  type CaseClosurePersonnel,
+  type ClosureStatus,
+  type LegacyClosureStatus,
+} from '~/utils/caseClosure'
 import { prepareCaseClosureIntro } from '~/utils/caseClosurePrint'
 import { preparePrintAssets } from '~/utils/printAssets'
+import { formatTwd } from '~~/shared/utils/currency'
 
 definePageMeta({ layout: 'admin' })
-
-type ClosureStatus =
-  | 'pending'
-  | 'review-handler'
-  | 'review-manager'
-  | 'completed'
-
-type LegacyClosureStatus =
-  | 'applicant-filling'
-  | 'review-ops'
-  | 'review-accounting'
-  | 'review-final'
 
 type SummaryTone = 'success' | 'warning' | 'danger' | 'neutral'
 
@@ -102,8 +101,16 @@ const route = useRoute()
 const activityId = computed(() => route.params.activityId as string)
 const authStore = useAuthStore()
 const notificationStore = useNotificationStore()
-const printRecord = ref<PrintableClosureRecord | null>(null)
-const printing = ref(false)
+const printRecord = shallowRef<PrintableClosureRecord | null>(null)
+const printRequest = shallowRef<AbortController | null>(null)
+const printing = computed(() => printRequest.value !== null)
+
+watch(activityId, () => {
+  printRequest.value?.abort()
+  printRequest.value = null
+  printRecord.value = null
+}, { flush: 'sync' })
+onScopeDispose(() => printRequest.value?.abort())
 
 const canPrint = computed(() =>
   authStore.roles.some(role => role === 'operations_manager' || role === 'admin'),
@@ -125,26 +132,6 @@ const printGarbageBagAmount = computed(() => {
   const totals = printCharges.value?.chargeTotals
   return totals ? totals.purchaseAmount - totals.returnAmount : null
 })
-const printCurrency = new Intl.NumberFormat('zh-TW', {
-  style: 'currency',
-  currency: 'TWD',
-  maximumFractionDigits: 0,
-})
-
-const statusLabels: Record<ClosureStatus, string> = {
-  pending: '待結案',
-  'review-handler': '承辦人員',
-  'review-manager': '管理人',
-  completed: '結案',
-}
-
-const statusColors: Record<ClosureStatus, string> = {
-  pending: 'bg-amber-50 text-amber-700 ring-amber-100',
-  'review-handler': 'bg-blue-50 text-blue-700 ring-blue-100',
-  'review-manager': 'bg-orange-50 text-orange-700 ring-orange-100',
-  completed: 'bg-green-50 text-green-700 ring-green-100',
-}
-
 const sectionIcons: Record<string, string> = {
   handover: 'LucideClipboardCheck',
   power: 'LucideZap',
@@ -189,27 +176,8 @@ const summaryItems = computed(() => {
 })
 
 const normalizedClosureStatus = computed<ClosureStatus>(() =>
-  normalizeClosureStatus(caseData.value?.closureStatus),
+  normalizeClosureStatus(caseData.value?.closureStatus) ?? 'pending',
 )
-
-function normalizeClosureStatus(status?: ClosureStatus | LegacyClosureStatus): ClosureStatus {
-  switch (status) {
-    case 'applicant-filling':
-      return 'pending'
-    case 'review-ops':
-      return 'review-handler'
-    case 'review-accounting':
-    case 'review-final':
-      return 'review-manager'
-    case 'pending':
-    case 'review-handler':
-    case 'review-manager':
-    case 'completed':
-      return status
-    default:
-      return 'pending'
-  }
-}
 
 function formatDateTime(value?: string | null): string {
   if (!value) {
@@ -273,7 +241,7 @@ function historyDescription(history: ClosureHistoryItem): string {
 }
 
 function historyStatusLabel(status?: ClosureStatus | null): string {
-  return status ? statusLabels[status] || status : '未設定'
+  return status ? closureStatusLabels[status] || status : '未設定'
 }
 
 function actorText(history: ClosureHistoryItem): string {
@@ -284,17 +252,29 @@ function actorText(history: ClosureHistoryItem): string {
 async function printClosureRecord() {
   if (!canPrint.value || printing.value) return
 
-  printing.value = true
+  const request = new AbortController()
+  printRequest.value = request
+  const { signal } = request
   try {
-    printRecord.value = await $fetch<PrintableClosureRecord>(
+    const record = await $fetch<PrintableClosureRecord>(
       `/api/admin/operations/case-closure/${activityId.value}/print`,
+      { signal },
     )
+    if (signal.aborted) return
+
+    printRecord.value = record
     await nextTick()
+    if (signal.aborted) return
+
     const printArea = document.getElementById('case-closure-print-area')
     await preparePrintAssets(printArea)
+    if (signal.aborted) return
+
     prepareCaseClosureIntro(printArea)
     window.print()
   } catch (error: any) {
+    if (signal.aborted) return
+
     notificationStore.add(
       'error',
       '列印失敗',
@@ -302,7 +282,7 @@ async function printClosureRecord() {
       4000,
     )
   } finally {
-    printing.value = false
+    if (printRequest.value === request) printRequest.value = null
   }
 }
 
@@ -339,9 +319,9 @@ async function printClosureRecord() {
             </button>
             <span
               class="inline-flex w-fit rounded-full px-3 py-1 text-xs font-medium ring-1"
-              :class="statusColors[normalizedClosureStatus]"
+              :class="closureStatusColors[normalizedClosureStatus]"
             >
-              {{ statusLabels[normalizedClosureStatus] }}
+              {{ closureStatusLabels[normalizedClosureStatus] }}
             </span>
           </div>
         </div>
@@ -579,7 +559,7 @@ async function printClosureRecord() {
                 <span
                   v-if="history.fromStatus"
                   class="rounded-full px-2.5 py-1 text-xs font-medium ring-1"
-                  :class="statusColors[history.fromStatus]"
+                  :class="closureStatusColors[history.fromStatus]"
                 >
                   {{ historyStatusLabel(history.fromStatus) }}
                 </span>
@@ -588,7 +568,7 @@ async function printClosureRecord() {
                 <span
                   v-if="history.toStatus"
                   class="rounded-full px-2.5 py-1 text-xs font-medium ring-1"
-                  :class="statusColors[history.toStatus]"
+                  :class="closureStatusColors[history.toStatus]"
                 >
                   {{ historyStatusLabel(history.toStatus) }}
                 </span>
@@ -650,7 +630,7 @@ async function printClosureRecord() {
                   <dt>{{ person.label }}</dt>
                   <dd>{{ person.value }}</dd>
                 </div>
-                <div><dt>結案狀態</dt><dd>{{ statusLabels[printRecord.closure.status] || printRecord.closure.status }}</dd></div>
+                <div><dt>結案狀態</dt><dd>{{ closureStatusLabels[printRecord.closure.status] || printRecord.closure.status }}</dd></div>
               </dl>
             </section>
           </div>
@@ -759,7 +739,7 @@ async function printClosureRecord() {
                 <td>{{ printRecord.garbageBags.purchased }}</td>
                 <td>{{ printRecord.garbageBags.returned }}</td>
                 <td>{{ printRecord.garbageBags.used }}</td>
-                <td>{{ printGarbageBagAmount === null ? '—' : printCurrency.format(Math.abs(printGarbageBagAmount)) }}</td>
+                <td>{{ printGarbageBagAmount === null ? '—' : formatTwd(Math.abs(printGarbageBagAmount)) }}</td>
               </tr>
             </tbody>
           </table>

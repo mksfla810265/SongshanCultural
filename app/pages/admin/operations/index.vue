@@ -3,6 +3,7 @@ import { getVenueNames } from '~~/shared/constants/venues'
 import type { Role } from '~~/shared/constants/roles'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
 import { handleCaseClosureLockedError, inlineApiErrorMessage } from '~/utils/apiError'
+import { activityContactText, type ActivityListContacts } from '~/utils/activityContacts'
 
 definePageMeta({ layout: 'admin' })
 
@@ -21,7 +22,7 @@ interface ActivityAssignment {
   assignedAt?: string
 }
 
-interface AssignedActivity {
+interface AssignedActivity extends ActivityListContacts {
   id: string
   applicationStatus?: string
   activityName?: string
@@ -38,23 +39,11 @@ interface AssignedActivity {
   activityEndDate?: string
   moveOutStartDate?: string
   moveOutEndDate?: string
-  primaryContact?: {
-    name?: string
-    phone?: string
-    email?: string
-  }
-  businessContacts?: PersonnelEntry[] | null
   activityType?: string
   admissionType?: string
   activityDescription?: string
   caseProgress?: ActivityCaseProgress
   assignments?: ActivityAssignment[]
-}
-
-interface PersonnelEntry {
-  name?: string | null
-  phone?: string | null
-  responsibility?: string | null
 }
 
 interface ApplicantCredentialsResponse {
@@ -190,36 +179,6 @@ function venueText(activity: AssignedActivity) {
   const names = getVenueNames(activity.venueIds || [])
   if (names.length) return names.join('、')
   return activity.venueName || '-'
-}
-
-function normalizeContactRows(entries?: PersonnelEntry[] | null) {
-  return (entries ?? [])
-    .map((entry) => ({
-      name: entry?.name?.trim() ?? '',
-      phone: entry?.phone?.trim() ?? '',
-      responsibility: entry?.responsibility?.trim() ?? '',
-    }))
-    .filter((entry) => entry.name || entry.phone || entry.responsibility)
-}
-
-function operationPrimaryContactNameText(activity: AssignedActivity) {
-  const names = normalizeContactRows(activity.businessContacts)
-    .map(person => person.name)
-    .filter(Boolean)
-
-  if (names.length) return names.join('、')
-
-  return activity.primaryContact?.name || '-'
-}
-
-function operationPrimaryContactPhoneText(activity: AssignedActivity) {
-  const phones = normalizeContactRows(activity.businessContacts)
-    .map(person => person.phone)
-    .filter(Boolean)
-
-  if (phones.length) return phones.join('、')
-
-  return activity.primaryContact?.phone || '-'
 }
 
 function assignerText(activity: AssignedActivity) {
@@ -582,11 +541,11 @@ async function copyMailTemplate() {
           </div>
           <div>
             <span class="text-xs text-gray-400">主要聯絡人</span>
-            <p class="text-sm font-medium text-gray-700">{{ operationPrimaryContactNameText(activity) }}</p>
+            <p class="text-sm font-medium text-gray-700">{{ activityContactText(activity, 'name') }}</p>
           </div>
           <div>
             <span class="text-xs text-gray-400">聯絡電話</span>
-            <p class="text-sm font-medium text-gray-700">{{ operationPrimaryContactPhoneText(activity) }}</p>
+            <p class="text-sm font-medium text-gray-700">{{ activityContactText(activity, 'phone') }}</p>
           </div>
         </div>
 

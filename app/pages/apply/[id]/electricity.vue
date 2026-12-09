@@ -12,6 +12,7 @@ import {
 } from '~~/shared/utils/electricity-equipment'
 import { calculateElectricityCompletionPercent } from '~~/shared/utils/electricity-progress'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
+import { resolveFileInfo } from '~/utils/fileInfo'
 
 interface VenuePowerSupply {
   sourceKey: string
@@ -439,16 +440,6 @@ function removeEquipmentRow(index: number) {
 const smallEquipmentTotalAmps = computed(() =>
   calculateSmallEquipmentTotalAmps(values.smallEquipmentList ?? []),
 )
-
-async function resolveFileInfo(file: FileInfo) {
-  if (!file.id) return file
-  const metadata = await $fetch<FileInfo & { filename?: string }>(`/api/files/${file.id}`)
-  return {
-    ...file,
-    ...metadata,
-    name: metadata.name ?? metadata.filename ?? file.name,
-  }
-}
 
 async function openPdfPreview(file: FileInfo) {
   try {

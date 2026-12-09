@@ -2,6 +2,7 @@
 import ChargeTotalsCards from '~/components/admin/ChargeTotalsCards.vue'
 import { apiErrorMessage, handleCaseClosureLockedError } from '~/utils/apiError'
 import { OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
+import { formatTwd } from '~~/shared/utils/currency'
 
 type ChargeAction = 'purchase' | 'return'
 
@@ -142,14 +143,6 @@ function actionLabel(action: ChargeAction) {
   return action === 'return' ? '退回' : '購買'
 }
 
-function formatCurrency(value: number) {
-  return new Intl.NumberFormat('zh-TW', {
-    style: 'currency',
-    currency: 'TWD',
-    maximumFractionDigits: 0,
-  }).format(value)
-}
-
 function formatDateTime(value: string | null) {
   if (!value) return '未記錄'
 
@@ -214,7 +207,7 @@ function formatDateTime(value: string | null) {
       </div>
 
       <div class="mb-4 rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800">
-        目前收費項目僅有垃圾袋，每份固定 {{ formatCurrency(unitPrice) }}。購買與退回皆直接記錄數量，不需簽名。
+        目前收費項目僅有垃圾袋，每份固定 {{ formatTwd(unitPrice) }}。購買與退回皆直接記錄數量，不需簽名。
       </div>
 
       <ChargeTotalsCards
@@ -256,7 +249,7 @@ function formatDateTime(value: string | null) {
                   {{ record.action === 'return' ? '-' : '+' }}{{ record.quantity }} 份
                 </td>
                 <td class="px-5 py-3 text-right font-medium" :class="record.action === 'return' ? 'text-amber-700' : 'text-teal-700'">
-                  {{ record.action === 'return' ? '-' : '+' }}{{ formatCurrency(record.total) }}
+                  {{ record.action === 'return' ? '-' : '+' }}{{ formatTwd(record.total) }}
                 </td>
                 <td class="px-5 py-3 text-right text-gray-500">{{ formatDateTime(record.timestamp) }}</td>
               </tr>
@@ -295,7 +288,7 @@ function formatDateTime(value: string | null) {
             <div class="flex items-center justify-between gap-3">
               <div>
                 <p class="font-medium text-gray-900">垃圾袋</p>
-                <p class="mt-1 text-sm text-gray-500">每份 {{ formatCurrency(unitPrice) }}</p>
+                <p class="mt-1 text-sm text-gray-500">每份 {{ formatTwd(unitPrice) }}</p>
               </div>
               <LucideTrash2 class="h-6 w-6 text-teal-600" />
             </div>
@@ -333,7 +326,7 @@ function formatDateTime(value: string | null) {
 
           <div class="flex items-center justify-between rounded-lg bg-teal-50 px-4 py-3">
             <span class="text-sm font-medium text-teal-800">{{ modalAction === 'return' ? '退回金額' : '購買金額' }}</span>
-            <span class="text-xl font-bold text-teal-800">{{ formatCurrency(draftTotal) }}</span>
+            <span class="text-xl font-bold text-teal-800">{{ formatTwd(draftTotal) }}</span>
           </div>
 
           <p v-if="saveError" class="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

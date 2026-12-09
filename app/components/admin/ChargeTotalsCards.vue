@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { formatTwd } from '~~/shared/utils/currency'
+
 const props = defineProps<{
   purchaseQuantity: number
   returnQuantity: number
@@ -8,11 +10,6 @@ const props = defineProps<{
 
 const netQuantity = computed(() => props.purchaseQuantity - props.returnQuantity)
 const netAmount = computed(() => props.purchaseAmount - props.returnAmount)
-const currency = new Intl.NumberFormat('zh-TW', {
-  style: 'currency',
-  currency: 'TWD',
-  maximumFractionDigits: 0,
-})
 </script>
 
 <template>
@@ -20,12 +17,12 @@ const currency = new Intl.NumberFormat('zh-TW', {
     <div class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
       <dt class="text-sm text-gray-500">購買數量</dt>
       <dd class="mt-2 text-2xl font-bold text-gray-900">{{ purchaseQuantity }} <span class="text-sm font-medium text-gray-500">份</span></dd>
-      <dd class="mt-1 text-sm text-gray-500">{{ currency.format(purchaseAmount) }}</dd>
+      <dd class="mt-1 text-sm text-gray-500">{{ formatTwd(purchaseAmount) }}</dd>
     </div>
     <div class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
       <dt class="text-sm text-gray-500">退回數量</dt>
       <dd class="mt-2 text-2xl font-bold text-gray-900">{{ returnQuantity }} <span class="text-sm font-medium text-gray-500">份</span></dd>
-      <dd class="mt-1 text-sm text-gray-500">{{ currency.format(returnAmount) }}</dd>
+      <dd class="mt-1 text-sm text-gray-500">{{ formatTwd(returnAmount) }}</dd>
     </div>
     <div class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
       <dt class="text-sm text-gray-500">淨數量</dt>
@@ -37,7 +34,7 @@ const currency = new Intl.NumberFormat('zh-TW', {
     <div class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
       <dt class="text-sm text-gray-500">總金額</dt>
       <dd class="mt-2 text-2xl font-bold" :class="netAmount < 0 ? 'text-red-700' : 'text-teal-700'">
-        {{ currency.format(netAmount) }}
+        {{ formatTwd(netAmount) }}
       </dd>
       <dd class="mt-1 text-sm text-gray-500">{{ netAmount < 0 ? '應退金額' : '應收金額' }}</dd>
     </div>

@@ -2,22 +2,20 @@
 import dayjs from 'dayjs'
 import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
 import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
-import { caseClosureContactLines, caseClosurePersonnel, type CaseClosureActivityInfo, type CaseClosurePersonnel } from '~/utils/caseClosure'
+import {
+  caseClosureContactLines,
+  caseClosurePersonnel,
+  closureStatusColors,
+  closureStatusLabels,
+  normalizeClosureStatus,
+  type CaseClosureActivityInfo,
+  type CaseClosurePersonnel,
+  type ClosureStatus,
+  type LegacyClosureStatus,
+} from '~/utils/caseClosure'
 import { getVenueNames } from '~~/shared/constants/venues'
 
 definePageMeta({ layout: 'admin' })
-
-type ClosureStatus =
-  | 'pending'
-  | 'review-handler'
-  | 'review-manager'
-  | 'completed'
-
-type LegacyClosureStatus =
-  | 'applicant-filling'
-  | 'review-ops'
-  | 'review-accounting'
-  | 'review-final'
 
 interface CaseClosureActivity extends CaseClosurePersonnel, CaseClosureActivityInfo {
   id: string
@@ -51,24 +49,10 @@ const { data: activities, status, error, refresh } = useFetch<CaseClosureActivit
 
 const filterOptions: Array<{ value: 'all' | Exclude<ClosureStatus, 'pending'>, label: string }> = [
   { value: 'all', label: '全部' },
-  { value: 'review-handler', label: '承辦人員' },
-  { value: 'review-manager', label: '管理人' },
-  { value: 'completed', label: '結案' },
+  { value: 'review-handler', label: closureStatusLabels['review-handler'] },
+  { value: 'review-manager', label: closureStatusLabels['review-manager'] },
+  { value: 'completed', label: closureStatusLabels.completed },
 ]
-
-const statusLabels: Record<ClosureStatus, string> = {
-  pending: '待結案',
-  'review-handler': '承辦人員',
-  'review-manager': '管理人',
-  completed: '結案',
-}
-
-const statusColors: Record<ClosureStatus, string> = {
-  pending: 'bg-amber-50 text-amber-700 ring-amber-100',
-  'review-handler': 'bg-blue-50 text-blue-700 ring-blue-100',
-  'review-manager': 'bg-orange-50 text-orange-700 ring-orange-100',
-  completed: 'bg-green-50 text-green-700 ring-green-100',
-}
 
 const approvalStatusMap: Record<string, ClosureStatus> = {
   operations: 'review-handler',
@@ -91,18 +75,23 @@ const visibleActivities = computed(() => {
   })
 })
 
-const normalizedActivities = computed<CaseClosureActivity[]>(() =>
+const normalizedActivities = computed(() =>
   visibleActivities.value.map(activity => ({
     ...activity,
     id: String(activity.id || ''),
-    closureStatus: normalizeClosureStatus(activity),
+    closureStatus: resolveActivityStatus(activity),
   })),
 )
+
+const sortedActivities = computed(() => normalizedActivities.value
+  .map(activity => ({ activity, moveOutDate: latestMoveOutDate(activity) }))
+  .sort((left, right) => right.moveOutDate.localeCompare(left.moveOutDate))
+  .map(({ activity }) => activity))
 
 const filteredActivities = computed(() => {
   const query = keyword.value.trim().toLowerCase()
 
-  return normalizedActivities.value.filter((activity) => {
+  return sortedActivities.value.filter((activity) => {
     if (statusFilter.value !== 'all' && activity.closureStatus !== statusFilter.value) return false
 
     return !query || [activity.activityName, activity.organizationName, venueText(activity)]
@@ -110,13 +99,9 @@ const filteredActivities = computed(() => {
   })
 })
 
-const sortedActivities = computed(() => filteredActivities.value
-  .map(activity => ({ activity, moveOutDate: latestMoveOutDate(activity) }))
-  .sort((left, right) => right.moveOutDate.localeCompare(left.moveOutDate))
-  .map(({ activity }) => activity))
-const totalPages = computed(() => Math.max(1, Math.ceil(sortedActivities.value.length / pageSize)))
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredActivities.value.length / pageSize)))
 const pageStart = computed(() => (page.value - 1) * pageSize)
-const pagedActivities = computed(() => sortedActivities.value.slice(pageStart.value, pageStart.value + pageSize))
+const pagedActivities = computed(() => filteredActivities.value.slice(pageStart.value, pageStart.value + pageSize))
 
 watch([keyword, statusFilter], () => { page.value = 1 }, { flush: 'sync' })
 watch(totalPages, (count) => { page.value = Math.min(page.value, count) })
@@ -137,21 +122,9 @@ function latestMoveOutDate(activity: CaseClosureActivity) {
     || latestVenueDate('start') || calendarSortKey(activity.moveOutStartDate)
 }
 
-function normalizeClosureStatus(activity: CaseClosureActivity): ClosureStatus {
-  switch (activity.closureStatus) {
-    case 'applicant-filling':
-      return 'pending'
-    case 'review-ops':
-      return 'review-handler'
-    case 'review-accounting':
-    case 'review-final':
-      return 'review-manager'
-    case 'pending':
-    case 'review-handler':
-    case 'review-manager':
-    case 'completed':
-      return activity.closureStatus
-  }
+function resolveActivityStatus(activity: CaseClosureActivity): ClosureStatus {
+  const status = normalizeClosureStatus(activity.closureStatus)
+  if (status) return status
 
   const approvalChain = Array.isArray(activity.approvalChain) ? activity.approvalChain : []
   if (approvalChain.length === 0) {
@@ -192,7 +165,7 @@ const switchingStatus = ref(false)
 const transitionError = ref('')
 
 function transitionActions(activity: CaseClosureActivity): ClosureTransitionAction[] {
-  const currentStatus = normalizeClosureStatus(activity)
+  const currentStatus = resolveActivityStatus(activity)
 
   return (activity.allowedClosureTransitions || []).map((value) => {
     if (value === 'review-handler') {
@@ -350,9 +323,9 @@ async function submitStatusTransition() {
                 </span>
                 <span
                   class="inline-flex rounded-full px-3 py-1 text-xs font-medium ring-1"
-                  :class="statusColors[activity.closureStatus || 'pending']"
+                  :class="closureStatusColors[activity.closureStatus]"
                 >
-                  {{ statusLabels[activity.closureStatus || 'pending'] }}
+                  {{ closureStatusLabels[activity.closureStatus] }}
                 </span>
               </div>
               <h2 class="mt-3 text-lg font-semibold text-gray-900">
