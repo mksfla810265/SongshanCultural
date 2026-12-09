@@ -11,23 +11,28 @@ const { preparePrintAssets } = await import(`data:text/javascript;base64,${Buffe
 
 class PrintImage extends EventTarget {
   complete = true
-  naturalWidth = 20
-  naturalHeight = 20
   decodes = 0
-  constructor(src, { background = 0, signature = true, unreadable = false } = {}) {
+  constructor(src, { background = 0, signature = true, unreadable = false, width = 20, height = 20, rotatePortrait = false } = {}) {
     super()
     this.src = src
     this.signature = signature
     this.unreadable = unreadable
-    this.pixels = new Uint8ClampedArray(20 * 20 * 4).fill(background)
+    this.rotatePortrait = rotatePortrait
+    this.naturalWidth = width
+    this.naturalHeight = height
+    this.pixels = new Uint8ClampedArray(width * height * 4).fill(background)
   }
-  hasAttribute(name) { return name === 'data-print-signature' && this.signature }
+  hasAttribute(name) {
+    return (name === 'data-print-signature' && this.signature)
+      || (name === 'data-print-rotate-portrait' && this.rotatePortrait)
+  }
   async decode() { this.decodes++ }
-  ink(x, y, rgba = [0, 0, 0, 255]) { this.pixels.set(rgba, (y * 20 + x) * 4) }
+  ink(x, y, rgba = [0, 0, 0, 255]) { this.pixels.set(rgba, (y * this.naturalWidth + x) * 4) }
 }
 
 function printDOM(images) {
   let canvases = 0
+  const transforms = []
   globalThis.document = {
     fonts: { ready: Promise.resolve() },
     createElement(tag) {
@@ -37,6 +42,8 @@ function printDOM(images) {
         getContext() {
           return {
             drawImage(image) { canvas.drawn = image },
+            translate(x, y) { transforms.push(['translate', x, y]) },
+            rotate(angle) { transforms.push(['rotate', angle]) },
             getImageData() {
               if (canvas.drawn.unreadable) throw new Error('Tainted canvas')
               return { data: canvas.drawn.pixels }
@@ -49,7 +56,7 @@ function printDOM(images) {
     },
   }
   globalThis.requestAnimationFrame = callback => { callback(); return 1 }
-  return { root: { querySelectorAll: () => images }, canvases: () => canvases }
+  return { root: { querySelectorAll: () => images }, canvases: () => canvases, transforms }
 }
 
 test('transparent signatures are trimmed with a two-pixel fringe; unrelated print images stay untouched', async () => {
@@ -94,6 +101,24 @@ test('blank, broken and cross-origin signatures retain their original sources', 
   const images = [transparent, white, unreadable, broken]
   await preparePrintAssets(printDOM(images).root)
   assert.deepEqual(images.map(image => image.src), ['blank-transparent', 'blank-white', 'cross-origin', 'broken'])
+})
+
+test('marked portrait signatures rotate counterclockwise at their cropped aspect ratio', async () => {
+  const portrait = new PrintImage('shared-portrait', { width: 10, height: 30 })
+  const rotated = new PrintImage('shared-portrait', { width: 10, height: 30, rotatePortrait: true })
+  for (const image of [portrait, rotated]) {
+    image.ink(2, 6)
+    image.ink(5, 21)
+  }
+
+  const dom = printDOM([portrait, rotated])
+  await preparePrintAssets(dom.root)
+  assert.equal(portrait.src, 'data:image/png;cropped=8x20')
+  assert.equal(rotated.src, 'data:image/png;cropped=20x8')
+  assert.deepEqual(dom.transforms, [['translate', 0, 8], ['rotate', -Math.PI / 2]])
+
+  await preparePrintAssets(dom.root)
+  assert.equal(dom.canvases(), 4)
 })
 
 test('pending fonts, image loading and decoding are bounded so printing can continue', async () => {

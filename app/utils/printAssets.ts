@@ -34,7 +34,7 @@ async function waitForImage(image: HTMLImageElement): Promise<boolean> {
   return true
 }
 
-function cropSignature(image: HTMLImageElement, source: string): string {
+function prepareSignature(image: HTMLImageElement, source: string, rotatePortrait: boolean): string {
   if (!image.complete || !image.naturalWidth || !image.naturalHeight) return source
   try {
     const canvas = document.createElement('canvas')
@@ -66,13 +66,20 @@ function cropSignature(image: HTMLImageElement, source: string): string {
     top = Math.max(0, top - 2)
     right = Math.min(width - 1, right + 2)
     bottom = Math.min(height - 1, bottom + 2)
-    if (left === 0 && top === 0 && right === width - 1 && bottom === height - 1) return source
+    if (!rotatePortrait && left === 0 && top === 0 && right === width - 1 && bottom === height - 1) return source
+
+    const croppedWidth = right - left + 1
+    const croppedHeight = bottom - top + 1
     const cropped = document.createElement('canvas')
-    cropped.width = right - left + 1
-    cropped.height = bottom - top + 1
+    cropped.width = rotatePortrait ? croppedHeight : croppedWidth
+    cropped.height = rotatePortrait ? croppedWidth : croppedHeight
     const croppedContext = cropped.getContext('2d')
     if (!croppedContext) return source
-    croppedContext.drawImage(canvas, left, top, cropped.width, cropped.height, 0, 0, cropped.width, cropped.height)
+    if (rotatePortrait) {
+      croppedContext.translate(0, croppedWidth)
+      croppedContext.rotate(-Math.PI / 2)
+    }
+    croppedContext.drawImage(canvas, left, top, croppedWidth, croppedHeight, 0, 0, croppedWidth, croppedHeight)
     return cropped.toDataURL('image/png')
   } catch {
     // Cross-origin or unreadable images can still print unchanged.
@@ -103,10 +110,12 @@ export async function preparePrintAssets(root: HTMLElement | null): Promise<void
     if (!source) continue
     const previous = preparedSignatures.get(image)
     if (previous?.result === source) continue
+    const rotatePortrait = image.hasAttribute('data-print-rotate-portrait') && image.naturalHeight > image.naturalWidth
+    const cacheKey = `${rotatePortrait}:${source}`
     const result = previous?.source === source
       ? previous.result
-      : bySource.get(source) ?? cropSignature(image, source)
-    bySource.set(source, result)
+      : bySource.get(cacheKey) ?? prepareSignature(image, source, rotatePortrait)
+    bySource.set(cacheKey, result)
     preparedSignatures.set(image, { source, result })
     if (result !== source) {
       image.src = result

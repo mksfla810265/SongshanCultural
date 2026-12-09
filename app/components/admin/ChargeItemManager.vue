@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChargeTotalsCards from '~/components/admin/ChargeTotalsCards.vue'
 import { apiErrorMessage, handleCaseClosureLockedError } from '~/utils/apiError'
 import { OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
 
@@ -61,10 +62,8 @@ const saveError = ref('')
 const isLoading = computed(() => activityStatus.value === 'pending' || recordsStatus.value === 'pending')
 const purchaseQuantity = computed(() => totalQuantity('purchase'))
 const returnQuantity = computed(() => totalQuantity('return'))
-const netQuantity = computed(() => purchaseQuantity.value - returnQuantity.value)
 const purchaseAmount = computed(() => purchaseQuantity.value * unitPrice)
 const returnAmount = computed(() => returnQuantity.value * unitPrice)
-const netAmount = computed(() => purchaseAmount.value - returnAmount.value)
 const draftTotal = computed(() => normalizeQuantity(quantity.value) * unitPrice)
 const modalTitle = computed(() => modalAction.value === 'return' ? '新增退回紀錄' : '新增購買紀錄')
 const submitLabel = computed(() => modalAction.value === 'return' ? '確認退回' : '確認購買')
@@ -218,32 +217,12 @@ function formatDateTime(value: string | null) {
         目前收費項目僅有垃圾袋，每份固定 {{ formatCurrency(unitPrice) }}。購買與退回皆直接記錄數量，不需簽名。
       </div>
 
-      <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-          <p class="text-sm text-gray-500">購買數量</p>
-          <p class="mt-2 text-2xl font-bold text-gray-900">{{ purchaseQuantity }} <span class="text-sm font-medium text-gray-500">份</span></p>
-          <p class="mt-1 text-sm text-gray-500">{{ formatCurrency(purchaseAmount) }}</p>
-        </div>
-        <div class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-          <p class="text-sm text-gray-500">退回數量</p>
-          <p class="mt-2 text-2xl font-bold text-gray-900">{{ returnQuantity }} <span class="text-sm font-medium text-gray-500">份</span></p>
-          <p class="mt-1 text-sm text-gray-500">{{ formatCurrency(returnAmount) }}</p>
-        </div>
-        <div class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-          <p class="text-sm text-gray-500">淨數量</p>
-          <p class="mt-2 text-2xl font-bold" :class="netQuantity < 0 ? 'text-red-700' : 'text-gray-900'">
-            {{ netQuantity }} <span class="text-sm font-medium text-gray-500">份</span>
-          </p>
-          <p class="mt-1 text-sm text-gray-500">購買數量扣除退回數量</p>
-        </div>
-        <div class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-          <p class="text-sm text-gray-500">總金額</p>
-          <p class="mt-2 text-2xl font-bold" :class="netAmount < 0 ? 'text-red-700' : 'text-teal-700'">
-            {{ formatCurrency(netAmount) }}
-          </p>
-          <p class="mt-1 text-sm text-gray-500">{{ netAmount < 0 ? '應退金額' : '應收金額' }}</p>
-        </div>
-      </div>
+      <ChargeTotalsCards
+        :purchase-quantity="purchaseQuantity"
+        :return-quantity="returnQuantity"
+        :purchase-amount="purchaseAmount"
+        :return-amount="returnAmount"
+      />
 
       <div class="mt-4 rounded-lg border border-gray-200 bg-white shadow-sm">
         <div class="flex items-center gap-2 border-b border-gray-100 px-5 py-4">

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
+import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
 import { caseClosureContactLines, caseClosurePersonnel, type CaseClosureActivityInfo, type CaseClosurePersonnel } from '~/utils/caseClosure'
 import { getVenueNames } from '~~/shared/constants/venues'
 
@@ -32,6 +33,9 @@ interface CaseClosureActivity extends CaseClosurePersonnel, CaseClosureActivityI
 }
 
 const statusFilter = ref<'all' | ClosureStatus>('all')
+const keyword = ref('')
+const page = ref(1)
+const pageSize = 10
 const authStore = useAuthStore()
 const userRoles = computed(() => authStore.roles)
 const currentUserId = computed(() => authStore.userId)
@@ -94,6 +98,44 @@ const normalizedActivities = computed<CaseClosureActivity[]>(() =>
     closureStatus: normalizeClosureStatus(activity),
   })),
 )
+
+const filteredActivities = computed(() => {
+  const query = keyword.value.trim().toLowerCase()
+
+  return normalizedActivities.value.filter((activity) => {
+    if (statusFilter.value !== 'all' && activity.closureStatus !== statusFilter.value) return false
+
+    return !query || [activity.activityName, activity.organizationName, venueText(activity)]
+      .some(value => value?.toLowerCase().includes(query))
+  })
+})
+
+const sortedActivities = computed(() => filteredActivities.value
+  .map(activity => ({ activity, moveOutDate: latestMoveOutDate(activity) }))
+  .sort((left, right) => right.moveOutDate.localeCompare(left.moveOutDate))
+  .map(({ activity }) => activity))
+const totalPages = computed(() => Math.max(1, Math.ceil(sortedActivities.value.length / pageSize)))
+const pageStart = computed(() => (page.value - 1) * pageSize)
+const pagedActivities = computed(() => sortedActivities.value.slice(pageStart.value, pageStart.value + pageSize))
+
+watch([keyword, statusFilter], () => { page.value = 1 }, { flush: 'sync' })
+watch(totalPages, (count) => { page.value = Math.min(page.value, count) })
+
+function calendarSortKey(value?: string | null) {
+  const date = value?.trim().slice(0, 10).replaceAll('/', '-') ?? ''
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && dayjs(date).format('YYYY-MM-DD') === date ? date : ''
+}
+
+function latestMoveOutDate(activity: CaseClosureActivity) {
+  const storedPeriods = activity.venueApplicationDates
+  const periods = Array.isArray(storedPeriods) ? storedPeriods : [storedPeriods]
+  const latestVenueDate = (boundary: 'start' | 'end') => periods
+    .map(period => calendarSortKey(period?.moveOut?.[boundary]))
+    .reduce((latest, date) => date > latest ? date : latest, '')
+
+  return latestVenueDate('end') || calendarSortKey(activity.moveOutEndDate)
+    || latestVenueDate('start') || calendarSortKey(activity.moveOutStartDate)
+}
 
 function normalizeClosureStatus(activity: CaseClosureActivity): ClosureStatus {
   switch (activity.closureStatus) {
@@ -251,17 +293,30 @@ async function submitStatusTransition() {
       <p class="mt-1 text-sm text-gray-500">顯示活動單位的活動資料，尚未填妥結案資料時狀態為待結案。</p>
     </div>
 
-    <div class="flex flex-wrap gap-2">
-      <button
-        v-for="option in filterOptions"
-        :key="option.value"
-        type="button"
-        class="rounded-full px-3 py-1.5 text-sm font-medium transition-colors"
-        :class="statusFilter === option.value ? 'bg-teal-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
-        @click="statusFilter = option.value"
-      >
-        {{ option.label }}
-      </button>
+    <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+      <div class="flex flex-wrap gap-2">
+        <button
+          v-for="option in filterOptions"
+          :key="option.value"
+          type="button"
+          class="rounded-full px-3 py-1.5 text-sm font-medium transition-colors"
+          :class="statusFilter === option.value ? 'bg-teal-700 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
+          :aria-pressed="statusFilter === option.value"
+          @click="statusFilter = option.value"
+        >
+          {{ option.label }}
+        </button>
+      </div>
+      <div class="relative w-full sm:min-w-64 sm:flex-1">
+        <LucideSearch aria-hidden="true" class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-gray-400" />
+        <input
+          v-model="keyword"
+          type="search"
+          aria-label="搜尋活動名稱、活動單位或場地"
+          placeholder="搜尋活動名稱、活動單位或場地"
+          class="w-full rounded-lg border border-gray-200 bg-white py-2 pr-3 pl-9 text-sm text-gray-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
+        >
+      </div>
     </div>
 
     <p v-if="error" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -272,9 +327,9 @@ async function submitStatusTransition() {
       <LucideLoader2 class="h-8 w-8 animate-spin text-teal-700" />
     </div>
 
-    <div v-else-if="normalizedActivities.length" class="space-y-4">
+    <div v-else-if="pagedActivities.length" class="space-y-4">
       <div
-        v-for="(activity, index) in normalizedActivities"
+        v-for="(activity, index) in pagedActivities"
         :key="activity.id"
         class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm"
       >
@@ -283,7 +338,7 @@ async function submitStatusTransition() {
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-600">
-                  #{{ index + 1 }}
+                  #{{ pageStart + index + 1 }}
                 </span>
                 <span
                   v-for="person in caseClosurePersonnel(activity)"
@@ -361,6 +416,13 @@ async function submitStatusTransition() {
           <ActivityTimeSummary :basic-info="activity" inline />
         </div>
       </div>
+
+      <ActivityUnitsPagination
+        :page="page"
+        :total-pages="totalPages"
+        aria-label="結案清單分頁"
+        @change="page = $event"
+      />
     </div>
 
     <div v-else class="rounded-lg border-2 border-dashed border-gray-200 p-12 text-center">
