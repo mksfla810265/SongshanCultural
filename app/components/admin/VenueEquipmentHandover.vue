@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { toTaipeiTimestamp } from '~~/shared/utils/date'
+import { formatVenueHandoverDateTime as formatDateTime, isVenueHandoverCompleted as isHandoverCompleted } from '~~/shared/utils/venue-handover'
 import { inlineApiErrorMessage } from '~/utils/apiError'
 import { OPERATIONS_ACTIVITY_SEARCH_API } from '~~/shared/constants/activity-search'
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
@@ -322,11 +323,6 @@ function signatureLabel(key: string) {
   return labels[key] || key
 }
 
-function isHandoverCompleted(venue: NormalizedVenue) {
-  const sheetCompleted = !venue.hasEquipment || !!venue.equipmentHandoverSheet?.completed
-  return !!venue.handover?.venueItemsConfirmed && sheetCompleted
-}
-
 function applicantHandoverSignedAt(venue: NormalizedVenue) {
   return signatureSavedAt.value[venue.venueId]?.applicant
 }
@@ -579,18 +575,6 @@ async function persistVenueReturn(
       }],
     },
   })
-}
-
-function formatDateTime(value: string | null | undefined) {
-  if (!value) return '-'
-  return new Intl.DateTimeFormat('zh-TW', {
-    timeZone: 'Asia/Taipei',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
 }
 </script>
 

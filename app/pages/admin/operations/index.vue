@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
+import AssignedActivityHandoverStatus from '~/components/admin/AssignedActivityHandoverStatus.vue'
 import { getVenueNames } from '~~/shared/constants/venues'
 import type { Role } from '~~/shared/constants/roles'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
@@ -119,7 +120,7 @@ const matchingActivities = computed(() => {
   return selectableActivities.value.filter(activity => [
     activity.activityName,
     activity.organizationName,
-    venueText(activity),
+    venueText(activity) || '-',
     `#${activity.id}`,
   ].some(value => value?.toLowerCase().includes(query)))
 })
@@ -233,7 +234,7 @@ function toggleAllActivities() {
 function venueText(activity: AssignedActivity) {
   const names = getVenueNames(activity.venueIds || [])
   if (names.length) return names.join('、')
-  return activity.venueName || '-'
+  return activity.venueName || ''
 }
 
 function assignerText(activity: AssignedActivity) {
@@ -539,16 +540,19 @@ async function copyMailTemplate() {
       >
         <div class="border-b border-gray-100 p-5">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <div class="flex flex-wrap items-center gap-2">
-                <h3 class="font-semibold text-gray-900">{{ activity.activityName || '未命名活動' }}</h3>
-                <span
-                  class="inline-flex w-fit rounded-md px-2.5 py-1 text-xs font-semibold ring-1"
-                  :class="activityCaseProgressClass(activity.caseProgress)"
-                  :title="activity.caseProgress?.description"
-                >
-                  {{ activityCaseProgressLabel(activity.caseProgress) }}
-                </span>
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-start gap-2">
+                <h3 class="font-semibold leading-6 text-gray-900">{{ activity.activityName || '未命名活動' }}</h3>
+                <div class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-2">
+                  <span
+                    class="inline-flex rounded-md px-2.5 py-1 text-xs font-semibold whitespace-nowrap ring-1"
+                    :class="activityCaseProgressClass(activity.caseProgress)"
+                    :title="activity.caseProgress?.description"
+                  >
+                    {{ activityCaseProgressLabel(activity.caseProgress) }}
+                  </span>
+                  <AssignedActivityHandoverStatus :activity-id="activity.id" :venue-label="venueText(activity)" />
+                </div>
               </div>
               <p class="mt-1 text-sm text-gray-500">{{ activity.organizationName || '-' }}</p>
             </div>
@@ -596,7 +600,7 @@ async function copyMailTemplate() {
           </div>
         </div>
 
-        <div class="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <span class="text-xs text-gray-400">進場日期</span>
             <p class="text-sm font-medium text-gray-700">{{ activity.moveInStartDate || '-' }} ~ {{ activity.moveInEndDate || '-' }}</p>
@@ -608,10 +612,6 @@ async function copyMailTemplate() {
           <div>
             <span class="text-xs text-gray-400">撤場日期</span>
             <p class="text-sm font-medium text-gray-700">{{ activity.moveOutStartDate || '-' }} ~ {{ activity.moveOutEndDate || '-' }}</p>
-          </div>
-          <div>
-            <span class="text-xs text-gray-400">使用場地</span>
-            <p class="text-sm font-medium text-gray-700">{{ venueText(activity) }}</p>
           </div>
           <div>
             <span class="text-xs text-gray-400">主要聯絡人</span>
