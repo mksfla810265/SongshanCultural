@@ -131,7 +131,6 @@ export const PERMISSION_MAP: Record<PermissionKey, Role[]> = {
     ...departmentRoleList('venue_ops'),
     ...departmentRoleList('security'),
     ...departmentRoleList('electrical'),
-    ...departmentRoleList('business'),
     'admin',
   ],
   'anomaly:approve': ['operations_manager', 'venue_ops', 'admin'],

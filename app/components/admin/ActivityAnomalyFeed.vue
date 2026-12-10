@@ -541,7 +541,7 @@ onBeforeUnmount(() => {
     <div v-else-if="!data?.records.length" class="rounded-xl border-2 border-dashed border-gray-200 bg-white p-12 text-center">
       <LucideMessageSquareWarning class="mx-auto h-12 w-12 text-gray-300" />
       <p class="mt-4 font-medium text-gray-700">目前沒有活動異常紀錄</p>
-      <p class="mt-1 text-sm text-gray-500">若現場發生異常，可透過右上方按鈕建立第一筆紀錄。</p>
+      <p v-if="canContribute" class="mt-1 text-sm text-gray-500">若現場發生異常，可透過右上方按鈕建立第一筆紀錄。</p>
     </div>
 
     <div v-else class="space-y-3">
