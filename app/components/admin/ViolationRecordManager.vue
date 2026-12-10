@@ -3,7 +3,7 @@ import FormDateInput from '~/components/form/FormDateInput.vue'
 import UnitSignatureSet from '~/components/form/UnitSignatureSet.vue'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
 import { preparePrintAssets } from '~/utils/printAssets'
-import { ACTIVITY_SEARCH_ROLES, getActivitySearchBasePath, OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
+import { ACTIVITY_SEARCH_PATHS, ACTIVITY_SEARCH_ROLES, getActivitySearchBasePath, OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
 
 type DocumentType = 'advisory' | 'contract'
 type ModalStep = 'type' | 'form'
@@ -96,7 +96,7 @@ const signatureKeys: ViolationSignatureKey[] = [
   'representative',
 ]
 const signatureUnits = [
-  { key: 'reinspectionPerson', label: '維運單位' },
+  { key: 'reinspectionPerson', label: '場務單位' },
   { key: 'representative', label: '申請/履約單位' },
 ]
 
@@ -104,16 +104,23 @@ const authStore = useAuthStore()
 const activitySearchReadOnly = useActivitySearchReadOnly()
 const operationsSearch = useOperationsActivitySearch()
 const readOnly = computed(() => props.readOnly || activitySearchReadOnly.value)
-const canManageSignatures = computed(() => authStore.roles.some(role => ['operations_manager', 'operations_staff'].includes(role)))
+const hasOperationsRole = computed(() => authStore.roles.some(role => ['operations_manager', 'operations_staff'].includes(role)))
+const hasVenueOpsRole = computed(() => authStore.roles.includes('venue_ops'))
 const canCreateRecords = computed(() =>
   !readOnly.value && props.basePath !== '/apply' && (
-    canManageSignatures.value
-    || authStore.roles.includes('venue_ops')
+    hasOperationsRole.value
+    || hasVenueOpsRole.value
     || (getActivitySearchBasePath(props.basePath) && authStore.roles.some(role => ACTIVITY_SEARCH_ROLES.includes(role)))
   ),
 )
 const canEditRecords = computed(() => canCreateRecords.value)
-const disabledSignatureKeys = computed(() => canManageSignatures.value ? [] : ['reinspectionPerson'])
+const disabledSignatureKeys = computed<string[]>(() => {
+  if (props.basePath === '/admin/operations' || props.basePath === ACTIVITY_SEARCH_PATHS.operations) {
+    return signatureKeys
+  }
+
+  return props.basePath === ACTIVITY_SEARCH_PATHS.venueOps && hasVenueOpsRole.value ? [] : ['reinspectionPerson']
+})
 
 const activityEndpoint = computed(() => props.activityApiPath || `/api/admin/venue-ops/activities/${props.activityId}`)
 const recordsEndpoint = computed(() => props.recordsApiPath || `${activityEndpoint.value}/violation`)
@@ -535,7 +542,7 @@ function closeSignatureConfirm() {
 
 async function confirmSaveSignature() {
   const pending = pendingSignature.value
-  if (readOnly.value || !pending) return
+  if (!pending || readOnly.value || disabledSignatureKeys.value.includes(pending.key)) return
 
   const savingKey = `${pending.recordId}:${pending.key}`
   savingSignature.value = savingKey
@@ -1250,12 +1257,12 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                   <td colspan="4" class="advisory-description"><strong>說明：</strong>{{ record.description || '' }}</td>
                 </tr>
                 <tr>
-                  <th colspan="3">維運單位</th>
+                  <th colspan="3">{{ signatureLabel('reinspectionPerson') }}</th>
                   <th colspan="3">申請/履約單位</th>
                 </tr>
                 <tr class="advisory-signature-row">
                   <td colspan="3">
-                    <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" data-print-signature alt="維運單位簽名" />
+                    <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" data-print-signature :alt="`${signatureLabel('reinspectionPerson')}簽名`" />
                     <span v-else>{{ legacySignerName(record, 'reinspectionPerson') }}</span>
                   </td>
                   <td colspan="3">
@@ -1338,7 +1345,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                   </tr>
                   <tr class="contract-audit-signatures">
                     <td>
-                      <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" data-print-signature alt="維運單位簽名" />
+                      <img v-if="signatureValue(record, 'reinspectionPerson')" :src="signatureValue(record, 'reinspectionPerson')" data-print-signature :alt="`${signatureLabel('reinspectionPerson')}簽名`" />
                     </td>
                     <td />
                     <td />

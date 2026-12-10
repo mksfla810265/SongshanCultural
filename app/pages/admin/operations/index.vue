@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
 import { getVenueNames } from '~~/shared/constants/venues'
 import type { Role } from '~~/shared/constants/roles'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
@@ -33,7 +34,7 @@ interface AssignedActivity extends ActivityListContacts {
   }
   venueIds?: string[]
   venueName?: string
-  moveInStartDate?: string
+  moveInStartDate?: string | null
   moveInEndDate?: string
   activityStartDate?: string
   activityEndDate?: string
@@ -54,7 +55,17 @@ interface ApplicantCredentialsResponse {
   }
 }
 
-const selectedOrganizationNames = ref<string[]>([])
+const keyword = ref('')
+const showClosedActivities = ref(false)
+const page = ref(1)
+const pageSize = 10
+const activityGroups = [
+  { status: 'open', label: '未結案活動' },
+  { status: 'closed', label: '已結案活動' },
+] as const
+type ActivityGroup = typeof activityGroups[number]['status']
+const excludedOpenOrganizations = reactive(new Set<string>())
+const selectedClosedActivityIds = reactive(new Set<string>())
 const copiedTemplateActivityId = ref('')
 const mailTemplateModalActivity = ref<AssignedActivity | null>(null)
 const mailTemplateAccountValue = ref('')
@@ -96,39 +107,60 @@ const { data: rawActivities, status, error, refresh: refreshActivities } = useFe
   default: () => [],
 })
 
-const availableOrganizationOptions = computed(() => {
-  const options = new Map<string, string>()
-  for (const activity of rawActivities.value) {
-    const organizationName = activity.organizationName?.trim()
-    if (organizationName) {
-      const activityName = activity.activityName?.trim() || '未命名活動'
-      options.set(organizationName, `${activityName}(${organizationName})`)
-    }
-  }
-  return Array.from(options, ([name, label]) => ({ name, label }))
-    .sort((a, b) => a.label.localeCompare(b.label, 'zh-Hant'))
-})
-
-const availableOrganizationNames = computed(() => availableOrganizationOptions.value.map(option => option.name))
-
-const allOrganizationsSelected = computed(() =>
-  availableOrganizationNames.value.length > 0
-  && availableOrganizationNames.value.every(organizationName => selectedOrganizationNames.value.includes(organizationName)),
+const selectableActivities = computed(() => rawActivities.value
+  .filter(activity => showClosedActivities.value || activityGroup(activity) === 'open')
+  .sort((a, b) => (b.moveInStartDate ?? '').localeCompare(a.moveInStartDate ?? '')),
 )
 
-const activities = computed(() => {
-  if (selectedOrganizationNames.value.length === 0) return []
+const matchingActivities = computed(() => {
+  const query = keyword.value.trim().toLowerCase()
+  if (!query) return selectableActivities.value
 
-  return rawActivities.value.filter(activity =>
-    selectedOrganizationNames.value.includes(activity.organizationName?.trim() || ''),
-  )
+  return selectableActivities.value.filter(activity => [
+    activity.activityName,
+    activity.organizationName,
+    venueText(activity),
+    `#${activity.id}`,
+  ].some(value => value?.toLowerCase().includes(query)))
 })
 
-const currentAssignedActivityCount = computed(() => rawActivities.value.length)
+const activityFilters = computed(() => {
+  const optionsByStatus = { open: new Map<string, string>(), closed: new Map<string, string>() }
+  for (const activity of matchingActivities.value) {
+    const group = activityGroup(activity)
+    const options = optionsByStatus[group]
+    const key = activitySelectionKey(activity)
+    const organizationName = activity.organizationName?.trim()
+    let label = activity.activityName?.trim() || '未命名活動'
+    if (organizationName) label += `（${organizationName}）`
+    if (group === 'open' && (!organizationName || options.has(key))) {
+      label = organizationName || '未填寫活動單位'
+    }
+    options.set(key, label)
+  }
 
-watch(availableOrganizationNames, (organizationNames) => {
-  selectedOrganizationNames.value = [...organizationNames]
-}, { immediate: true })
+  return activityGroups
+    .filter(group => group.status === 'open' || showClosedActivities.value)
+    .map(group => ({
+      ...group,
+      options: Array.from(optionsByStatus[group.status], ([key, label]) => ({ key, label })),
+    }))
+})
+
+const selectedActivityCount = computed(() => selectableActivities.value.filter(isActivitySelected).length)
+const allActivitiesSelected = computed(() =>
+  selectedActivityCount.value > 0 && selectedActivityCount.value === selectableActivities.value.length,
+)
+const someActivitiesSelected = computed(() => selectedActivityCount.value > 0 && !allActivitiesSelected.value)
+const activities = computed(() => matchingActivities.value.filter(isActivitySelected))
+const totalPages = computed(() => Math.max(1, Math.ceil(activities.value.length / pageSize)))
+const pagedActivities = computed(() => {
+  const start = (page.value - 1) * pageSize
+  return activities.value.slice(start, start + pageSize)
+})
+
+watch([keyword, showClosedActivities], () => { page.value = 1 }, { flush: 'sync' })
+watch(totalPages, count => { page.value = Math.min(page.value, count) })
 
 const activityStatusLabels: Record<string, string> = {
   draft: '填寫中',
@@ -162,17 +194,40 @@ const activityStatusClasses: Record<string, string> = {
   closed: 'bg-gray-100 text-gray-700 ring-gray-200',
 }
 
-function toggleOrganization(organizationName: string) {
-  if (selectedOrganizationNames.value.includes(organizationName)) {
-    selectedOrganizationNames.value = selectedOrganizationNames.value.filter(name => name !== organizationName)
-    return
-  }
-
-  selectedOrganizationNames.value = [...selectedOrganizationNames.value, organizationName]
+function activityGroup(activity: AssignedActivity): ActivityGroup {
+  return activity.applicationStatus === 'closed' ? 'closed' : 'open'
 }
 
-function toggleAllOrganizations() {
-  selectedOrganizationNames.value = allOrganizationsSelected.value ? [] : [...availableOrganizationNames.value]
+function activitySelectionKey(activity: AssignedActivity) {
+  if (activityGroup(activity) === 'closed') return activity.id
+  return activity.organizationName?.trim() ?? ''
+}
+
+function isOptionSelected(group: ActivityGroup, key: string) {
+  return group === 'closed' ? selectedClosedActivityIds.has(key) : !excludedOpenOrganizations.has(key)
+}
+
+function isActivitySelected(activity: AssignedActivity) {
+  return isOptionSelected(activityGroup(activity), activitySelectionKey(activity))
+}
+
+function setOptionSelected(group: ActivityGroup, key: string, selected: boolean) {
+  const selection = group === 'closed' ? selectedClosedActivityIds : excludedOpenOrganizations
+  if (group === 'closed' ? selected : !selected) selection.add(key)
+  else selection.delete(key)
+}
+
+function toggleActivityOption(group: ActivityGroup, key: string) {
+  setOptionSelected(group, key, !isOptionSelected(group, key))
+  page.value = 1
+}
+
+function toggleAllActivities() {
+  const selected = !allActivitiesSelected.value
+  for (const activity of selectableActivities.value) {
+    setOptionSelected(activityGroup(activity), activitySelectionKey(activity), selected)
+  }
+  page.value = 1
 }
 
 function venueText(activity: AssignedActivity) {
@@ -390,61 +445,80 @@ async function copyMailTemplate() {
         <h1 class="text-2xl font-semibold text-gray-900">被指派活動</h1>
         <span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-3 py-1 text-sm font-semibold text-teal-700 ring-1 ring-teal-100">
           <LucideCalendarCheck class="h-4 w-4" />
-          {{ currentAssignedActivityCount }}
+          {{ selectableActivities.length }}
         </span>
       </div>
       <p class="mt-1 text-sm text-gray-500">查看自己所有被指派的活動資料</p>
     </div>
 
-    <div class="rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
-      <fieldset class="space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <legend class="text-sm font-medium text-gray-700">所有活動</legend>
+    <div class="space-y-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
+        <div class="relative flex-1">
+          <LucideSearch aria-hidden="true" class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <input
+            v-model="keyword"
+            type="search"
+            aria-label="搜尋活動名稱、活動單位、場地或案件編號"
+            placeholder="搜尋活動名稱、活動單位、場地或案件編號"
+            class="w-full rounded-lg border border-gray-200 py-2 pr-3 pl-9 text-sm text-gray-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
+          >
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="inline-flex w-fit cursor-pointer items-center gap-2 text-sm text-gray-700">
+            <input
+              v-model="showClosedActivities"
+              type="checkbox"
+              class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+            >
+            顯示已結案案件
+          </label>
           <label
-            v-if="availableOrganizationNames.length"
             class="flex w-fit cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors"
-            :class="allOrganizationsSelected
+            :class="allActivitiesSelected
               ? 'border-teal-500 bg-teal-50 text-teal-700'
               : 'border-gray-200 text-gray-600 hover:border-gray-300'"
           >
             <input
               type="checkbox"
-              :checked="allOrganizationsSelected"
+              :checked="allActivitiesSelected"
+              :indeterminate="someActivitiesSelected"
+              :disabled="selectableActivities.length === 0"
               class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-              @change="toggleAllOrganizations"
+              @change="toggleAllActivities"
             >
             全選
           </label>
         </div>
+      </div>
 
-        <div v-if="availableOrganizationNames.length === 0" class="rounded-lg border-2 border-dashed border-gray-200 py-6 text-center text-sm text-gray-500">
-          目前沒有可篩選的活動單位
-        </div>
+      <fieldset v-for="group in activityFilters" :key="group.status" class="space-y-2">
+        <legend class="text-sm font-medium text-gray-700">{{ group.label }}</legend>
 
-        <div v-else class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div v-if="group.options.length" class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
           <label
-            v-for="option in availableOrganizationOptions"
-            :key="option.name"
+            v-for="option in group.options"
+            :key="option.key"
             class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors"
-            :class="selectedOrganizationNames.includes(option.name)
+            :class="isOptionSelected(group.status, option.key)
               ? 'border-teal-500 bg-teal-50 text-teal-700'
               : 'border-gray-200 hover:border-gray-300'"
           >
             <input
               type="checkbox"
-              :value="option.name"
-              :checked="selectedOrganizationNames.includes(option.name)"
+              :value="option.key"
+              :checked="isOptionSelected(group.status, option.key)"
               class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-              @change="toggleOrganization(option.name)"
+              @change="toggleActivityOption(group.status, option.key)"
             >
             {{ option.label }}
           </label>
         </div>
+        <p v-else class="text-sm text-gray-500">目前沒有符合條件的活動</p>
       </fieldset>
     </div>
 
     <div class="flex items-center justify-between">
-      <h2 class="text-lg font-semibold text-gray-900">所有被指派活動</h2>
+      <h2 class="text-lg font-semibold text-gray-900">活動清單</h2>
       <span class="text-sm text-gray-500">共 {{ activities.length }} 件</span>
     </div>
 
@@ -456,9 +530,9 @@ async function copyMailTemplate() {
       <LucideLoader2 class="h-8 w-8 animate-spin text-teal-700" />
     </div>
 
-    <div v-else-if="activities.length > 0" class="space-y-4">
+    <div v-else-if="pagedActivities.length" class="space-y-4">
       <div
-        v-for="activity in activities"
+        v-for="activity in pagedActivities"
         :key="activity.id"
         class="rounded-lg border border-gray-200 bg-white shadow-sm"
         :class="activityCardClass(activity)"
@@ -550,6 +624,13 @@ async function copyMailTemplate() {
         </div>
 
       </div>
+
+      <ActivityUnitsPagination
+        :page="page"
+        :total-pages="totalPages"
+        aria-label="被指派活動分頁"
+        @change="page = $event"
+      />
     </div>
 
     <div v-else class="rounded-lg border-2 border-dashed border-gray-200 p-12 text-center">
