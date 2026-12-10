@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import { OPERATIONS_ACTIVITY_SEARCH_API } from '~~/shared/constants/activity-search'
 import { getVenueNames } from '~~/shared/constants/venues'
+import type { FireIsolationPrintActivity } from '~/utils/fireIsolationPrint'
 import type { ApplicationSupplement } from '~~/shared/types/application-supplement'
 import type { CoordinationMeetingRecord } from '~~/shared/types/coordination-meeting'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
@@ -27,7 +28,7 @@ interface ActivityAssignment {
   } | null
 }
 
-interface ActivityDetail extends ApplicationSupplement {
+interface ActivityDetail extends ApplicationSupplement, FireIsolationPrintActivity {
   venueApplicationDates?: Array<{ venueId?: string, venueName?: string, other?: string | null }>
   elseDate?: string | null
   id: string
@@ -52,15 +53,6 @@ interface ActivityDetail extends ApplicationSupplement {
   } | null
   caseProgress?: ActivityCaseProgress
   fireProtectionPlanExempt?: boolean
-  fireIsolation?: {
-    needsFireIsolation?: boolean | null
-    siteManager?: { name?: string | null, phone?: string | null } | null
-    isolationSchedules?: Array<{
-      venueId?: string | null
-      venueName?: string | null
-      periods?: Array<{ startTime?: string | null, endTime?: string | null }> | null
-    }> | null
-  } | null
   attachments?: ActivityAttachment[]
   attachmentsPurged?: boolean
   attachmentsPurgeMessage?: string | null
@@ -294,11 +286,7 @@ function assigneeNames(activityDetail?: ActivityDetail | null) {
         </div>
       </section>
 
-      <FireIsolationSummary
-        :fire-isolation="activity.fireIsolation"
-        :move-in-start-date="activity.moveInStartDate"
-        :move-out-end-date="activity.moveOutEndDate"
-      />
+      <FireIsolationSummary :activity="activity" />
 
       <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
         <h2 class="mb-4 text-base font-semibold text-gray-900">活動進階資訊</h2>

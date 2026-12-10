@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
+import type { FireIsolationPrintActivity } from '~/utils/fireIsolationPrint'
 import type { ApplicationSupplement } from '~~/shared/types/application-supplement'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
 
@@ -18,7 +19,7 @@ interface ActivityAttachment {
   missing?: boolean
 }
 
-interface ActivityDetail extends ApplicationSupplement {
+interface ActivityDetail extends ApplicationSupplement, FireIsolationPrintActivity {
   venueApplicationDates?: Array<{ venueId?: string, venueName?: string, other?: string | null }>
   elseDate?: string | null
   id: string
@@ -55,15 +56,6 @@ interface ActivityDetail extends ApplicationSupplement {
   }>
   caseProgress?: ActivityCaseProgress
   fireProtectionPlanExempt?: boolean
-  fireIsolation?: {
-    needsFireIsolation?: boolean | null
-    siteManager?: { name?: string | null, phone?: string | null } | null
-    isolationSchedules?: Array<{
-      venueId?: string | null
-      venueName?: string | null
-      periods?: Array<{ startTime?: string | null, endTime?: string | null }> | null
-    }> | null
-  } | null
   attachments?: ActivityAttachment[]
   attachmentsPurged?: boolean
   attachmentsPurgeMessage?: string | null
@@ -417,11 +409,7 @@ async function downloadLicensePlates() {
         </div>
       </section>
 
-      <FireIsolationSummary
-        :fire-isolation="activity.fireIsolation"
-        :move-in-start-date="activity.moveInStartDate"
-        :move-out-end-date="activity.moveOutEndDate"
-      />
+      <FireIsolationSummary :activity="activity" />
 
       <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
         <h2 class="mb-4 text-base font-semibold text-gray-900">活動進階資訊</h2>

@@ -1,33 +1,43 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import FireIsolationPrintForm from './FireIsolationPrintForm.vue'
+import { prepareFireIsolationPrint } from '~/utils/fireIsolationPagination'
+import { createFireIsolationPrintForms, type FireIsolationPrintActivity, type FireIsolationPrintFormData } from '~/utils/fireIsolationPrint'
 
-interface FireIsolationPeriod {
-  startTime?: string | null
-  endTime?: string | null
-}
-
-interface FireIsolationSchedule {
-  venueId?: string | null
-  venueName?: string | null
-  periods?: FireIsolationPeriod[] | null
-}
-
-interface FireIsolationData {
-  needsFireIsolation?: boolean | null
-  siteManager?: {
-    name?: string | null
-    phone?: string | null
-  } | null
-  isolationSchedules?: FireIsolationSchedule[] | null
-}
-
-defineProps<{
-  fireIsolation?: FireIsolationData | null
-  moveInStartDate?: string | null
-  moveOutEndDate?: string | null
+const props = defineProps<{
+  activity: FireIsolationPrintActivity
 }>()
 
+const fireIsolation = computed(() => props.activity.fireIsolation)
 const timelineOpen = ref(false)
+const printableForms = computed(() => createFireIsolationPrintForms(props.activity))
+const activePrintForms = shallowRef<FireIsolationPrintFormData[]>([])
+const notificationStore = useNotificationStore()
+const actionButtonClass = 'inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-sm font-medium text-teal-700 transition-colors hover:border-teal-300 hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50'
+
+function clearPrintForms() {
+  activePrintForms.value = []
+}
+
+async function printForm() {
+  if (!printableForms.value.length || activePrintForms.value.length) return
+
+  activePrintForms.value = printableForms.value
+  try {
+    await nextTick()
+    await prepareFireIsolationPrint(document.getElementById('fire-isolation-print-area'))
+    if (activePrintForms.value.length) window.print()
+  } catch {
+    clearPrintForms()
+    notificationStore.add('error', '列印失敗', '無法開啟消防設備隔離申請表的列印畫面，請稍後再試。')
+  }
+}
+
+onMounted(() => window.addEventListener('afterprint', clearPrintForms))
+onBeforeUnmount(() => {
+  window.removeEventListener('afterprint', clearPrintForms)
+  clearPrintForms()
+})
 
 function formatDateTime(value?: string | null) {
   if (!value) return '未填寫'
@@ -38,19 +48,26 @@ function formatDateTime(value?: string | null) {
 
 <template>
   <section class="rounded-lg border border-gray-200 bg-white p-5 shadow-sm">
-    <div class="mb-4 flex items-center justify-between gap-3">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2">
         <LucideShieldCheck class="size-5 text-teal-700" />
         <h2 class="text-base font-semibold text-gray-900">消防隔離申請</h2>
       </div>
-      <button
-        type="button"
-        class="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-sm font-medium text-teal-700 transition-colors hover:border-teal-300 hover:bg-teal-100"
-        @click="timelineOpen = true"
-      >
-        <LucideChartNoAxesGantt class="size-4" />
-        圖表顯示
-      </button>
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" :class="actionButtonClass" @click="timelineOpen = true">
+          <LucideChartNoAxesGantt class="size-4" />
+          圖表顯示
+        </button>
+        <button
+          type="button"
+          :class="actionButtonClass"
+          :disabled="!printableForms.length || activePrintForms.length > 0"
+          @click="printForm"
+        >
+          <LucidePrinter class="size-4" />
+          列印表單
+        </button>
+      </div>
     </div>
 
     <p v-if="fireIsolation?.needsFireIsolation === false" class="text-sm text-gray-600">
@@ -96,9 +113,11 @@ function formatDateTime(value?: string | null) {
     <FireIsolationTimelineModal
       v-if="timelineOpen"
       :schedules="fireIsolation?.isolationSchedules"
-      :start-date="moveInStartDate"
-      :end-date="moveOutEndDate"
+      :start-date="activity.moveInStartDate"
+      :end-date="activity.moveOutEndDate"
       @close="timelineOpen = false"
     />
+
+    <FireIsolationPrintForm v-if="activePrintForms.length" :forms="activePrintForms" />
   </section>
 </template>
