@@ -822,7 +822,7 @@ function closePdfPreview() {
   pdfPreview.value = null
 }
 
-async function openCreateForm(application?: ApprovedApplicationItem) {
+function openCreateForm(application?: ApprovedApplicationItem) {
   if (application) {
     const basicInfo = application.basicInfo
     form.applicationId = application.id
@@ -863,6 +863,10 @@ async function openCreateForm(application?: ApprovedApplicationItem) {
       : attachmentFileIds.map(fileInfoFromId)
     void hydrateAttachmentFiles()
   }
+  return showActivityForm()
+}
+
+async function showActivityForm() {
   if (showCreateForm.value) {
     await nextTick()
     scrollToActivityForm()
@@ -872,7 +876,7 @@ async function openCreateForm(application?: ApprovedApplicationItem) {
 }
 
 function scrollToActivityForm() {
-  if (!showCreateForm.value || !isEditMode.value || !activityForm.value) return
+  if (!showCreateForm.value || !activityForm.value) return
 
   activityForm.value.focus({ preventScroll: true })
   activityForm.value.scrollIntoView({
@@ -888,7 +892,7 @@ function closeCreateForm() {
 function openEmptyForm() {
   if (!canManageActivityUnits.value) return
   resetForm()
-  showCreateForm.value = true
+  return showActivityForm()
 }
 
 function resetForm() {
