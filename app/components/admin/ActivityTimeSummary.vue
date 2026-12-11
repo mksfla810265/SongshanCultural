@@ -33,7 +33,7 @@ interface VenuePeriods {
   periods: ActivityPeriod[]
 }
 
-const props = defineProps<{ basicInfo?: ActivityTimeBasicInfo | null, inline?: boolean, stackStages?: boolean }>()
+const props = defineProps<{ basicInfo?: ActivityTimeBasicInfo | null, inline?: boolean, stackStages?: boolean, showSingleVenue?: boolean }>()
 const titleId = useId()
 
 const storedPeriods = computed(() => {
@@ -92,9 +92,12 @@ const venues = computed(() => {
   return [...groups.values()]
 })
 
-const singlePeriod = computed(() => venues.value.length === 1 && venues.value[0]?.periods.length === 1
-  ? venues.value[0].periods[0]
-  : undefined)
+const singleVenueSummary = computed(() => {
+  if (venues.value.length !== 1) return
+
+  const [venue] = venues.value
+  if (props.showSingleVenue || venue?.periods.length === 1) return venue
+})
 
 const inlineVenues = computed<VenuePeriods[]>(() => {
   if (storedPeriods.value.length) {
@@ -172,14 +175,20 @@ const showNotes = computed(() => inlineVenues.value.some(venue => venue.periods.
     </table>
   </div>
 
-  <dl v-else-if="!props.inline && singlePeriod" class="grid w-fit max-w-full grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm leading-5">
-    <template v-for="stage in stages" :key="stage.key">
-      <dt class="whitespace-nowrap font-medium text-gray-500">{{ stage.label }}</dt>
-      <dd class="min-w-0 break-words tabular-nums text-gray-800">
-        {{ dateRangeText(singlePeriod[stage.key]) }}
-      </dd>
-    </template>
-  </dl>
+  <div v-else-if="!props.inline && singleVenueSummary" class="space-y-1">
+    <p v-if="props.showSingleVenue" class="break-words text-sm font-semibold text-gray-900">{{ singleVenueSummary.name }}</p>
+    <div v-for="(period, index) in singleVenueSummary.periods" :key="index" class="space-y-1">
+      <p v-if="singleVenueSummary.periods.length > 1" class="text-xs font-medium text-gray-600">時段 {{ index + 1 }}</p>
+      <dl class="grid w-fit max-w-full grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm leading-5">
+        <template v-for="stage in stages" :key="stage.key">
+          <dt class="whitespace-nowrap font-medium text-gray-500">{{ stage.label }}</dt>
+          <dd class="min-w-0 break-words tabular-nums text-gray-800">
+            {{ dateRangeText(period[stage.key]) }}
+          </dd>
+        </template>
+      </dl>
+    </div>
+  </div>
 
   <PopoverRoot v-else-if="!props.inline && venues.length">
     <PopoverTrigger as-child>

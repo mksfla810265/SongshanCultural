@@ -1266,7 +1266,7 @@ async function deleteActivityUnit() {
             </div>
             <div>
               <dt class="text-xs text-gray-500">活動時間</dt>
-              <dd class="mt-1"><ActivityTimeSummary :basic-info="application.basicInfo" /></dd>
+              <dd class="mt-1"><ActivityTimeSummary :basic-info="application.basicInfo" show-single-venue /></dd>
             </div>
             <div>
               <dt class="text-xs text-gray-500">建檔日期</dt>
@@ -1300,7 +1300,7 @@ async function deleteActivityUnit() {
                 {{ statusLabels[application.status] ?? application.status }}
               </td>
               <td class="px-4 py-3">
-                <ActivityTimeSummary :basic-info="application.basicInfo" />
+                <ActivityTimeSummary :basic-info="application.basicInfo" show-single-venue />
               </td>
               <td class="whitespace-nowrap px-4 py-3 text-sm text-gray-700">
                 {{ formatFiledDate(application.filedAt) }}
