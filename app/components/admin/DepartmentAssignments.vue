@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
 import { inlineApiErrorMessage } from '~/utils/apiError'
 import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 import {
@@ -65,6 +66,9 @@ const currentYear = today.getFullYear()
 const currentMonth = today.getMonth() + 1
 const filterMode = ref<'all' | 'unassigned' | 'assignees'>('all')
 const selectedAssigneeIds = ref<string[]>([])
+const keyword = ref('')
+const page = ref(1)
+const pageSize = 10
 const statisticsModal = ref<'month' | 'year' | null>(null)
 const selectedYear = ref(currentYear)
 const activeAssignment = ref<AssignmentItem | null>(null)
@@ -104,6 +108,26 @@ const visibleAssignments = computed(() => {
 
   return items
 })
+
+const searchQuery = computed(() => keyword.value.trim().toLowerCase())
+const matchingAssignments = computed(() => {
+  const query = searchQuery.value
+  if (!query) return visibleAssignments.value
+
+  return visibleAssignments.value.filter(item =>
+    [item.activityName, item.organizationName, `#${item.id}`]
+      .some(value => value?.toLowerCase().includes(query)),
+  )
+})
+
+const totalPages = computed(() => Math.max(1, Math.ceil(matchingAssignments.value.length / pageSize)))
+const pagedAssignments = computed(() => {
+  const start = (page.value - 1) * pageSize
+  return matchingAssignments.value.slice(start, start + pageSize)
+})
+
+watch([keyword, filterMode, selectedAssigneeIds], () => { page.value = 1 }, { flush: 'sync' })
+watch(totalPages, count => { page.value = Math.min(page.value, count) })
 
 const availableYears = computed(() => {
   const years = new Set<number>([currentYear])
@@ -428,33 +452,45 @@ async function saveAssignment() {
       </button>
     </div>
 
-    <section class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5" aria-labelledby="assignment-filter-title">
-      <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <h2 id="assignment-filter-title" class="text-sm font-semibold text-gray-900">案件篩選</h2>
-          <p class="mt-1 text-xs text-gray-500">可查看全部、未指派，或同時篩選多位維運人員。</p>
+    <section class="@container rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:px-4" aria-labelledby="assignment-filter-title">
+      <div class="flex flex-col gap-3 @2xl:flex-row @2xl:items-center">
+        <div class="flex min-w-0 flex-1 flex-col gap-2 @md:flex-row @md:items-center @md:gap-3">
+          <h2 id="assignment-filter-title" class="shrink-0 text-sm font-semibold text-gray-900">案件篩選</h2>
+          <div class="relative min-w-0 flex-1 @2xl:max-w-sm">
+            <LucideSearch class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
+            <input
+              v-model="keyword"
+              type="search"
+              aria-label="搜尋活動名稱、活動單位或案件編號"
+              placeholder="搜尋活動名稱、活動單位或案件編號"
+              class="h-10 w-full rounded-lg border border-gray-200 bg-gray-50/70 pl-9 pr-3 text-sm text-gray-900 focus:border-teal-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-100"
+            >
+          </div>
         </div>
-        <div class="grid grid-cols-3 rounded-lg bg-gray-100 p-1 sm:inline-grid">
+        <div class="grid shrink-0 grid-cols-3 gap-1 rounded-lg bg-gray-100 p-1 @md:w-fit">
           <button
             type="button"
-            class="rounded-md px-3 py-2 text-sm font-medium transition"
+            class="min-h-8 rounded-md px-1 text-xs font-medium tabular-nums transition @xs:px-3 @xs:text-sm"
             :class="filterMode === 'all' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'"
+            :aria-pressed="filterMode === 'all'"
             @click="setFilterMode('all')"
           >
             全部（{{ assignments?.length || 0 }}）
           </button>
           <button
             type="button"
-            class="rounded-md px-3 py-2 text-sm font-medium transition"
+            class="min-h-8 rounded-md px-1 text-xs font-medium tabular-nums transition @xs:px-3 @xs:text-sm"
             :class="filterMode === 'unassigned' ? 'bg-white text-amber-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'"
+            :aria-pressed="filterMode === 'unassigned'"
             @click="setFilterMode('unassigned')"
           >
             未指派（{{ unassignedCount }}）
           </button>
           <button
             type="button"
-            class="rounded-md px-3 py-2 text-sm font-medium transition"
+            class="min-h-8 rounded-md px-1 text-xs font-medium transition @xs:px-3 @xs:text-sm"
             :class="filterMode === 'assignees' ? 'bg-white text-teal-700 shadow-sm' : 'text-gray-600 hover:text-gray-900'"
+            :aria-pressed="filterMode === 'assignees'"
             @click="setFilterMode('assignees')"
           >
             指定人員
@@ -515,7 +551,7 @@ async function saveAssignment() {
             </td>
           </tr>
         </tbody>
-        <tbody v-for="item in visibleAssignments" :key="item.id">
+        <tbody v-for="item in pagedAssignments" :key="item.id">
           <tr class="transition-colors hover:bg-gray-50/70">
             <td class="px-2 py-4 align-middle sm:px-4">
               <p class="break-words text-sm font-semibold text-gray-900">{{ item.activityName || '未命名活動' }}</p>
@@ -634,17 +670,25 @@ async function saveAssignment() {
             </td>
           </tr>
         </tbody>
-        <tbody v-if="status !== 'pending' && visibleAssignments.length === 0">
+        <tbody v-if="status !== 'pending' && matchingAssignments.length === 0">
           <tr>
             <td colspan="5" class="px-4 py-12 text-center">
               <LucideClipboardList class="mx-auto h-10 w-10 text-gray-300" />
               <p class="mt-3 text-sm text-gray-500">
-                {{ filterMode === 'all' ? '目前沒有可指派活動' : '沒有符合篩選條件的活動' }}
+                {{ filterMode === 'all' && !searchQuery ? '目前沒有可指派活動' : '沒有符合篩選條件的活動' }}
               </p>
             </td>
           </tr>
         </tbody>
       </table>
+
+      <ActivityUnitsPagination
+        :page="page"
+        :total-pages="totalPages"
+        :disabled="status === 'pending'"
+        aria-label="活動指派清單分頁"
+        @change="page = $event"
+      />
     </div>
 
     <Teleport to="body">
