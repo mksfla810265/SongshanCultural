@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
-import { formatCalendarDateRange } from '~~/shared/utils/date'
+import { formatActivityDateRange } from '~/utils/activityDateRange'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
 import { doorAccessDayPeriodLabels, doorAccessPeriods, extraDoorAccessStageLabel, formatDoorAccessStageLabel, type DoorAccessApplicationPeriods } from '~/utils/doorAccess'
 import { preparePrintAssets } from '~/utils/printAssets'
@@ -780,7 +780,7 @@ onBeforeUnmount(() => {
                 <div v-for="stage in period.stages" :key="stage.key" class="flex min-w-0 items-baseline gap-2">
                   <dt class="shrink-0 font-medium text-gray-500">{{ stage.label }}</dt>
                   <dd class="min-w-0 text-gray-700">
-                    <span v-for="range in stage.ranges" :key="range.start" class="block">{{ formatCalendarDateRange(range.start, range.end) }}</span>
+                    <span v-for="range in stage.ranges" :key="range.start" class="block">{{ formatActivityDateRange(range.start, range.end) }}</span>
                     <span v-if="stage.ranges.length === 0">—</span>
                   </dd>
                 </div>
@@ -1297,7 +1297,7 @@ onBeforeUnmount(() => {
             <template v-for="period in venuePeriods.get(venue.venueId)" :key="period.number">
               <p v-if="(venuePeriods.get(venue.venueId)?.length ?? 0) > 1"><strong>時段 {{ period.number }}</strong></p>
               <div class="door-access-print-dates">
-                <p v-for="stage in period.stages" :key="stage.key">{{ stage.label }} {{ stage.ranges.map(range => formatCalendarDateRange(range.start, range.end)).join('、') || '—' }}</p>
+                <p v-for="stage in period.stages" :key="stage.key">{{ stage.label }} {{ stage.ranges.map(range => formatActivityDateRange(range.start, range.end)).join('、') || '—' }}</p>
               </div>
             </template>
           </div>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { INDOOR_VENUES, OUTDOOR_VENUES, VENUES } from '~~/shared/constants/venues'
 import type { BusinessVerifyRequest, BusinessVerifyResponse, BusinessVerifyVenueDates } from '~~/shared/types'
-import { formatCalendarDateRange } from '~~/shared/utils/date'
+import { formatActivityDateRange } from '~/utils/activityDateRange'
 import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
 import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
@@ -9,6 +9,7 @@ import { resolveFileInfo } from '~/utils/fileInfo'
 import DateRangePicker from '~/components/form/DateRangePicker.vue'
 import { useBusinessActivityUnits, type BusinessActivityFilters } from '~/composables/useBusinessActivityUnits'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
+import { isParkClosureDate } from '~/utils/parkClosure'
 
 definePageMeta({ layout: 'admin' })
 
@@ -206,7 +207,7 @@ function displayText(value?: string | null) {
 }
 
 function formatDateRange(range: DateRange) {
-  return formatCalendarDateRange(range.start, range.end)
+  return formatActivityDateRange(range.start, range.end)
 }
 
 function formatFileSize(bytes?: number) {
@@ -410,7 +411,10 @@ function clearVenueStage(venueId: string, index: number, stage: VenueDateStage) 
 }
 
 function hasBlankDatesBetween(previousEnd: string, nextStart: string) {
-  return Boolean(previousEnd && nextStart && nextStart > addDays(previousEnd, 1))
+  if (!previousEnd || !nextStart) return false
+  const nextDate = addDays(previousEnd, 1)
+  const nextOpenDate = isParkClosureDate(nextDate) ? addDays(nextDate, 1) : nextDate
+  return nextStart > nextOpenDate
 }
 
 function clearAdjacentVenueStagesAfterSelection(venueId: string, index: number, stage: VenueDateStage): VenueDateStage[] {
@@ -469,7 +473,11 @@ function hasLocalVenueConflict(venueId: string, index: number, stage: VenueDateS
 
     return (['moveIn', 'activity', 'moveOut'] as VenueDateStage[]).some((otherStage) => {
       const range = dates[otherStage]
-      return Boolean(range.start && range.end && target.start <= range.end && range.start <= target.end)
+      if (!range.start || !range.end) return false
+
+      const overlapStart = target.start > range.start ? target.start : range.start
+      const overlapEnd = target.end < range.end ? target.end : range.end
+      return overlapStart < overlapEnd || (overlapStart === overlapEnd && !isParkClosureDate(overlapStart))
     })
   })
 }
@@ -662,7 +670,7 @@ function confirmRepeatVenueDateEntry() {
 
   const entries = form.venueApplicationDates[venueId]
   const latest = entries[entries.length - 1]
-  form.venueApplicationDates[venueId] = [...entries, {
+  const repeatedDates: VenueApplicationDates = {
     clientKey: createVenueDateClientKey(),
     venueId,
     venueName: latest.venueName || getVenueName(venueId),
@@ -679,7 +687,14 @@ function confirmRepeatVenueDateEntry() {
       end: addDays(latest.moveOut.end, days),
     },
     other: '',
-  }]
+  }
+  if ([repeatedDates.moveIn, repeatedDates.activity, repeatedDates.moveOut].some(
+    (range) => isParkClosureDate(range.start) || isParkClosureDate(range.end),
+  )) {
+    repeatDaysError.value = '除夕休園，請調整天數，讓各時段的起訖日避開除夕。'
+    return
+  }
+  form.venueApplicationDates[venueId] = [...entries, repeatedDates]
   closeRepeatVenueDateModal()
 }
 
@@ -1760,6 +1775,7 @@ async function deleteActivityUnit() {
                       <DateRangePicker
                         :model-value="dateEntry.moveIn"
                         v-bind="getVenueStageLimits(dateEntry, 'moveIn')"
+                        block-park-closure
                         required
                         @update:model-value="updateVenueDateRange(venue.id, dateIndex, 'moveIn', $event)"
                         @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
@@ -1772,6 +1788,7 @@ async function deleteActivityUnit() {
                       <DateRangePicker
                         :model-value="dateEntry.activity"
                         v-bind="getVenueStageLimits(dateEntry, 'activity')"
+                        block-park-closure
                         required
                         @update:model-value="updateVenueDateRange(venue.id, dateIndex, 'activity', $event)"
                         @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"
@@ -1784,6 +1801,7 @@ async function deleteActivityUnit() {
                       <DateRangePicker
                         :model-value="dateEntry.moveOut"
                         v-bind="getVenueStageLimits(dateEntry, 'moveOut')"
+                        block-park-closure
                         required
                         @update:model-value="updateVenueDateRange(venue.id, dateIndex, 'moveOut', $event)"
                         @focus="rememberVenueDateSnapshot(venue.id, dateIndex)"

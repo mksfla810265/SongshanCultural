@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import dayjs, { type Dayjs } from 'dayjs'
 import { onKeyStroke } from '@vueuse/core'
+import { isParkClosureDate } from '~/utils/parkClosure'
+import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 
 defineOptions({ inheritAttrs: false })
 
@@ -17,6 +19,7 @@ const props = withDefaults(
     startMax?: string
     endMin?: string
     endMax?: string
+    blockParkClosure?: boolean
     required?: boolean
     disabled?: boolean
   }>(),
@@ -53,7 +56,10 @@ const selectingEnd = computed(() => Boolean(normalizedRange.value.start && !norm
 const displayedMonths = computed(() => [visibleMonth.value, visibleMonth.value.add(1, 'month')])
 const displayValue = computed(() => {
   const { start, end } = normalizedRange.value
-  if (start && end) return `${displayDate(start)} ～ ${displayDate(end)}`
+  if (start && end) {
+    const closure = props.blockParkClosure ? parkClosureDateSuffix(start, end) : ''
+    return `${displayDate(start)} ～ ${displayDate(end)}${closure}`
+  }
   if (start) return `${displayDate(start)} ～ 選擇訖日`
   return '選擇日期區間'
 })
@@ -102,10 +108,15 @@ function isValidEnd(value: string, start = normalizedRange.value.start) {
 }
 
 function canSelectDate(date: Dayjs) {
+  if (isClosedDate(date)) return false
   const value = date.format('YYYY-MM-DD')
   if (!selectingEnd.value) return isValidStart(value)
 
   return isValidEnd(value) || isValidStart(value)
+}
+
+function isClosedDate(date: Dayjs) {
+  return props.blockParkClosure && isParkClosureDate(date.format('YYYY-MM-DD'))
 }
 
 function isRangeStart(date: Dayjs) {
@@ -281,24 +292,29 @@ watch(() => props.disabled, (disabled) => {
                   v-for="(date, dayIndex) in calendarDays(month)"
                   :key="date?.format('YYYY-MM-DD') ?? `${month.format('YYYY-MM')}-blank-${dayIndex}`"
                   class="relative flex h-10 items-center justify-center"
-                  :class="date && isInRange(date) ? 'bg-teal-100' : ''"
+                  :class="date && !isClosedDate(date) && isInRange(date) ? 'bg-teal-100' : ''"
                 >
                   <button
                     v-if="date"
                     type="button"
                     :disabled="!canSelectDate(date)"
-                    class="relative z-10 flex h-9 w-9 items-center justify-center rounded-full text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-teal-300 disabled:cursor-not-allowed disabled:text-gray-300"
-                    :class="[
-                      isRangeStart(date) || isRangeEnd(date)
-                        ? 'bg-teal-700 text-white shadow-sm hover:bg-teal-800 disabled:text-white'
-                        : canSelectDate(date)
-                          ? 'text-gray-800 hover:bg-teal-50 hover:text-teal-800'
-                          : '',
-                    ]"
-                    :aria-label="date.format('YYYY 年 M 月 D 日')"
+                    class="relative z-10 flex h-9 w-9 items-center justify-center text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-teal-300 disabled:cursor-not-allowed"
+                    :class="isClosedDate(date)
+                      ? 'flex-col gap-0.5 rounded-md bg-red-50 leading-none text-red-700'
+                      : [
+                        'rounded-full',
+                        isRangeStart(date) || isRangeEnd(date)
+                          ? 'bg-teal-700 text-white shadow-sm hover:bg-teal-800'
+                          : canSelectDate(date)
+                            ? 'text-gray-800 hover:bg-teal-50 hover:text-teal-800'
+                            : 'text-gray-300',
+                      ]"
+                    :aria-label="`${date.format('YYYY 年 M 月 D 日')}${isClosedDate(date) ? ' 除夕休園' : ''}`"
+                    :title="isClosedDate(date) ? '除夕休園' : undefined"
                     @click="selectDate(date)"
                   >
                     {{ date.format('D') }}
+                    <span v-if="isClosedDate(date)" class="text-[10px]">除夕</span>
                   </button>
                 </div>
               </div>

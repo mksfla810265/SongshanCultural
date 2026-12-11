@@ -6,6 +6,7 @@ import type { Role } from '~~/shared/constants/roles'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
 import { handleCaseClosureLockedError, inlineApiErrorMessage } from '~/utils/apiError'
 import { activityContactText, type ActivityListContacts } from '~/utils/activityContacts'
+import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 
 definePageMeta({ layout: 'admin' })
 
@@ -603,15 +604,15 @@ async function copyMailTemplate() {
         <div class="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <span class="text-xs text-gray-400">進場日期</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.moveInStartDate || '-' }} ~ {{ activity.moveInEndDate || '-' }}</p>
+            <p class="text-sm font-medium text-gray-700">{{ activity.moveInStartDate || '-' }} ~ {{ activity.moveInEndDate || '-' }}{{ parkClosureDateSuffix(activity.moveInStartDate, activity.moveInEndDate) }}</p>
           </div>
           <div>
             <span class="text-xs text-gray-400">活動日期</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.activityStartDate || '-' }} ~ {{ activity.activityEndDate || '-' }}</p>
+            <p class="text-sm font-medium text-gray-700">{{ activity.activityStartDate || '-' }} ~ {{ activity.activityEndDate || '-' }}{{ parkClosureDateSuffix(activity.activityStartDate, activity.activityEndDate) }}</p>
           </div>
           <div>
             <span class="text-xs text-gray-400">撤場日期</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.moveOutStartDate || '-' }} ~ {{ activity.moveOutEndDate || '-' }}</p>
+            <p class="text-sm font-medium text-gray-700">{{ activity.moveOutStartDate || '-' }} ~ {{ activity.moveOutEndDate || '-' }}{{ parkClosureDateSuffix(activity.moveOutStartDate, activity.moveOutEndDate) }}</p>
           </div>
           <div>
             <span class="text-xs text-gray-400">主要聯絡人</span>

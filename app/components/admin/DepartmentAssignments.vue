@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { inlineApiErrorMessage } from '~/utils/apiError'
+import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 import {
   DEPARTMENT_LABELS,
   ROLE_LABELS,
@@ -215,7 +216,7 @@ const isRemovingAssignment = computed(() =>
 
 function formatDateRange(start?: string | null, end?: string | null) {
   if (!start && !end) return '-'
-  return `${start || '-'} ～ ${end || '-'}`
+  return `${start || '-'} ～ ${end || '-'}${parkClosureDateSuffix(start, end)}`
 }
 
 function assignmentDateItems(item: AssignmentItem) {

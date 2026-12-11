@@ -9,6 +9,7 @@ import {
   isFireProtectionPlanExempt,
 } from '~~/shared/utils/fire-protection-progress'
 import type { FileInfo } from '~/components/form/FileUpload.vue'
+import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 import { resolveFileInfo } from '~/utils/fileInfo'
 
 definePageMeta({ layout: 'applicant' })
@@ -136,9 +137,10 @@ function normalizeDateRange(start: unknown, end: unknown): DateRange {
 }
 
 function formatDateRange({ start, end }: DateRange) {
-  if (start && end) return `${start} ~ ${end}`
-  if (start) return `${start} ~`
-  if (end) return `~ ${end}`
+  const closure = parkClosureDateSuffix(start, end)
+  if (start && end) return `${start} ~ ${end}${closure}`
+  if (start) return `${start} ~${closure}`
+  if (end) return `~ ${end}${closure}`
   return '-'
 }
 

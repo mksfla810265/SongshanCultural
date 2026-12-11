@@ -4,6 +4,7 @@ import { buildDeviceEstimates, type DeviceEstimate } from '~~/shared/utils/power
 import { areFireIsolationSchedulesComplete } from '~~/shared/utils/fire-isolation-progress'
 import { isFireProtectionPlanExempt } from '~~/shared/utils/fire-protection-progress'
 import { vehicleRuleKeys } from '~~/shared/utils/vehicle-progress'
+import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 import {
   requiresVenueLayoutSafetyChecklist,
   venueLayoutSafetyChecklistKeys,
@@ -254,7 +255,8 @@ function formatDateRange(range: unknown) {
   const start = formatDate(range.start)
   const end = formatDate(range.end)
   if (!start && !end) return '—'
-  return start === end || !end ? start : `${start} 至 ${end}`
+  const dateRange = start === end || !end ? start : `${start} 至 ${end}`
+  return `${dateRange}${parkClosureDateSuffix(start, end)}`
 }
 
 function formatUsagePeriods(_value: unknown, context: PreviewFieldContext) {

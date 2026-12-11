@@ -2,6 +2,7 @@
 import dayjs from 'dayjs'
 import ActivityDateNavigator from '~/components/admin/ActivityDateNavigator.vue'
 import { activityContactText, type ActivityListContacts } from '~/utils/activityContacts'
+import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 import { OPERATIONS_ACTIVITY_SEARCH_API } from '~~/shared/constants/activity-search'
 import { getVenueNames } from '~~/shared/constants/venues'
 import type { Role } from '~~/shared/constants/roles'
@@ -284,15 +285,15 @@ function assigneeNames(activity: VenueOpsActivity) {
         <div class="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <span class="text-xs text-gray-400">進場日期</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.moveInStartDate || '-' }} ~ {{ activity.moveInEndDate || '-' }}</p>
+            <p class="text-sm font-medium text-gray-700">{{ activity.moveInStartDate || '-' }} ~ {{ activity.moveInEndDate || '-' }}{{ parkClosureDateSuffix(activity.moveInStartDate, activity.moveInEndDate) }}</p>
           </div>
           <div>
             <span class="text-xs text-gray-400">活動日期</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.activityStartDate || '-' }} ~ {{ activity.activityEndDate || '-' }}</p>
+            <p class="text-sm font-medium text-gray-700">{{ activity.activityStartDate || '-' }} ~ {{ activity.activityEndDate || '-' }}{{ parkClosureDateSuffix(activity.activityStartDate, activity.activityEndDate) }}</p>
           </div>
           <div>
             <span class="text-xs text-gray-400">撤場日期</span>
-            <p class="text-sm font-medium text-gray-700">{{ activity.moveOutStartDate || '-' }} ~ {{ activity.moveOutEndDate || '-' }}</p>
+            <p class="text-sm font-medium text-gray-700">{{ activity.moveOutStartDate || '-' }} ~ {{ activity.moveOutEndDate || '-' }}{{ parkClosureDateSuffix(activity.moveOutStartDate, activity.moveOutEndDate) }}</p>
           </div>
           <div>
             <span class="text-xs text-gray-400">使用場地</span>

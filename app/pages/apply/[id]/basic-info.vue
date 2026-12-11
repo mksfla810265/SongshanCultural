@@ -5,6 +5,7 @@ import { basicInfoSchema, type BasicInfoForm } from '~~/shared/schemas'
 import { VENUES } from '~~/shared/constants/venues'
 import { calculateBasicInfoCompletionPercent } from '~~/shared/utils/basic-info-progress'
 import { normalizeDateInput } from '~~/shared/utils/date'
+import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 
 definePageMeta({ layout: 'applicant' })
 
@@ -276,9 +277,10 @@ function displayText(value?: string | null) {
 }
 
 function formatDateRange(start?: string | null, end?: string | null) {
-  if (start && end) return `${start} ~ ${end}`
-  if (start) return `${start} ~`
-  if (end) return `~ ${end}`
+  const closure = parkClosureDateSuffix(start, end)
+  if (start && end) return `${start} ~ ${end}${closure}`
+  if (start) return `${start} ~${closure}`
+  if (end) return `~ ${end}${closure}`
   return '-'
 }
 

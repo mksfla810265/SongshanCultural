@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import dayjs from 'dayjs'
 import { getVenueNames } from '~~/shared/constants/venues'
+import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 import type { FireIsolationPrintActivity } from '~/utils/fireIsolationPrint'
 import type { ApplicationSupplement } from '~~/shared/types/application-supplement'
 import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '~~/shared/utils/activity-case-progress'
@@ -183,7 +184,7 @@ function routeDate(value: unknown) {
 
 function dateRange(start?: string, end?: string) {
   if (!start && !end) return '-'
-  return `${start || '-'} ~ ${end || '-'}`
+  return `${start || '-'} ~ ${end || '-'}${parkClosureDateSuffix(start, end)}`
 }
 
 function formatDateTime(value?: string | null) {

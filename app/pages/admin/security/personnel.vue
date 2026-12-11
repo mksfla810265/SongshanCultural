@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import ActivityDateNavigator from '~/components/admin/ActivityDateNavigator.vue'
+import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 import { getVenueNames } from '~~/shared/constants/venues'
 import type { CoordinationMeetingRecord } from '~~/shared/types/coordination-meeting'
 
@@ -133,7 +134,7 @@ function toggleAllOrganizations() {
 
 function dateRange(start?: string | null, end?: string | null) {
   if (!start && !end) return '-'
-  return `${start || '-'} ~ ${end || '-'}`
+  return `${start || '-'} ~ ${end || '-'}${parkClosureDateSuffix(start, end)}`
 }
 
 function venueText(activity: SecurityPersonnelActivity) {

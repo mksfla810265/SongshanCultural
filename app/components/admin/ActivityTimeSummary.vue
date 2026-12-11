@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { PopoverClose, PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'radix-vue'
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
-import { formatCalendarDateRange } from '~~/shared/utils/date'
+import { formatActivityDateRange } from '~/utils/activityDateRange'
 
 const stages = [
   { key: 'moveIn', label: '進場' },
@@ -59,7 +59,7 @@ function venueLabel(id: string, name?: string | null) {
 }
 
 function dateRangeText(range?: DateRange | null) {
-  return formatCalendarDateRange(
+  return formatActivityDateRange(
     typeof range?.start === 'string' ? range.start : undefined,
     typeof range?.end === 'string' ? range.end : undefined,
   )

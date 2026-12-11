@@ -1,6 +1,7 @@
 ﻿<script setup lang="ts">
 import { OPERATIONS_ACTIVITY_SEARCH_API } from '~~/shared/constants/activity-search'
 import { getVenueNames } from '~~/shared/constants/venues'
+import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 import type { FireIsolationPrintActivity } from '~/utils/fireIsolationPrint'
 import type { ApplicationSupplement } from '~~/shared/types/application-supplement'
 import type { CoordinationMeetingRecord } from '~~/shared/types/coordination-meeting'
@@ -117,7 +118,7 @@ const personnelRows = computed(() => {
 
 function dateRange(start?: string, end?: string) {
   if (!start && !end) return '-'
-  return `${start || '-'} ~ ${end || '-'}`
+  return `${start || '-'} ~ ${end || '-'}${parkClosureDateSuffix(start, end)}`
 }
 
 function formatSize(bytes?: number) {

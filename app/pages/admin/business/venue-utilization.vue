@@ -40,6 +40,8 @@ interface VenueUtilizationResponse {
 }
 
 const now = new Date()
+const minYear = 2000
+const maxYear = 2100
 const periodType = ref<PeriodType>('month')
 const selectedMonth = ref(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
 const selectedYear = ref(now.getFullYear())
@@ -63,6 +65,12 @@ const { data, status, error, refresh } = useFetch<VenueUtilizationResponse>(
   '/api/admin/business/venue-utilization',
   { query: requestQuery },
 )
+
+const isLoadingYear = computed(() => {
+  const period = data.value?.period
+  return periodType.value === 'year' && status.value === 'pending'
+    && (period?.type !== 'year' || period.year !== selectedYear.value)
+})
 
 const filteredVenues = computed(() => {
   const search = keyword.value.trim().toLocaleLowerCase()
@@ -108,6 +116,10 @@ function setPeriodType(type: PeriodType) {
   periodType.value = type
 }
 
+function shiftYear(direction: -1 | 1) {
+  selectedYear.value = Math.min(maxYear, Math.max(minYear, selectedYear.value + direction))
+}
+
 function applySelectedMonth(month: string) {
   selectedMonth.value = month
   monthPickerOpen.value = false
@@ -137,7 +149,7 @@ function areaVenueNames(area: VenueAreaUtilizationItem) {
         <p class="text-sm font-medium text-teal-700">業務統計</p>
         <h1 class="mt-1 text-2xl font-bold text-gray-900">場地使用率</h1>
         <p class="mt-2 text-sm text-gray-500">
-          同一場地同日只計一次；區域使用率依實體場地容量日計算。
+          同一場地同日只計一次。除夕休園日自使用天數及統計基準天數扣除。
         </p>
       </div>
       <button
@@ -154,8 +166,10 @@ function areaVenueNames(area: VenueAreaUtilizationItem) {
     <section class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
       <div class="flex flex-col gap-4 sm:flex-row sm:items-end">
         <div>
-          <label class="mb-2 block text-xs font-semibold uppercase tracking-wide text-gray-500">統計週期</label>
-          <div class="inline-flex rounded-lg bg-gray-100 p-1">
+          <p class="mb-2 flex min-h-6 items-center text-xs font-semibold uppercase tracking-wide text-gray-500">
+            統計週期
+          </p>
+          <div class="flex h-11 w-fit rounded-lg bg-gray-100 p-1">
             <button
               type="button"
               class="rounded-md px-4 py-2 text-sm font-medium transition"
@@ -175,31 +189,50 @@ function areaVenueNames(area: VenueAreaUtilizationItem) {
           </div>
         </div>
 
-        <div class="w-full sm:w-52">
-          <label class="mb-2 block text-xs font-semibold uppercase tracking-wide text-gray-500">
-            {{ periodType === 'month' ? '選擇月份' : '選擇年份' }}
-          </label>
+        <div v-if="periodType === 'month'" class="w-full sm:w-52">
+          <p class="mb-2 flex min-h-6 items-center text-xs font-semibold uppercase tracking-wide text-gray-500">
+            選擇月份
+          </p>
           <button
-            v-if="periodType === 'month'"
             type="button"
-            class="flex w-full items-center justify-between gap-3 rounded-lg border border-gray-300 bg-white px-3 py-2 text-left text-sm text-gray-800 outline-none hover:border-teal-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
+            class="flex h-11 w-full items-center justify-between gap-3 rounded-lg border border-gray-300 bg-white px-3 py-2 text-left text-sm text-gray-800 outline-none hover:border-teal-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
             aria-haspopup="dialog"
             :aria-expanded="monthPickerOpen"
             @click="monthPickerOpen = true"
           >
-            <span class="flex items-center gap-2">
-              <LucideCalendarMonths class="h-4 w-4 text-gray-400" />
-              {{ selectedMonthLabel }}
-            </span>
+            <span>{{ selectedMonthLabel }}</span>
             <LucideChevronDown class="h-4 w-4 text-gray-400" />
           </button>
+        </div>
+
+        <div v-else class="w-full sm:w-52" role="group" aria-labelledby="venue-utilization-year-label">
+          <div class="mb-2 flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <label id="venue-utilization-year-label" for="venue-utilization-year" class="font-semibold text-gray-600">
+              選擇年份
+            </label>
+            <button
+              type="button"
+              class="rounded px-1.5 py-1 font-semibold text-teal-700 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50"
+              :disabled="selectedYear <= minYear"
+              @click="shiftYear(-1)"
+            >
+              往前一年
+            </button>
+            <button
+              type="button"
+              class="rounded px-1.5 py-1 font-semibold text-teal-700 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50"
+              :disabled="selectedYear >= maxYear"
+              @click="shiftYear(1)"
+            >
+              往後一年
+            </button>
+          </div>
           <input
-            v-else
-            v-model.number="selectedYear"
-            type="number"
-            min="2000"
-            max="2100"
-            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
+            id="venue-utilization-year"
+            type="text"
+            :value="selectedYear"
+            disabled
+            class="block h-11 w-full rounded-lg border border-gray-300 bg-gray-100 px-3 py-2 text-sm tabular-nums text-gray-600"
           >
         </div>
 
@@ -208,6 +241,15 @@ function areaVenueNames(area: VenueAreaUtilizationItem) {
 
     <div v-if="error" class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
       {{ errorMessage }}
+    </div>
+
+    <div
+      v-else-if="isLoadingYear"
+      class="flex min-h-40 items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white p-4 text-sm text-gray-500 shadow-sm"
+      role="status"
+    >
+      <LucideLoaderCircle class="h-4 w-4 animate-spin" aria-hidden="true" />
+      正在載入 {{ selectedYear }} 年的場地使用率…
     </div>
 
     <template v-else>
@@ -235,7 +277,7 @@ function areaVenueNames(area: VenueAreaUtilizationItem) {
 
           <article class="p-5">
             <div class="flex items-center justify-between">
-              <p class="text-sm font-medium text-gray-500">統計基準天數</p>
+              <p class="text-sm font-medium text-gray-500">統計區間開園天數</p>
               <span class="rounded-lg bg-blue-50 p-2 text-blue-700"><LucideCalendarRange class="h-5 w-5" /></span>
             </div>
             <p class="mt-2 text-2xl font-bold text-gray-900">{{ data?.period.totalDays ?? '—' }}<span class="ml-1 text-base font-semibold text-gray-400">天</span></p>
