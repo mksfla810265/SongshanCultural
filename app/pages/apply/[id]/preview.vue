@@ -347,7 +347,7 @@ function formatEquipment(value: unknown) {
   return value.map((item, index) => {
     if (!isRecord(item)) return ''
     const notes = hasText(item.notes) ? `｜備註：${item.notes.trim()}` : ''
-    return `${index + 1}. ${String(item.name ?? '—')}｜${item.quantity ?? '—'} 件｜${item.wattage ?? '—'} W｜${item.voltage ?? '—'} V${notes}`
+    return `${index + 1}. ${String(item.name ?? '—')}｜${item.quantity ?? '—'} 件｜單台 ${item.wattage ?? '—'} W｜${item.voltage ?? '—'} V${notes}`
   }).filter(Boolean).join('\n')
 }
 

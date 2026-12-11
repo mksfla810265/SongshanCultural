@@ -397,7 +397,7 @@ function getIncompleteEquipmentFields(item: {
 
   if (!item.name?.trim()) fields.push('設備名稱')
   if (!isPositiveInteger(item.quantity)) fields.push('數量')
-  if (!isPositiveNumber(item.wattage)) fields.push('瓦數')
+  if (!isPositiveNumber(item.wattage)) fields.push('單台瓦數')
   if (!isPositiveNumber(item.voltage)) fields.push('支援電壓')
 
   return fields
@@ -983,9 +983,9 @@ const onSubmit = handleSubmit(
                     <tr class="border-b border-gray-200 text-left text-gray-600">
                       <th class="min-w-40 pb-2 pr-2 font-medium">設備名稱 <span class="text-error">*</span></th>
                       <th class="w-24 pb-2 pr-2 font-medium">數量 <span class="text-error">*</span></th>
-                      <th class="w-32 pb-2 pr-2 font-medium">瓦數（W） <span class="text-error">*</span></th>
+                      <th class="w-32 pb-2 pr-2 font-medium">單台瓦數（W） <span class="text-error">*</span></th>
                       <th class="w-36 pb-2 pr-2 font-medium">支援電壓（V） <span class="text-error">*</span></th>
-                      <th class="w-32 pb-2 pr-2 font-medium">安培數（A）</th>
+                      <th class="w-32 pb-2 pr-2 font-medium">本項總安培（A）</th>
                       <th class="w-10 pb-2"></th>
                     </tr>
                   </thead>
@@ -1020,7 +1020,7 @@ const onSubmit = handleSubmit(
                             min="0.01"
                             step="0.01"
                             class="w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:border-teal-500 focus:outline-none"
-                            placeholder="瓦數(W)"
+                            placeholder="單台瓦數"
                           />
                         </td>
                         <td class="pt-3 pr-2">

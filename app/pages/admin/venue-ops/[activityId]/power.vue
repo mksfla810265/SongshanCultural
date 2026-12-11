@@ -1004,10 +1004,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
                 <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50">
                   <LucidePlugZap class="h-5 w-5 text-orange-700" />
                 </span>
-                <div>
-                  <h2 class="font-bold text-slate-900">自備器材規格清單</h2>
-                  <p class="mt-0.5 text-xs text-slate-500">活動單位自備的器材規格</p>
-                </div>
+                <h2 class="font-bold text-slate-900">自備器材規格清單</h2>
               </div>
               <p v-if="smallEquipment.length" class="shrink-0 text-sm font-medium text-slate-500">
                 清單總安培數
@@ -1022,9 +1019,9 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
                     <tr>
                       <th class="px-4 py-3 font-semibold">設備名稱</th>
                       <th class="px-4 py-3 font-semibold">數量</th>
-                      <th class="px-4 py-3 font-semibold">瓦數</th>
+                      <th class="px-4 py-3 font-semibold">單台瓦數</th>
                       <th class="px-4 py-3 font-semibold">支援電壓</th>
-                      <th class="px-4 py-3 font-semibold">安培數</th>
+                      <th class="px-4 py-3 font-semibold">本項總安培</th>
                       <th class="px-4 py-3 font-semibold">備註</th>
                     </tr>
                   </thead>

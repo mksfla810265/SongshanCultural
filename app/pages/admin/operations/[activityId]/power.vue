@@ -413,12 +413,9 @@ const completedSignatureCount = computed(() => [
 
           <div class="rounded-xl border border-slate-200">
             <div class="flex flex-col gap-2 border-b border-slate-100 bg-slate-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 class="font-semibold text-slate-900">自備器材規格清單</h3>
-                <p class="mt-0.5 text-xs text-slate-500">活動單位填寫的設備名稱、數量與電力規格</p>
-              </div>
+              <h3 class="font-semibold text-slate-900">自備器材規格清單</h3>
               <p v-if="smallEquipment.length" class="text-sm font-semibold text-teal-700">
-                總安培數 {{ formatAmps(smallEquipmentTotalAmps) }} A
+                清單總安培數 {{ formatAmps(smallEquipmentTotalAmps) }} A
               </p>
             </div>
             <div v-if="smallEquipment.length" class="overflow-x-auto">
@@ -427,9 +424,9 @@ const completedSignatureCount = computed(() => [
                   <tr>
                     <th class="px-4 py-3 font-semibold">設備名稱</th>
                     <th class="px-4 py-3 font-semibold">數量</th>
-                    <th class="px-4 py-3 font-semibold">瓦數</th>
-                    <th class="px-4 py-3 font-semibold">電壓</th>
-                    <th class="px-4 py-3 font-semibold">安培數</th>
+                    <th class="px-4 py-3 font-semibold">單台瓦數</th>
+                    <th class="px-4 py-3 font-semibold">支援電壓</th>
+                    <th class="px-4 py-3 font-semibold">本項總安培</th>
                     <th class="px-4 py-3 font-semibold">備註</th>
                   </tr>
                 </thead>
