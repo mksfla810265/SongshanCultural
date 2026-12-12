@@ -365,6 +365,7 @@ function formatDateTime(value?: string | null) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value.replace('T', ' ').slice(0, 16)
   return new Intl.DateTimeFormat('zh-TW', {
+    timeZone: 'Asia/Taipei',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -676,7 +677,13 @@ async function openPhoto(photo: FileInfo) {
               :disabled="isReadOnly"
               fluid
             />
-            <p v-if="!isReadOnly && !activeForm.signatures.applicant" class="mt-2 flex items-center gap-1.5 text-xs text-red-600">
+            <p v-if="activeForm.signatures.applicant" class="mt-2 text-xs text-gray-500">
+              簽署時間：<time v-if="activeForm.signatureSavedAt.applicant" :datetime="activeForm.signatureSavedAt.applicant">
+                {{ formatDateTime(activeForm.signatureSavedAt.applicant) }}
+              </time>
+              <template v-else>未記錄</template>
+            </p>
+            <p v-else-if="!isReadOnly" class="mt-2 flex items-center gap-1.5 text-xs text-red-600">
               <LucideCircleAlert class="h-3.5 w-3.5" />
               請完成申請單位簽名
             </p>
@@ -690,7 +697,13 @@ async function openPhoto(photo: FileInfo) {
               :disabled="isReadOnly"
               fluid
             />
-            <p v-if="!isReadOnly && !activeForm.signatures.venueOps" class="mt-2 flex items-center gap-1.5 text-xs text-red-600">
+            <p v-if="activeForm.signatures.venueOps" class="mt-2 text-xs text-gray-500">
+              簽署時間：<time v-if="activeForm.signatureSavedAt.venueOps" :datetime="activeForm.signatureSavedAt.venueOps">
+                {{ formatDateTime(activeForm.signatureSavedAt.venueOps) }}
+              </time>
+              <template v-else>未記錄</template>
+            </p>
+            <p v-else-if="!isReadOnly" class="mt-2 flex items-center gap-1.5 text-xs text-red-600">
               <LucideCircleAlert class="h-3.5 w-3.5" />
               請完成場務簽名
             </p>

@@ -18,7 +18,72 @@ interface DoorAccessDate {
   isExtra: boolean
 }
 
+interface DoorAccessTimeDraft {
+  actualEntryDate: string | null
+  actualExitDate: string | null
+  actualEntryTime: string | null
+  actualExitTime: string | null
+}
+
+export interface DoorAccessTimes extends DoorAccessTimeDraft {
+  date: string
+  scheduledEntryTime: string
+  scheduledExitTime: string
+  notEntered: boolean
+}
+
+export interface CaseClosureDoorAccessRecord extends DoorAccessDate, DoorAccessTimes {
+  venueId: string
+  weekday: string
+  stageLabel: string
+  notEnteredReason: string | null
+}
+
 export type DoorAccessApplicationPeriods = BusinessVerifyVenueDates[] | BusinessVerifyVenueDates | null
+
+export function formatDoorAccessDate(value?: string | null) {
+  return value ? value.slice(0, 10).replaceAll('-', '/') : '—'
+}
+
+export function hasSavedTimes(row: DoorAccessTimes) {
+  return Boolean(!row.notEntered && row.actualEntryTime && row.actualExitTime)
+}
+
+export function isOutsideScheduledTime(row: DoorAccessTimes, draft?: DoorAccessTimeDraft) {
+  const actualEntryTime = draft?.actualEntryTime ?? row.actualEntryTime
+  const actualExitTime = draft?.actualExitTime ?? row.actualExitTime
+  if (!actualEntryTime || !actualExitTime || (row.notEntered && !draft)) return false
+
+  const actualEntryDate = draft?.actualEntryDate ?? row.actualEntryDate ?? row.date
+  const actualExitDate = draft?.actualExitDate ?? row.actualExitDate ?? row.date
+  return `${actualEntryDate} ${actualEntryTime}` < `${row.date} ${row.scheduledEntryTime}`
+    || `${actualExitDate} ${actualExitTime}` > `${row.date} ${row.scheduledExitTime}`
+}
+
+export function doorAccessTimeStatus(row: DoorAccessTimes) {
+  if (row.notEntered) return { label: '未進場', color: 'bg-amber-100 text-amber-800' }
+  if (!hasSavedTimes(row)) return { label: '待填時間', color: 'bg-gray-100 text-gray-600' }
+  if (isOutsideScheduledTime(row)) return { label: '實際時段與原申請不符', color: 'bg-rose-100 text-rose-700' }
+  return { label: '時段符合', color: 'bg-teal-50 text-teal-700' }
+}
+
+export function formatDoorAccessSignatureStatus(row: DoorAccessTimes, signedCount: number, total: number) {
+  if (signedCount === total) return '簽名已完成'
+  if (signedCount > 0) return `簽名 ${signedCount}/${total}`
+  return row.notEntered || hasSavedTimes(row) ? '待簽名' : '尚未簽名'
+}
+
+export function actualTimeLabel(row: DoorAccessTimes) {
+  if (row.notEntered) return '—'
+  if (!row.actualEntryTime && !row.actualExitTime) return '尚未登錄'
+  const entryDate = row.actualEntryDate ?? row.date
+  const exitDate = row.actualExitDate ?? row.date
+  if (entryDate === row.date && exitDate === row.date) return `${row.actualEntryTime || '—'}–${row.actualExitTime || '—'}`
+
+  const entry = row.actualEntryTime ? `${formatDoorAccessDate(entryDate)} ${row.actualEntryTime}` : '—'
+  const exit = row.actualExitTime ? `${formatDoorAccessDate(exitDate)} ${row.actualExitTime}` : '—'
+  return `${entry} － ${exit}`
+}
 
 function summarizeDoorAccessDates(rows: DoorAccessDate[]) {
   const scheduledRows = rows.filter(row => !row.isExtra)

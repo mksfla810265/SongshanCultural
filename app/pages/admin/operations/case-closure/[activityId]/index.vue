@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
+import CaseClosureDoorAccessTable from '~/components/admin/CaseClosureDoorAccessTable.vue'
 import CaseClosureTransitionDialog from '~/components/admin/CaseClosureTransitionDialog.vue'
 import ChargeTotalsCards from '~/components/admin/ChargeTotalsCards.vue'
 import {
@@ -14,7 +15,8 @@ import {
   type ClosureTransitionTarget,
   type LegacyClosureStatus,
 } from '~/utils/caseClosure'
-import { prepareCaseClosureIntro } from '~/utils/caseClosurePrint'
+import { formatCaseClosurePrintNumber, prepareCaseClosureIntro } from '~/utils/caseClosurePrint'
+import type { CaseClosureDoorAccessRecord } from '~/utils/doorAccess'
 import { preparePrintAssets } from '~/utils/printAssets'
 import { formatTwd } from '~~/shared/utils/currency'
 import { formatPowerSignedAt } from '~~/shared/utils/power-signatures'
@@ -37,6 +39,8 @@ type CaseSummaryItem = {
   signature?: string | null
   signatureSavedAt?: string | null
   signatures?: { label: string; signature: string | null; savedAt?: string | null }[]
+  doorAccess?: CaseClosureDoorAccessRecord
+  photoFileIds?: string[]
   fields: CaseSummaryField[]
 }
 
@@ -141,6 +145,7 @@ const printGarbageBagAmount = computed(() => {
 const sectionIcons: Record<string, string> = {
   handover: 'LucideClipboardCheck',
   power: 'LucideZap',
+  doorAccess: 'LucideDoorOpen',
   safety: 'LucideShieldCheck',
   equipment: 'LucidePackage',
   charges: 'LucideReceipt',
@@ -225,6 +230,10 @@ function displayFieldValue(value: string): string {
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)
     ? formatDateTime(value)
     : value
+}
+
+function summaryPhotoUrl(fileId: string) {
+  return `/api/files/${encodeURIComponent(fileId)}/view`
 }
 
 function historyIcon(action: string) {
@@ -429,8 +438,13 @@ async function printClosureRecord() {
                   </div>
                 </dl>
               </div>
+              <CaseClosureDoorAccessTable
+                v-if="section.key === 'doorAccess' && section.items[0]?.doorAccess"
+                :items="section.items"
+                :application-periods="caseData.venueApplicationDates"
+              />
               <div
-                v-if="section.items.length"
+                v-else-if="section.items.length"
                 class="grid gap-3"
                 :class="section.key === 'power' ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3' : 'xl:grid-cols-2'"
               >
@@ -519,6 +533,27 @@ async function printClosureRecord() {
                         <time v-if="signature.savedAt" :datetime="signature.savedAt">{{ section.key === 'power' ? formatPowerSignedAt(signature.savedAt) : formatDateTime(signature.savedAt) }}</time>
                         <span v-else>未記錄</span>
                       </p>
+                    </div>
+                  </div>
+
+                  <div v-if="item.photoFileIds?.length" class="mt-4 border-t border-gray-100 pt-3">
+                    <h4 class="mb-2 text-sm font-medium text-gray-700">{{ section.key === 'safety' ? '檢查照片' : '異常照片' }}</h4>
+                    <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      <a
+                        v-for="(fileId, index) in item.photoFileIds"
+                        :key="fileId"
+                        :href="summaryPhotoUrl(fileId)"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="block overflow-hidden rounded-lg border border-gray-200 bg-gray-50 hover:border-teal-400 focus-visible:outline-2 focus-visible:outline-teal-500"
+                      >
+                        <img
+                          :src="summaryPhotoUrl(fileId)"
+                          :alt="`${item.title}照片 ${index + 1}`"
+                          class="aspect-[4/3] w-full object-contain"
+                          loading="lazy"
+                        >
+                      </a>
                     </div>
                   </div>
                 </article>
@@ -643,8 +678,18 @@ async function printClosureRecord() {
         <div data-print-intro-source>
           <div data-print-intro-details>
             <header>
-              <h1>活動結案紀錄</h1>
-              <p>案件編號：{{ printRecord.activity.id }}</p>
+              <img
+                class="print-header-logo"
+                src="/images/songshan-cultural-park-logo.jpg"
+                alt="松山文創園區"
+                width="600"
+                height="247"
+                loading="eager"
+              >
+              <div>
+                <h1>活動結案紀錄</h1>
+                <p>案件編號：{{ formatCaseClosurePrintNumber(printRecord.activity.id) }}</p>
+              </div>
             </header>
 
             <section class="print-activity-section">
@@ -694,7 +739,13 @@ async function printClosureRecord() {
               </div>
             </dl>
 
-            <table v-if="section.key === 'meetings' && section.items.length" class="print-table print-meeting-table">
+            <CaseClosureDoorAccessTable
+              v-if="section.key === 'doorAccess' && section.items[0]?.doorAccess"
+              :items="section.items"
+              :application-periods="printRecord.activity.venueApplicationDates"
+              print
+            />
+            <table v-else-if="section.key === 'meetings' && section.items.length" class="print-table print-meeting-table">
               <thead>
                 <tr><th>場次</th><th>會議時間</th><th>建立人員</th><th>簽署狀態</th><th>會議紀錄</th></tr>
               </thead>
@@ -710,7 +761,12 @@ async function printClosureRecord() {
             </table>
 
             <template v-else>
-              <article v-for="item in section.items" :key="item.id" class="print-summary-item">
+              <article
+                v-for="item in section.items"
+                :key="item.id"
+                class="print-summary-item"
+                :class="{ 'print-summary-item-with-photos': item.photoFileIds?.length }"
+              >
                 <h3>{{ item.title }} <span>{{ item.status }}</span></h3>
                 <p v-if="section.key !== 'handover' && item.occurredAt" class="print-summary-meta">
                   <time :datetime="item.occurredAt">{{ formatDateTime(item.occurredAt) }}</time>
@@ -752,6 +808,19 @@ async function printClosureRecord() {
                       </p>
                     </template>
                     <p v-else class="print-summary-meta">尚未簽名</p>
+                  </div>
+                </div>
+
+                <div v-if="item.photoFileIds?.length" class="print-summary-photos">
+                  <h4>{{ section.key === 'safety' ? '檢查照片' : '異常照片' }}</h4>
+                  <div class="print-summary-photo-grid">
+                    <img
+                      v-for="(fileId, index) in item.photoFileIds"
+                      :key="fileId"
+                      :src="summaryPhotoUrl(fileId)"
+                      :alt="`${item.title}照片 ${index + 1}`"
+                      loading="eager"
+                    >
                   </div>
                 </div>
               </article>
@@ -872,10 +941,20 @@ async function printClosureRecord() {
 }
 
 #case-closure-print-area header {
+  display: grid;
+  grid-template-columns: 30mm minmax(0, 1fr) 30mm;
+  align-items: start;
+  column-gap: 4mm;
   margin-bottom: 8mm;
   border-bottom: 2px solid #0f766e;
   padding-bottom: 4mm;
   text-align: center;
+}
+
+#case-closure-print-area .print-header-logo {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 #case-closure-print-area h1 {
@@ -920,6 +999,11 @@ async function printClosureRecord() {
   page-break-inside: avoid;
 }
 
+#case-closure-print-area .print-summary-item-with-photos {
+  page-break-inside: auto;
+  break-inside: auto;
+}
+
 #case-closure-print-area .print-summary-item h3 {
   margin: 0;
   font-weight: 700;
@@ -953,6 +1037,37 @@ async function printClosureRecord() {
   gap: 3mm;
   max-width: 124mm;
   margin-top: 2mm;
+}
+
+#case-closure-print-area .print-summary-item-with-photos .print-summary-signatures {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+#case-closure-print-area .print-summary-photos {
+  margin-top: 3mm;
+}
+
+#case-closure-print-area .print-summary-photos h4 {
+  margin: 0 0 1mm;
+  font-weight: 700;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+
+#case-closure-print-area .print-summary-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2mm;
+}
+
+#case-closure-print-area .print-summary-photo-grid img {
+  width: 100%;
+  height: 45mm;
+  border: 0.25mm solid #d1d5db;
+  object-fit: contain;
+  page-break-inside: avoid;
+  break-inside: avoid;
 }
 
 #case-closure-print-area .print-summary-signature-image {
@@ -1095,6 +1210,32 @@ async function printClosureRecord() {
 
 #case-closure-print-area .print-meeting-table th:nth-child(2) {
   width: 28%;
+}
+
+#case-closure-print-area .print-door-access-venue + .print-door-access-venue {
+  margin-top: 3mm;
+}
+
+#case-closure-print-area .print-door-access-caption {
+  padding-bottom: 1mm;
+  text-align: left;
+  font-weight: 700;
+  break-after: avoid;
+}
+
+#case-closure-print-area .print-door-access-table th,
+#case-closure-print-area .print-door-access-table td {
+  padding: 1.2mm;
+}
+
+#case-closure-print-area .print-door-access-table th:nth-child(3) {
+  width: 25%;
+}
+
+#case-closure-print-area .print-door-access-signature {
+  width: 100%;
+  height: 10mm;
+  object-fit: contain;
 }
 
 #case-closure-print-area .print-history-table th:nth-child(1),

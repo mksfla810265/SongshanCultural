@@ -1,3 +1,20 @@
+export function formatCaseClosurePrintNumber(activityId: string): string {
+  // FNV-1a gives the same case a stable prefix every time it is printed.
+  let hash = 2166136261
+  for (const character of activityId) {
+    hash = Math.imul(hash ^ character.charCodeAt(0), 16777619)
+  }
+
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+  const base = alphabet.length
+  const code = (hash >>> 0) % (base ** 3)
+  const prefix = alphabet.charAt(Math.floor(code / (base ** 2)))
+    + alphabet.charAt(Math.floor(code / base) % base)
+    + alphabet.charAt(code % base)
+
+  return `${prefix}-${activityId.padStart(6, '0')}`
+}
+
 type IntroPage = {
   sheet: HTMLDivElement
   content: HTMLDivElement

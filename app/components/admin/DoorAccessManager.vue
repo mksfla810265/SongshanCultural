@@ -2,7 +2,19 @@
 import { OPERATIONS_ACTIVITY_SEARCH_API, type ActivitySearchPath } from '~~/shared/constants/activity-search'
 import { formatActivityDateRange } from '~/utils/activityDateRange'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
-import { doorAccessDayPeriodLabels, doorAccessPeriods, extraDoorAccessStageLabel, formatDoorAccessStageLabel, type DoorAccessApplicationPeriods } from '~/utils/doorAccess'
+import {
+  actualTimeLabel,
+  doorAccessDayPeriodLabels,
+  doorAccessPeriods,
+  doorAccessTimeStatus,
+  extraDoorAccessStageLabel,
+  formatDoorAccessDate as formatDate,
+  formatDoorAccessSignatureStatus,
+  formatDoorAccessStageLabel,
+  hasSavedTimes,
+  isOutsideScheduledTime,
+  type DoorAccessApplicationPeriods,
+} from '~/utils/doorAccess'
 import { preparePrintAssets } from '~/utils/printAssets'
 
 type SignatureKey = 'applicant' | 'venueAcceptance'
@@ -268,49 +280,16 @@ function closeEntryModal() {
   if (entry) nextTick(() => document.getElementById(entryRowDomId(entry.venueId, entry.date))?.focus())
 }
 
-function hasSavedTimes(row: DoorAccessRow) {
-  return Boolean(!row.notEntered && row.actualEntryTime && row.actualExitTime)
-}
-
-function isOutsideScheduledTime(row: DoorAccessRow, draft?: TimeDraft) {
-  const actualEntryTime = draft?.actualEntryTime ?? row.actualEntryTime
-  const actualExitTime = draft?.actualExitTime ?? row.actualExitTime
-  if (!actualEntryTime || !actualExitTime || (row.notEntered && !draft)) return false
-
-  const actualEntryDate = draft?.actualEntryDate ?? row.actualEntryDate ?? row.date
-  const actualExitDate = draft?.actualExitDate ?? row.actualExitDate ?? row.date
-  return `${actualEntryDate} ${actualEntryTime}` < `${row.date} ${row.scheduledEntryTime}`
-    || `${actualExitDate} ${actualExitTime}` > `${row.date} ${row.scheduledExitTime}`
-}
-
 function savedSignatureCount(row: DoorAccessRow) {
   return signatureUnits.filter(unit => row.signatureSaved[unit.key]).length
 }
 
 function signatureStatusLabel(row: DoorAccessRow) {
-  const signedCount = savedSignatureCount(row)
-  if (signedCount === signatureUnits.length) return '簽名已完成'
-  if (signedCount > 0) return `簽名 ${signedCount}/${signatureUnits.length}`
-  return row.notEntered || hasSavedTimes(row) ? '待簽名' : '尚未簽名'
+  return formatDoorAccessSignatureStatus(row, savedSignatureCount(row), signatureUnits.length)
 }
 
 function entryStatusLabel(row: DoorAccessRow) {
-  if (row.notEntered) return `未進場，${signatureStatusLabel(row)}`
-  if (!hasSavedTimes(row)) return `待填時間，${signatureStatusLabel(row)}`
-  if (isOutsideScheduledTime(row)) return `實際時段與原申請不符，${signatureStatusLabel(row)}`
-  return `時段符合，${signatureStatusLabel(row)}`
-}
-
-function actualTimeLabel(row: DoorAccessRow) {
-  if (row.notEntered) return '—'
-  if (!row.actualEntryTime && !row.actualExitTime) return '尚未登錄'
-  const entryDate = row.actualEntryDate ?? row.date
-  const exitDate = row.actualExitDate ?? row.date
-  if (entryDate === row.date && exitDate === row.date) return `${row.actualEntryTime || '—'}–${row.actualExitTime || '—'}`
-
-  const entry = row.actualEntryTime ? `${formatDate(entryDate)} ${row.actualEntryTime}` : '—'
-  const exit = row.actualExitTime ? `${formatDate(exitDate)} ${row.actualExitTime}` : '—'
-  return `${entry} － ${exit}`
+  return `${doorAccessTimeStatus(row).label}，${signatureStatusLabel(row)}`
 }
 
 function rowStageLabels(venueId: string, row: DoorAccessRow) {
@@ -608,10 +587,6 @@ async function confirmDelete() {
   }
 }
 
-function formatDate(value?: string | null) {
-  return value ? value.slice(0, 10).replaceAll('-', '/') : '—'
-}
-
 function formatShortDate(value: string) {
   const [, month, day] = value.split('-')
   return `${Number(month)}-${Number(day)}`
@@ -861,15 +836,13 @@ onBeforeUnmount(() => {
                     <span class="grid min-h-14 flex-1 grid-rows-2 content-center justify-items-start gap-1 sm:justify-items-end">
                       <span
                         class="row-start-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold"
-                        :class="row.notEntered ? 'bg-amber-100 text-amber-800' : !hasSavedTimes(row)
-                          ? 'bg-gray-100 text-gray-600'
-                          : isOutsideScheduledTime(row) ? 'bg-rose-100 text-rose-700' : 'bg-teal-50 text-teal-700'"
+                        :class="doorAccessTimeStatus(row).color"
                       >
                         <span
                           class="h-2 w-2 rounded-full"
                           :class="row.notEntered ? 'bg-amber-500' : !hasSavedTimes(row) ? 'bg-gray-400' : isOutsideScheduledTime(row) ? 'bg-rose-500' : 'bg-teal-500'"
                         />
-                        {{ row.notEntered ? '未進場' : !hasSavedTimes(row) ? '待填時間' : isOutsideScheduledTime(row) ? '實際時段與原申請不符' : '時段符合' }}
+                        {{ doorAccessTimeStatus(row).label }}
                       </span>
                       <span
                         class="row-start-2 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold"

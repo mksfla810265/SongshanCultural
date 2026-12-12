@@ -8,12 +8,10 @@ import {
   caseClosurePersonnel,
   closureStatusColors,
   closureStatusLabels,
-  normalizeClosureStatus,
   type CaseClosureActivityInfo,
   type CaseClosurePersonnel,
   type ClosureStatus,
   type ClosureTransitionTarget,
-  type LegacyClosureStatus,
 } from '~/utils/caseClosure'
 import { getVenueNames } from '~~/shared/constants/venues'
 
@@ -21,16 +19,11 @@ definePageMeta({ layout: 'admin' })
 
 interface CaseClosureActivity extends CaseClosurePersonnel, CaseClosureActivityInfo {
   id: string
-  applicationStatus: string
   activityName?: string
   organizationName?: string
   closureDueDate?: string
-  closureStatus?: ClosureStatus | LegacyClosureStatus
+  closureStatus: ClosureStatus
   allowedClosureTransitions?: ClosureStatus[]
-  canReopen?: boolean
-  reopenUntil?: string | null
-  reopenState?: 'not-closed' | 'reopenable' | 'expired'
-  approvalChain?: Array<{ role?: string, approved?: boolean }>
 }
 
 const statusFilter = ref<'all' | ClosureStatus>('all')
@@ -38,15 +31,10 @@ const keyword = ref('')
 const page = ref(1)
 const pageSize = 10
 const authStore = useAuthStore()
-const userRoles = computed(() => authStore.roles)
-const currentUserId = computed(() => authStore.userId)
-const canViewAllActivities = computed(() =>
-  userRoles.value.includes('admin') || userRoles.value.includes('operations_manager'),
-)
 
 const { data: activities, status, error, refresh } = useFetch<CaseClosureActivity[]>('/api/admin/operations/case-closure', {
-  query: computed(() => statusFilter.value === 'all' ? {} : { status: statusFilter.value }),
-  watch: [statusFilter],
+  key: computed(() => `case-closure:${authStore.userId}:${authStore.roles.join(',')}:${statusFilter.value}`),
+  query: computed(() => ({ status: statusFilter.value })),
   default: () => [],
 })
 
@@ -57,50 +45,17 @@ const filterOptions: Array<{ value: 'all' | Exclude<ClosureStatus, 'pending'>, l
   { value: 'completed', label: closureStatusLabels.completed },
 ]
 
-const approvalStatusMap: Record<string, ClosureStatus> = {
-  operations: 'review-handler',
-  ops: 'review-handler',
-  accounting: 'review-manager',
-  executive: 'review-manager',
-  final: 'review-manager',
-}
-
-const visibleActivities = computed(() => {
-  const approvedActivities = (activities.value || []).filter(activity => activity.applicationStatus === 'approved')
-  if (canViewAllActivities.value) return approvedActivities
-
-  return approvedActivities.filter((activity) => {
-    const assigneeIds = [
-      activity.assignment?.assignee?.id,
-      ...(activity.assignments || []).map(assignment => assignment.assignee?.id),
-    ].filter(Boolean)
-
-    return assigneeIds.includes(currentUserId.value || '')
-  })
-})
-
-const normalizedActivities = computed(() =>
-  visibleActivities.value.map(activity => ({
-    ...activity,
-    id: String(activity.id || ''),
-    closureStatus: resolveActivityStatus(activity),
-  })),
-)
-
-const sortedActivities = computed(() => normalizedActivities.value
+const sortedActivities = computed(() => (activities.value ?? [])
   .map(activity => ({ activity, moveOutDate: latestMoveOutDate(activity) }))
   .sort((left, right) => right.moveOutDate.localeCompare(left.moveOutDate))
   .map(({ activity }) => activity))
 
 const filteredActivities = computed(() => {
   const query = keyword.value.trim().toLowerCase()
-
-  return sortedActivities.value.filter((activity) => {
-    if (statusFilter.value !== 'all' && activity.closureStatus !== statusFilter.value) return false
-
-    return !query || [activity.activityName, activity.organizationName, venueText(activity)]
-      .some(value => value?.toLowerCase().includes(query))
-  })
+  return sortedActivities.value.filter(activity =>
+    !query || [activity.activityName, activity.organizationName, venueText(activity)]
+      .some(value => value?.toLowerCase().includes(query)),
+  )
 })
 
 const totalPages = computed(() => Math.max(1, Math.ceil(filteredActivities.value.length / pageSize)))
@@ -126,23 +81,6 @@ function latestMoveOutDate(activity: CaseClosureActivity) {
     || latestVenueDate('start') || calendarSortKey(activity.moveOutStartDate)
 }
 
-function resolveActivityStatus(activity: CaseClosureActivity): ClosureStatus {
-  const status = normalizeClosureStatus(activity.closureStatus)
-  if (status) return status
-
-  const approvalChain = Array.isArray(activity.approvalChain) ? activity.approvalChain : []
-  if (approvalChain.length === 0) {
-    return 'pending'
-  }
-
-  const firstPending = approvalChain.find(item => item?.approved !== true)
-  if (!firstPending) {
-    return 'completed'
-  }
-
-  return approvalStatusMap[firstPending.role || ''] ?? 'pending'
-}
-
 function venueText(activity: CaseClosureActivity) {
   const names = getVenueNames(activity.venueIds || [])
   if (names.length) return names.join('、')
@@ -159,10 +97,7 @@ const selectedActivity = ref<ClosureTransitionTarget | null>(null)
 
 <template>
   <div class="space-y-6">
-    <div>
-      <h1 class="text-2xl font-semibold text-gray-900">結案作業</h1>
-      <p class="mt-1 text-sm text-gray-500">僅顯示申請狀態為「已核准」的活動。</p>
-    </div>
+    <h1 class="text-2xl font-semibold text-gray-900">結案作業</h1>
 
     <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
       <div class="flex flex-wrap gap-2">
