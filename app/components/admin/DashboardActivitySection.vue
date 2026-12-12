@@ -1,24 +1,21 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
 import ActivityDateNavigator from '~/components/admin/ActivityDateNavigator.vue'
-import { VENUES } from '~~/shared/constants/venues'
+import ActivityStatusBadge from '~/components/admin/ActivityStatusBadge.vue'
+import { formatActivityDateRange } from '~/utils/activityDateRange'
+import { getVenueById } from '~~/shared/constants/venues'
+import type { DailyActivityOverview } from '~~/shared/types'
 
-interface DailyOverviewActivity {
-  id: string
-  activityName: string
-  organizationName: string
-}
-
-interface DailyOverview {
-  date: string
-  venues: Record<string, DailyOverviewActivity[]>
-}
+const stages = [
+  { key: 'moveIn', label: '進場' },
+  { key: 'activity', label: '活動' },
+  { key: 'moveOut', label: '撤場' },
+] as const
 
 const props = withDefaults(defineProps<{
   title: string
-  description: string
+  scope: 'all' | 'assigned'
   selectedDate: string
-  overview?: DailyOverview | null
+  overview?: DailyActivityOverview | null
   status: string
   error?: unknown
   activityCountLabel?: string
@@ -40,51 +37,63 @@ const selectedDateModel = computed({
   set: value => emit('update:selectedDate', value),
 })
 
-const venuesWithActivities = computed(() => VENUES
-  .map(venue => ({
-    ...venue,
-    activities: props.overview?.venues?.[venue.id] || [],
-  }))
-  .filter(venue => venue.activities.length > 0))
+const activities = computed(() => props.overview?.activities ?? [])
+const visibleDateRange = shallowRef<{ startDate: string, endDate: string }>()
 
-const activityCount = computed(() => new Set(
-  venuesWithActivities.value
-    .flatMap(venue => venue.activities)
-    .map(activity => activity.id),
-).size)
+const { data: countOverview, refresh: refreshCounts } = useFetch<{ counts: Record<string, number> }>('/api/admin/daily', {
+  key: `admin-dashboard-calendar-counts-${props.scope}`,
+  query: computed(() => ({
+    ...visibleDateRange.value,
+    scope: props.scope,
+    groupBy: 'activity',
+    summaryOnly: 1,
+  })),
+  immediate: false,
+  watch: false,
+})
 
-const selectedDateLabel = computed(() => dayjs(props.selectedDate).format('YYYY/MM/DD'))
+const activityCounts = computed(() => countOverview.value?.counts ?? {})
+
+function setVisibleDateRange(range: { startDate: string, endDate: string }) {
+  if (range.startDate === visibleDateRange.value?.startDate && range.endDate === visibleDateRange.value.endDate) return
+  visibleDateRange.value = range
+  void refreshCounts()
+}
+
+function refresh() {
+  emit('refresh')
+  if (visibleDateRange.value) void refreshCounts()
+}
 </script>
 
 <template>
   <section class="mb-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-    <div class="flex flex-col gap-4 border-b border-gray-100 px-5 py-5 sm:flex-row sm:items-start sm:justify-between lg:px-6">
+    <div class="space-y-4 border-b border-gray-100 px-5 py-5 lg:px-6">
       <div class="flex items-center gap-3">
         <div class="rounded-lg bg-indigo-50 p-2">
-          <LucideListChecks class="h-5 w-5 text-indigo-700" />
+          <LucideListChecks class="h-5 w-5 text-indigo-700" aria-hidden="true" />
         </div>
-        <div>
-          <h2 class="text-lg font-semibold text-gray-900">{{ title }}</h2>
-          <p class="text-sm text-gray-500">{{ selectedDateLabel }} {{ description }}</p>
-        </div>
+        <h2 class="text-lg font-semibold text-gray-900">{{ title }}</h2>
       </div>
       <ActivityDateNavigator
         v-model="selectedDateModel"
-        :visible-day-count="3"
-        :show-counts="false"
+        :counts="activityCounts"
+        :visible-day-count="7"
+        :mobile-visible-day-count="3"
         compact
-        class="w-full sm:w-96 lg:w-[27rem]"
+        class="w-full"
+        @range-change="setVisibleDateRange"
       />
     </div>
 
     <div class="grid grid-cols-2 border-b border-gray-100 bg-gray-50/70">
       <div class="border-r border-gray-100 px-5 py-4 lg:px-6">
         <p class="text-xs font-medium text-gray-500">{{ activityCountLabel }}</p>
-        <p class="mt-1 text-2xl font-bold text-gray-900">{{ activityCount }}</p>
+        <p class="mt-1 text-2xl font-bold text-gray-900">{{ overview?.activityCount ?? 0 }}</p>
       </div>
       <div class="px-5 py-4 lg:px-6">
         <p class="text-xs font-medium text-gray-500">使用場地</p>
-        <p class="mt-1 text-2xl font-bold text-gray-900">{{ venuesWithActivities.length }}</p>
+        <p class="mt-1 text-2xl font-bold text-gray-900">{{ overview?.venueCount ?? 0 }}</p>
       </div>
     </div>
 
@@ -99,13 +108,13 @@ const selectedDateLabel = computed(() => dayjs(props.selectedDate).format('YYYY/
       <button
         type="button"
         class="mt-3 rounded-lg border border-gray-200 px-3 py-1.5 text-sm font-medium text-gray-600 hover:bg-gray-50"
-        @click="emit('refresh')"
+        @click="refresh"
       >
         重新載入
       </button>
     </div>
 
-    <div v-else-if="venuesWithActivities.length === 0" class="px-5 py-12 text-center lg:px-6">
+    <div v-else-if="activities.length === 0" class="px-5 py-12 text-center lg:px-6">
       <div class="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-gray-100">
         <LucideCalendarX2 class="h-5 w-5 text-gray-400" />
       </div>
@@ -113,26 +122,36 @@ const selectedDateLabel = computed(() => dayjs(props.selectedDate).format('YYYY/
       <p class="mt-1 text-xs text-gray-400">可切換日期查看其他活動</p>
     </div>
 
-    <div v-else class="grid gap-3 p-4 sm:grid-cols-2 lg:p-6 xl:grid-cols-3">
+    <div v-else class="grid gap-3 p-4 lg:p-6">
       <article
-        v-for="venue in venuesWithActivities"
-        :key="venue.id"
-        class="rounded-xl border border-gray-200 p-4"
+        v-for="activity in activities"
+        :key="activity.id"
+        class="overflow-hidden rounded-xl border border-gray-200"
       >
-        <div class="flex items-start justify-between gap-3">
-          <h3 class="font-semibold text-gray-900">{{ venue.name }}</h3>
-          <span class="shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-500">
-            {{ venue.category === 'indoor' ? '室內' : '室外' }}
-          </span>
-        </div>
-        <ul class="mt-3 space-y-3">
+        <header class="flex items-start justify-between gap-3 border-b border-gray-100 bg-gray-50/70 px-4 py-3">
+          <div class="min-w-0 wrap-anywhere">
+            <h3 class="font-semibold text-gray-900">{{ activity.activityName || '未填活動名稱' }}</h3>
+            <p v-if="activity.organizationName" class="mt-0.5 text-sm text-gray-600">{{ activity.organizationName }}</p>
+          </div>
+          <ActivityStatusBadge :status="activity.status" />
+        </header>
+        <ul class="divide-y divide-gray-100">
           <li
-            v-for="activity in venue.activities"
-            :key="`${venue.id}-${activity.id}`"
-            class="border-l-2 border-teal-500 pl-3"
+            v-for="(period, index) in activity.venues"
+            :key="`${period.venueId}-${index}`"
+            class="grid gap-x-4 gap-y-2 px-4 py-3 lg:grid-cols-[minmax(8rem,1fr)_3fr]"
           >
-            <p class="text-sm font-medium leading-5 text-gray-800">{{ activity.activityName }}</p>
-            <p class="mt-0.5 text-xs text-gray-500">{{ activity.organizationName }}</p>
+            <h4 class="wrap-anywhere text-sm font-medium text-gray-900">
+              {{ period.venueName || getVenueById(period.venueId)?.name || period.venueId || '未填場地' }}
+            </h4>
+            <dl class="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-3">
+              <div v-for="stage in stages" :key="stage.key" class="flex min-w-0 items-baseline gap-2 sm:block">
+                <dt class="shrink-0 text-xs font-medium text-gray-500">{{ stage.label }}</dt>
+                <dd class="min-w-0 wrap-anywhere tabular-nums text-gray-800 sm:mt-0.5">
+                  {{ formatActivityDateRange(period[stage.key].start, period[stage.key].end) }}
+                </dd>
+              </div>
+            </dl>
           </li>
         </ul>
       </article>

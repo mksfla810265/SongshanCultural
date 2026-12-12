@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useMediaQuery } from '@vueuse/core'
 import dayjs, { type Dayjs } from 'dayjs'
 
 type ViewMode = 'week' | 'month'
@@ -8,6 +9,7 @@ const props = withDefaults(defineProps<{
   counts?: Record<string, number>
   weekOnly?: boolean
   visibleDayCount?: number
+  mobileVisibleDayCount?: number
   compact?: boolean
   showCounts?: boolean
 }>(), {
@@ -27,7 +29,11 @@ const today = dayjs().format('YYYY-MM-DD')
 const viewMode = ref<ViewMode>('week')
 const anchorDate = ref(validDate(props.modelValue) || today)
 const slideDirection = ref<'left' | 'right'>('right')
-const normalizedDayCount = computed(() => Math.min(7, Math.max(1, Math.trunc(props.visibleDayCount))))
+const isMobile = useMediaQuery('(width < 40rem)')
+const normalizedDayCount = computed(() => {
+  const count = isMobile.value ? props.mobileVisibleDayCount ?? props.visibleDayCount : props.visibleDayCount
+  return Math.min(7, Math.max(1, Math.trunc(count)))
+})
 const isCustomDayRange = computed(() => normalizedDayCount.value !== 7)
 const compactRangeStart = ref(centeredRangeStart(anchorDate.value))
 
@@ -195,8 +201,9 @@ function goToToday() {
                 v-for="date in visibleDates"
                 :key="date.format('YYYY-MM-DD')"
                 type="button"
-                class="relative min-w-0 rounded-md border px-1.5 py-2 text-center transition-colors"
+                class="relative flex min-h-24 min-w-0 flex-col items-center justify-center rounded-md border py-2 text-center transition-colors"
                 :class="[
+                  mobileVisibleDayCount ? 'px-0.5 sm:px-1' : 'px-1.5',
                   modelValue === date.format('YYYY-MM-DD')
                     ? 'border-teal-600 bg-teal-50 text-teal-800'
                     : 'border-gray-200 bg-white text-gray-600 hover:border-teal-300',
@@ -207,7 +214,13 @@ function goToToday() {
                 <span class="block text-[11px]">週{{ weekdayLabel(date) }}</span>
                 <span class="mt-0.5 block text-sm font-semibold">{{ date.format('MM/DD') }}</span>
                 <span v-if="date.format('YYYY-MM-DD') === today" class="mt-0.5 block text-[10px] font-medium text-teal-700">今天</span>
-                <span v-else-if="showCounts" class="mt-0.5 block text-[10px] text-gray-400">{{ activityCount(date) }} 場</span>
+                <span
+                  v-if="showCounts && counts[date.format('YYYY-MM-DD')] !== undefined"
+                  class="absolute top-0.5 right-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-0.5 text-[10px] leading-none font-semibold tabular-nums"
+                  :class="activityCount(date) > 0 ? 'bg-teal-700 text-white' : 'bg-gray-100 text-gray-400'"
+                >
+                  {{ activityCount(date) }}<span class="sr-only"> 場活動</span>
+                </span>
               </button>
             </div>
           </Transition>
@@ -255,21 +268,31 @@ function goToToday() {
       </button>
       </div>
 
-      <div class="grid grid-cols-[auto_1fr_auto] items-center gap-3">
-      <button
-        type="button"
-        class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-gray-200 text-gray-600 hover:border-teal-300 hover:text-teal-700"
-        :title="viewMode === 'week' ? '上一週' : '上一個月'"
-        @click="shiftPeriod(-1)"
-      >
-        <LucideChevronLeft class="h-5 w-5" />
-      </button>
+      <div class="mb-2 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
+        <button
+          type="button"
+          class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-gray-200 text-gray-600 hover:border-teal-300 hover:text-teal-700"
+          :title="viewMode === 'week' ? '上一週' : '上一個月'"
+          @click="shiftPeriod(-1)"
+        >
+          <LucideChevronLeft class="h-5 w-5" />
+        </button>
+
+        <p class="text-center text-sm font-semibold text-gray-700">{{ periodTitle }}</p>
+
+        <button
+          type="button"
+          class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-gray-200 text-gray-600 hover:border-teal-300 hover:text-teal-700"
+          :title="viewMode === 'week' ? '下一週' : '下一個月'"
+          @click="shiftPeriod(1)"
+        >
+          <LucideChevronRight class="h-5 w-5" />
+        </button>
+      </div>
 
       <div class="overflow-x-auto overflow-y-hidden">
         <Transition :name="slideDirection === 'right' ? 'period-slide-right' : 'period-slide-left'" mode="out-in">
           <div :key="periodKey" :class="viewMode === 'month' ? 'min-w-[40rem]' : 'min-w-[28rem]'">
-            <p class="mb-2 text-center text-sm font-semibold text-gray-700">{{ periodTitle }}</p>
-
             <div v-if="viewMode === 'month'" class="mb-1 grid grid-cols-7 gap-1 text-center text-xs font-medium text-gray-400">
               <span v-for="label in ['一', '二', '三', '四', '五', '六', '日']" :key="label">週{{ label }}</span>
             </div>
@@ -305,16 +328,6 @@ function goToToday() {
             </div>
           </div>
         </Transition>
-      </div>
-
-      <button
-        type="button"
-        class="inline-flex h-10 w-10 items-center justify-center rounded-md border border-gray-200 text-gray-600 hover:border-teal-300 hover:text-teal-700"
-        :title="viewMode === 'week' ? '下一週' : '下一個月'"
-        @click="shiftPeriod(1)"
-      >
-        <LucideChevronRight class="h-5 w-5" />
-      </button>
       </div>
     </template>
   </div>

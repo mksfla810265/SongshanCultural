@@ -102,6 +102,28 @@ export interface Application {
   updatedAt: string
 }
 
+export interface DailyActivityOverviewSummary {
+  date: string
+  activityCount: number
+  venueCount: number
+}
+
+export interface DailyActivityOverview extends DailyActivityOverviewSummary {
+  activities: Array<{
+    id: string
+    activityName: string | null
+    organizationName: string | null
+    status: ApplicationStatus
+    venues: Array<{
+      venueId: string
+      venueName: string | null
+      moveIn: { start: string | null, end: string | null }
+      activity: { start: string | null, end: string | null }
+      moveOut: { start: string | null, end: string | null }
+    }>
+  }>
+}
+
 /** Generic API response wrapper */
 export interface ApiResponse<T> {
   success: boolean

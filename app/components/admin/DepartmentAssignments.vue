@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
+import ActivityStatusBadge from '~/components/admin/ActivityStatusBadge.vue'
 import { inlineApiErrorMessage } from '~/utils/apiError'
 import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 import {
@@ -8,6 +9,7 @@ import {
   type DepartmentKey,
   type Role,
 } from '~~/shared/constants/roles'
+import type { ApplicationStatus } from '~~/shared/types'
 
 const props = defineProps<{ department: DepartmentKey }>()
 const notificationStore = useNotificationStore()
@@ -41,7 +43,7 @@ interface AssignmentItem {
   activityEndDate?: string | null
   moveOutStartDate?: string | null
   moveOutEndDate?: string | null
-  status: string
+  applicationStatus: ApplicationStatus
   assignment?: ActivityAssignment | null
   assignments?: ActivityAssignment[]
 }
@@ -555,7 +557,11 @@ async function saveAssignment() {
           <tr class="transition-colors hover:bg-gray-50/70">
             <td class="px-2 py-4 align-middle sm:px-4">
               <p class="break-words text-sm font-semibold text-gray-900">{{ item.activityName || '未命名活動' }}</p>
-              <p class="mt-1 break-all text-xs text-gray-400">#{{ item.id }}</p>
+              <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span class="min-w-0 break-all text-xs text-gray-400">#{{ item.id }}</span>
+                <span class="sr-only">案件狀態</span>
+                <ActivityStatusBadge :status="item.applicationStatus" class="max-w-full" />
+              </div>
             </td>
             <td class="px-2 py-4 align-middle text-sm text-gray-600 sm:px-4">
               <p class="break-words font-medium text-gray-700">{{ item.organizationName || '-' }}</p>

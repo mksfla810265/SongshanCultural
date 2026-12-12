@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import DashboardActivitySection from '~/components/admin/DashboardActivitySection.vue'
+import type { DailyActivityOverview, DailyActivityOverviewSummary } from '~~/shared/types'
 
 definePageMeta({
   layout: 'admin',
@@ -21,19 +22,6 @@ const showDailyDetails = computed(() =>
   userRoles.value.length > 0
   && (isOperationsManager.value || !isOperationsStaff.value),
 )
-
-interface DailyOverviewActivity {
-  id: string
-  activityName: string
-  organizationName: string
-}
-
-interface DailyOverview {
-  date: string
-  activityCount: number
-  venueCount: number
-  venues: Record<string, DailyOverviewActivity[]>
-}
 
 interface VisitorCountRecord {
   id: string
@@ -93,7 +81,7 @@ const {
   status: todayStatus,
   error: todayError,
   refresh: refreshTodayOverview,
-} = useFetch<DailyOverview>('/api/admin/daily', {
+} = useFetch<DailyActivityOverviewSummary>('/api/admin/daily', {
   key: 'admin-dashboard-today-overview',
   query: { date: today, scope: 'all', summaryOnly: 1 },
   immediate: false,
@@ -108,9 +96,9 @@ const {
   status: dailyStatus,
   error: dailyError,
   refresh: refreshDailyOverview,
-} = useFetch<DailyOverview>('/api/admin/daily', {
+} = useFetch<DailyActivityOverview>('/api/admin/daily', {
   key: 'admin-dashboard-all-activities',
-  query: computed(() => ({ date: dailyDate.value, scope: 'all' })),
+  query: computed(() => ({ date: dailyDate.value, scope: 'all', groupBy: 'activity' })),
   watch: [dailyDate],
   immediate: false,
 })
@@ -124,9 +112,9 @@ const {
   status: assignedStatus,
   error: assignedError,
   refresh: refreshAssignedOverview,
-} = useFetch<DailyOverview>('/api/admin/daily', {
+} = useFetch<DailyActivityOverview>('/api/admin/daily', {
   key: 'admin-dashboard-assigned-activities',
-  query: computed(() => ({ date: assignedDate.value, scope: 'assigned' })),
+  query: computed(() => ({ date: assignedDate.value, scope: 'assigned', groupBy: 'activity' })),
   watch: [assignedDate],
   immediate: false,
 })
@@ -468,7 +456,7 @@ function formatCount(value: number) {
       v-if="showAssignedActivities"
       v-model:selected-date="assignedDate"
       title="我的指派活動"
-      description="指派給您且活動期間涵蓋當日"
+      scope="assigned"
       activity-count-label="指派活動數"
       empty-message="這一天沒有指派給您的活動"
       :overview="assignedOverview"
@@ -481,7 +469,7 @@ function formatCount(value: number) {
       v-if="showDailyDetails"
       v-model:selected-date="dailyDate"
       title="每日活動明細"
-      description="活動期間涵蓋當日的所有園區活動"
+      scope="all"
       :overview="dailyOverview"
       :status="dailyStatus"
       :error="dailyError"

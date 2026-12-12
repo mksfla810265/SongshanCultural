@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import ActivityDateNavigator from '~/components/admin/ActivityDateNavigator.vue'
+import ActivityStatusBadge from '~/components/admin/ActivityStatusBadge.vue'
 import { activityContactText, type ActivityListContacts } from '~/utils/activityContacts'
 import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 import { OPERATIONS_ACTIVITY_SEARCH_API } from '~~/shared/constants/activity-search'
 import { getVenueNames } from '~~/shared/constants/venues'
 import type { Role } from '~~/shared/constants/roles'
+import type { ApplicationStatus } from '~~/shared/types'
 
 definePageMeta({ layout: 'admin' })
 
@@ -26,6 +28,7 @@ interface ActivityAssignment {
 
 interface VenueOpsActivity extends ActivityListContacts {
   id: string
+  status: ApplicationStatus
   activityName?: string
   organizationName?: string
   venueIds?: string[]
@@ -53,18 +56,24 @@ const activitiesEndpoint = computed(() => operationsSearch.value
 const initialDate = routeDate(route.query.date) || today
 const selectedDate = ref(initialDate)
 const selectedOrganizationNames = ref<string[]>([])
+const initialDay = dayjs(initialDate)
+const weekStart = initialDay.subtract((initialDay.day() + 6) % 7, 'day')
+const visibleDateRange = shallowRef({
+  startDate: weekStart.format('YYYY-MM-DD'),
+  endDate: weekStart.add(6, 'day').format('YYYY-MM-DD'),
+})
 
 const { data: rawActivities, status, error } = useFetch<VenueOpsActivity[]>(activitiesEndpoint, {
-  query: computed(() => ({ date: selectedDate.value })),
-  watch: [selectedDate],
+  query: computed(() => ({ scheduleScope: 'daily', date: selectedDate.value })),
   default: () => [],
 })
 
-const { activityCounts, setVisibleDateRange } = useActivityDateCounts<VenueOpsActivity>(
-  'venue-ops-activity-counts',
-  activitiesEndpoint,
-  initialDate,
-)
+const { data: countOverview } = useFetch<{ counts: Record<string, number> }>(activitiesEndpoint, {
+  key: computed(() => `activity-search-counts:${activitiesEndpoint.value}`),
+  query: computed(() => ({ scheduleScope: 'daily', ...visibleDateRange.value, summaryOnly: 1 })),
+})
+
+const activityCounts = computed(() => countOverview.value?.counts ?? {})
 
 const selectedDateTitle = computed(() => dayjs(selectedDate.value).format('YYYY/MM/DD'))
 
@@ -75,7 +84,7 @@ const availableOrganizationOptions = computed(() => {
     if (organizationName) {
       const activityName = activity.activityName?.trim() || '未命名活動'
       options.set(organizationName, `${activityName}(${organizationName})`)
-    } else if (operationsSearch.value) {
+    } else {
       options.set('', '未填寫單位')
     }
   }
@@ -131,6 +140,11 @@ function routeDate(value: unknown) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateText)) return null
   const date = dayjs(dateText)
   return date.isValid() && date.format('YYYY-MM-DD') === dateText ? dateText : null
+}
+
+function setVisibleDateRange(range: { startDate: string, endDate: string }) {
+  if (range.startDate === visibleDateRange.value.startDate && range.endDate === visibleDateRange.value.endDate) return
+  visibleDateRange.value = range
 }
 
 function toggleOrganization(organizationName: string) {
@@ -262,11 +276,12 @@ function assigneeNames(activity: VenueOpsActivity) {
               <div class="flex flex-wrap items-center gap-1.5 sm:justify-end">
                 <span class="inline-flex min-w-0 items-center gap-1 rounded-md bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 ring-1 ring-inset ring-teal-100">
                   <LucideUserRound class="h-3.5 w-3.5 shrink-0" />
-                  <span class="truncate">指派人員：{{ assigneeNames(activity) }}</span>
+                  <span class="truncate">維運指派：{{ assigneeNames(activity) }}</span>
                 </span>
                 <span class="inline-flex w-fit rounded-md bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
                   #{{ activity.id }}
                 </span>
+                <ActivityStatusBadge :status="activity.status" />
               </div>
               <span v-if="assignerText(activity)" class="text-xs text-gray-500">
                 {{ assignerText(activity) }}
