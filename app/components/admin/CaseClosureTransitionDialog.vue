@@ -12,6 +12,8 @@ const selectedTransition = ref<ClosureStatus | null>(null)
 const transitionNote = ref('')
 const switchingStatus = ref(false)
 const transitionError = ref('')
+const incompleteItems = ref<string[]>([])
+const errorRegion = ref<HTMLElement | null>(null)
 
 const selectedActions = computed(() => (selectedActivity.value?.allowedClosureTransitions ?? []).map((value) => {
   if (value === 'review-handler') {
@@ -55,6 +57,7 @@ watch(selectedActivity, () => {
   selectedTransition.value = actions.length === 1 ? actions[0]!.value : null
   transitionNote.value = ''
   transitionError.value = ''
+  incompleteItems.value = []
 }, { immediate: true })
 
 function closeStatusModal() {
@@ -68,6 +71,7 @@ async function submitStatusTransition() {
 
   switchingStatus.value = true
   transitionError.value = ''
+  incompleteItems.value = []
 
   try {
     await $fetch(`/api/admin/operations/case-closure/${activity.id}/status`, {
@@ -82,6 +86,12 @@ async function submitStatusTransition() {
     selectedActivity.value = null
   } catch (error) {
     transitionError.value = apiErrorMessage(error) ?? '狀態更新失敗，請稍後再試。'
+    const data = (error as { data?: { data?: { incompleteItems?: unknown } } })?.data?.data
+    if (Array.isArray(data?.incompleteItems)) {
+      incompleteItems.value = data.incompleteItems.filter((item): item is string => typeof item === 'string')
+    }
+    await nextTick()
+    errorRegion.value?.scrollIntoView({ block: 'nearest' })
   } finally {
     switchingStatus.value = false
   }
@@ -98,8 +108,8 @@ async function submitStatusTransition() {
       :aria-labelledby="titleId"
       @click.self="closeStatusModal"
     >
-      <div class="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
-        <div class="flex items-start justify-between border-b border-gray-100 px-6 py-5">
+      <div class="flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div class="flex shrink-0 items-start justify-between border-b border-gray-100 px-6 py-5">
           <div>
             <h2 :id="titleId" class="text-xl font-semibold text-gray-900">更新結案狀態</h2>
             <p class="mt-1 text-sm text-gray-500">
@@ -117,7 +127,7 @@ async function submitStatusTransition() {
           </button>
         </div>
 
-        <div class="space-y-3 px-6 py-5">
+        <div class="min-h-0 space-y-3 overflow-y-auto px-6 py-5">
           <p class="text-sm font-medium text-gray-700">請選擇本次要執行的動作：</p>
           <button
             v-for="action in selectedActions"
@@ -158,12 +168,20 @@ async function submitStatusTransition() {
             <p class="mt-1 text-right text-xs text-gray-400">{{ transitionNote.length }} / 1000</p>
           </div>
 
-          <p v-if="transitionError" class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {{ transitionError }}
-          </p>
+          <div
+            v-if="transitionError"
+            ref="errorRegion"
+            role="alert"
+            class="space-y-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+          >
+            <p>{{ transitionError }}</p>
+            <ul v-if="incompleteItems.length" class="list-disc space-y-1 pl-5">
+              <li v-for="(item, index) in incompleteItems" :key="index">{{ item }}</li>
+            </ul>
+          </div>
         </div>
 
-        <div class="flex justify-end gap-3 border-t border-gray-100 bg-gray-50 px-6 py-4">
+        <div class="flex shrink-0 justify-end gap-3 border-t border-gray-100 bg-gray-50 px-6 py-4">
           <button
             type="button"
             class="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-200 disabled:opacity-50"

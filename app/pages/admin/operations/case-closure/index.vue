@@ -227,7 +227,12 @@ const selectedActivity = ref<ClosureTransitionTarget | null>(null)
                 </span>
               </div>
               <h2 class="mt-3 text-lg font-semibold text-gray-900">
-                {{ activity.activityName || '未命名活動' }}
+                <NuxtLink
+                  :to="`/admin/operations/${activity.id}`"
+                  class="rounded-sm text-teal-700 underline underline-offset-4 hover:text-teal-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+                >
+                  {{ activity.activityName || '未命名活動' }}
+                </NuxtLink>
               </h2>
               <p class="mt-1 text-sm text-gray-500">
                 {{ activity.organizationName || '未填寫活動單位' }}
