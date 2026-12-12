@@ -92,8 +92,9 @@ function saveSignature(value: string) {
       v-else
       type="button"
       class="group flex items-center rounded-xl border border-teal-200 bg-gradient-to-r from-teal-50 to-white text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-teal-400 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
-      :class="compact ? 'min-h-0 justify-center gap-2 px-3 py-2' : 'min-h-20 gap-3 px-4 py-3'"
+      :class="compact ? 'min-h-0 justify-center gap-1.5 px-1.5 py-2' : 'min-h-20 gap-3 px-4 py-3'"
       :style="fieldStyle"
+      :aria-label="compact ? label : undefined"
       :disabled="saving || disabled"
       @click="openModal"
     >

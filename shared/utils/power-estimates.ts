@@ -17,6 +17,10 @@ export interface PowerDeviceGroup {
   supplies?: Array<{ sourceKey: string, connector?: string | null, maxAvailablePower?: string | null }>
 }
 
+export function isLargeAmericanPowerConnector(connector?: string | null) {
+  return connector?.trim() === '大美規快速接頭'
+}
+
 export function deviceLabel(index: number) {
   return `第${['一', '二', '三', '四'][index] ?? index + 1}電源供應設備`
 }
@@ -24,7 +28,7 @@ export function deviceLabel(index: number) {
 export function buildDeviceEstimates(groups: PowerDeviceGroup[], saved: DeviceEstimate[]) {
   return groups.flatMap((group) => {
     const venueId = normalizeVenueId(group.venueId)
-    const supplies = (group.supplies ?? []).filter(s => s.connector?.trim() === '大美規快速接頭')
+    const supplies = (group.supplies ?? []).filter(supply => isLargeAmericanPowerConnector(supply.connector))
     const existing = saved.filter(s => normalizeVenueId(s.venueId ?? '') === venueId)
     const legacy = existing.find(s => !s.sourceKey)
     const devices = supplies.map((supply, index) => {

@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { ACTIVITY_SEARCH_ROLES, OPERATIONS_ACTIVITY_SEARCH_API } from '~~/shared/constants/activity-search'
-import { buildDeviceEstimates } from '~~/shared/utils/power-estimates'
+import { buildDeviceEstimates, isLargeAmericanPowerConnector } from '~~/shared/utils/power-estimates'
+import {
+  hasPowerSignatures, legacyPowerRecords, powerRecordsForDevice, powerSignatureDevices,
+  type PowerRecord, type PowerSignatureDevice, type PowerSignatureInput, type PowerSignatureSlot,
+} from '~~/shared/utils/power-signatures'
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 import {
   calculateSmallEquipmentAmps,
@@ -75,6 +79,7 @@ interface PowerEstimateGroup {
   venueId: string
   venueName: string
   estimate: ApplicantPowerEstimate | null
+  signatureDevice: PowerSignatureDevice | null
 }
 
 interface PowerEstimateUpdatePayload {
@@ -107,19 +112,6 @@ interface VenuePowerSupplyGroup {
 interface VenuePowerSupplyResponse {
   venues?: VenuePowerSupplyGroup[]
 }
-
-interface PowerRecord {
-  id: string
-  mode: 'connect' | 'disconnect' | 'shared'
-  electricianSignature?: string | null
-  facilitySignature?: string | null
-  applicantSignature?: string | null
-  managementSignature?: string | null
-  timestamp?: string | null
-}
-
-type PowerSignatureMode = 'connect' | 'disconnect' | 'shared'
-type PowerSignatureKey = 'electricianSignature' | 'facilitySignature' | 'applicantSignature' | 'managementSignature'
 
 const route = useRoute()
 const basePath = useActivitySearchBasePath()
@@ -167,13 +159,7 @@ const {
   { default: () => [] },
 )
 
-const electricianSignature = ref('')
-const facilitySignature = ref('')
-const applicantSignature = ref('')
-const managementSignature = ref('')
-const disconnectElectricianSignature = ref('')
-const disconnectFacilitySignature = ref('')
-const savingSignatureKey = ref<string | null>(null)
+const savingSignature = ref<{ groupKey: string, slotId: PowerSignatureSlot['id'] } | null>(null)
 const editingPowerEstimateGroup = ref<PowerEstimateGroup | null>(null)
 const powerEstimateForm = reactive<Record<PowerEstimateField, PowerEstimateInputValue>>({
   breakerAmps: '',
@@ -184,7 +170,6 @@ const powerEstimateForm = reactive<Record<PowerEstimateField, PowerEstimateInput
 const powerEstimateFormError = ref('')
 const savingPowerEstimate = ref(false)
 const breakerInputRef = ref<HTMLInputElement | null>(null)
-const activeTab = ref<'connect' | 'disconnect' | 'shared'>('connect')
 let powerEstimateModalTrigger: HTMLElement | null = null
 let originalBodyOverflow = ''
 
@@ -200,27 +185,7 @@ const powerEstimateFieldLabels: Record<PowerEstimateField, string> = {
   phaseT: 'T相預估用電量',
 }
 
-const connectRecord = computed(() => powerRecords.value.find(record => record.mode === 'connect'))
-const disconnectRecord = computed(() => powerRecords.value.find(record => record.mode === 'disconnect'))
-const sharedRecord = computed(() => powerRecords.value.find(record => record.mode === 'shared'))
 const isPowerEstimateModalOpen = computed(() => editingPowerEstimateGroup.value !== null)
-
-watch(connectRecord, (record) => {
-  if (!record) return
-  electricianSignature.value = record.electricianSignature ?? ''
-  facilitySignature.value = record.facilitySignature ?? ''
-}, { immediate: true })
-
-watch(sharedRecord, (record) => {
-  applicantSignature.value = record?.applicantSignature ?? ''
-  managementSignature.value = record?.managementSignature ?? ''
-}, { immediate: true })
-
-watch(disconnectRecord, (record) => {
-  if (!record) return
-  disconnectElectricianSignature.value = record.electricianSignature ?? ''
-  disconnectFacilitySignature.value = record.facilitySignature ?? ''
-}, { immediate: true })
 
 function hasValue(value: unknown) {
   return value !== undefined
@@ -245,9 +210,13 @@ function parseAvailableAmps(value: string | null | undefined) {
   return Number.isFinite(amps) ? amps : undefined
 }
 
-function maxAvailableAmpsForDevice(venueId: string, sourceKey: string | null) {
+function powerSupplyForDevice(venueId: string, sourceKey: string | null) {
   const venue = powerSupplyData.value?.venues?.find(v => normalizeVenueId(v.venueId) === normalizeVenueId(venueId))
-  return parseAvailableAmps(venue?.supplies?.find(s => s.sourceKey === sourceKey)?.maxAvailablePower)
+  return venue?.supplies?.find(s => s.sourceKey === sourceKey)
+}
+
+function maxAvailableAmpsForDevice(venueId: string, sourceKey: string | null) {
+  return parseAvailableAmps(powerSupplyForDevice(venueId, sourceKey)?.maxAvailablePower)
 }
 
 const powerEstimates = computed(() =>
@@ -318,10 +287,22 @@ const hasApplicantElectricityData = computed(() => {
 const powerEstimateGroups = computed<PowerEstimateGroup[]>(() =>
   buildDeviceEstimates((powerSupplyData.value?.venues ?? []).map(group => ({
     ...group, venueName: getVenueById(group.venueId)?.name || group.venueId,
-  })), powerEstimates.value).map(estimate => ({
-    key: estimate.key, sourceKey: estimate.sourceKey, label: estimate.label,
-    venueId: estimate.venueId, venueName: estimate.venueName, estimate,
-  })),
+  })), powerEstimates.value).map((estimate) => {
+    const { key, sourceKey, label, venueId, venueName } = estimate
+    const supply = powerSupplyForDevice(venueId, sourceKey)
+    const signatureDevice = electricity.value && electricity.value.needsElectricity !== false
+      && sourceKey && isLargeAmericanPowerConnector(supply?.connector)
+      ? { venueId, sourceKey }
+      : null
+    return { key, sourceKey, label, venueId, venueName, estimate, signatureDevice }
+  }),
+)
+const powerEstimateVenueCount = computed(() => new Set(powerEstimateGroups.value.map(group => group.venueId)).size)
+const legacySignatures = computed(() => legacyPowerRecords(powerRecords.value))
+const archivedSignatureDevices = computed(() => powerSignatureDevices(powerRecords.value)
+  .filter(device => !powerEstimateGroups.value.some(group =>
+    group.signatureDevice?.venueId === device.venueId && group.signatureDevice.sourceKey === device.sourceKey,
+  )),
 )
 
 const hasLegacyPowerEstimate = computed(() => {
@@ -337,32 +318,6 @@ const hasLegacyPowerEstimate = computed(() => {
   ].some(hasValue)
 })
 
-const connectSignaturesComplete = computed(() => Boolean(
-  connectRecord.value?.electricianSignature
-  && connectRecord.value?.facilitySignature,
-))
-const disconnectSignaturesComplete = computed(() => Boolean(
-  disconnectRecord.value?.electricianSignature
-  && disconnectRecord.value?.facilitySignature,
-))
-const sharedSignaturesComplete = computed(() => Boolean(
-  sharedRecord.value?.applicantSignature
-  && sharedRecord.value?.managementSignature,
-))
-const allSignaturesComplete = computed(() => Boolean(
-  connectSignaturesComplete.value
-  && disconnectSignaturesComplete.value
-  && sharedSignaturesComplete.value,
-))
-const completedSignatureCount = computed(() => [
-  connectRecord.value?.electricianSignature,
-  connectRecord.value?.facilitySignature,
-  disconnectRecord.value?.electricianSignature,
-  disconnectRecord.value?.facilitySignature,
-  sharedRecord.value?.applicantSignature,
-  sharedRecord.value?.managementSignature,
-].filter(Boolean).length)
-
 const electricianLicenseAttachment = computed(() => {
   const fileId = electricity.value?.electricianLicenseFileId
   if (!fileId) return null
@@ -375,6 +330,7 @@ const electricianLicenseAttachment = computed(() => {
 const isLoading = computed(() =>
   activityStatus.value === 'pending'
   || electricityStatus.value === 'pending'
+  || powerSupplyStatus.value === 'pending'
   || powerStatus.value === 'pending',
 )
 const loadError = computed(() =>
@@ -569,37 +525,32 @@ onBeforeUnmount(() => {
   if (import.meta.client) document.body.style.overflow = originalBodyOverflow
 })
 
-function signatureStateKey(mode: PowerSignatureMode, key: PowerSignatureKey) {
-  return `${mode}:${key}`
-}
+async function savePowerSignature(group: PowerEstimateGroup, { slot, signature }: PowerSignatureInput) {
+  const device = group.signatureDevice
+  if (readOnly.value || !device || !signature || savingSignature.value) return
+  const { mode, key } = slot
+  const existing = powerRecordsForDevice(powerRecords.value, device).find(record => record.mode === mode)
+  if (existing?.[key]) return
 
-function isSignatureSaved(mode: PowerSignatureMode, key: PowerSignatureKey) {
-  const record = { connect: connectRecord.value, disconnect: disconnectRecord.value, shared: sharedRecord.value }[mode]
-  return Boolean(record?.[key])
-}
-
-async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureKey, signature: string) {
-  const stateKey = signatureStateKey(mode, key)
-  if (readOnly.value || !signature || savingSignatureKey.value || isSignatureSaved(mode, key)) return
-
-  savingSignatureKey.value = stateKey
+  const savedActivityId = activityId.value
+  savingSignature.value = { groupKey: group.key, slotId: slot.id }
   try {
-    await $fetch(`/api/admin/venue-ops/${activityId.value}/power-signature`, {
+    const saved = await $fetch<PowerRecord>(`/api/admin/venue-ops/${savedActivityId}/power-signature`, {
       method: 'POST',
-      body: {
-        mode,
-        key,
-        signature,
-      },
+      body: { ...device, mode, key, signature },
     })
-    await refreshPowerRecords()
-    notificationStore.add('success', '簽名已儲存', '此筆簽名已完成儲存。')
+    if (activityId.value !== savedActivityId) return
+    powerRecords.value = [saved, ...powerRecords.value.filter(record =>
+      record.venueId !== device.venueId || record.sourceKey !== device.sourceKey || record.mode !== mode,
+    )]
+    notificationStore.add('success', '簽名已儲存', `${group.venueName}｜${group.label}`)
   } catch (error: any) {
     if (handleCaseClosureLockedError(error)) return
 
-    notificationStore.add('error', '簽名儲存失敗', error?.data?.message ?? '此筆簽名暫時無法儲存，請稍後再試。')
+    notificationStore.add('error', '簽名儲存失敗', apiErrorMessage(error) ?? '此筆簽名暫時無法儲存，請稍後再試。')
+    if (error?.statusCode === 409 && activityId.value === savedActivityId) await refreshPowerRecords()
   } finally {
-    savingSignatureKey.value = null
+    savingSignature.value = null
   }
 }
 </script>
@@ -695,7 +646,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
     </section>
 
     <section
-      v-else-if="!electricity || !hasApplicantElectricityData"
+      v-else-if="!electricity || (!hasApplicantElectricityData && !powerEstimateGroups.some(group => group.signatureDevice))"
       class="overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm"
     >
       <div class="flex flex-col items-center px-6 py-16 text-center">
@@ -730,7 +681,7 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
               <LucideGauge class="h-4 w-4 text-sky-700" />
             </span>
           </div>
-          <p class="mt-3 text-lg font-bold text-slate-900">{{ powerEstimateGroups.length }} 個場地</p>
+          <p class="mt-3 text-lg font-bold text-slate-900">{{ powerEstimateVenueCount }} 個場地</p>
         </div>
 
         <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -758,462 +709,323 @@ async function savePowerSignature(mode: PowerSignatureMode, key: PowerSignatureK
         </div>
       </section>
 
-      <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div class="space-y-6">
-          <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div class="flex items-center gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
-              <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50">
-                <LucideUserRoundCog class="h-5 w-5 text-teal-700" />
-              </span>
-              <div>
-                <h2 class="font-bold text-slate-900">電氣技師資料</h2>
-                <p class="mt-0.5 text-xs text-slate-500">活動單位提供的專業人員與證明文件</p>
-              </div>
-            </div>
+      <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="flex items-center gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
+          <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50">
+            <LucideUserRoundCog class="h-5 w-5 text-teal-700" />
+          </span>
+          <div>
+            <h2 class="font-bold text-slate-900">電氣技師資料</h2>
+            <p class="mt-0.5 text-xs text-slate-500">活動單位提供的專業人員與證明文件</p>
+          </div>
+        </div>
 
-            <div class="grid gap-5 p-5 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
-              <div>
-                <p class="text-xs font-medium text-slate-400">技師姓名</p>
-                <p class="mt-2 text-sm font-semibold text-slate-900">
-                  {{ displayValue(electricity.electricianName) }}
-                </p>
-              </div>
-              <div>
-                <p class="text-xs font-medium text-slate-400">聯絡電話</p>
-                <p class="mt-2 text-sm font-semibold text-slate-900">
-                  {{ displayValue(electricity.electricianPhone) }}
-                </p>
-              </div>
-              <div>
-                <p class="text-xs font-medium text-slate-400">證明文件</p>
-                <a
-                  v-if="electricity.electricianLicenseFileId && electricianLicenseAttachment && !electricianLicenseAttachment.missing"
-                  :href="attachmentDownloadUrl(electricity.electricianLicenseFileId)"
-                  class="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 transition-colors hover:text-teal-900"
-                >
-                  <LucideFileDown class="h-4 w-4" />
-                  {{ electricianLicenseAttachment?.name || '下載證明文件' }}
-                </a>
-                <p v-else-if="electricianLicenseAttachment?.missing" class="mt-2 text-sm font-semibold text-amber-700">
-                  附件已於結案後清除
-                </p>
-                <p v-else class="mt-2 text-sm font-semibold text-amber-700">
-                  {{ applicantDataMissingText }}
-                </p>
-              </div>
-            </div>
-          </section>
+        <div class="grid gap-5 p-5 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
+          <div>
+            <p class="text-xs font-medium text-slate-400">技師姓名</p>
+            <p class="mt-2 text-sm font-semibold text-slate-900">
+              {{ displayValue(electricity.electricianName) }}
+            </p>
+          </div>
+          <div>
+            <p class="text-xs font-medium text-slate-400">聯絡電話</p>
+            <p class="mt-2 text-sm font-semibold text-slate-900">
+              {{ displayValue(electricity.electricianPhone) }}
+            </p>
+          </div>
+          <div>
+            <p class="text-xs font-medium text-slate-400">證明文件</p>
+            <a
+              v-if="electricity.electricianLicenseFileId && electricianLicenseAttachment && !electricianLicenseAttachment.missing"
+              :href="attachmentDownloadUrl(electricity.electricianLicenseFileId)"
+              class="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 transition-colors hover:text-teal-900"
+            >
+              <LucideFileDown class="h-4 w-4" />
+              {{ electricianLicenseAttachment?.name || '下載證明文件' }}
+            </a>
+            <p v-else-if="electricianLicenseAttachment?.missing" class="mt-2 text-sm font-semibold text-amber-700">
+              附件已於結案後清除
+            </p>
+            <p v-else class="mt-2 text-sm font-semibold text-amber-700">
+              {{ applicantDataMissingText }}
+            </p>
+          </div>
+        </div>
+      </section>
 
-          <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div class="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-              <div class="flex items-center gap-3">
-                <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50">
-                  <LucideGauge class="h-5 w-5 text-sky-700" />
-                </span>
-                <div>
-                  <h2 class="font-bold text-slate-900">預估用電量與無熔絲開關規格</h2>
-                  <p class="mt-0.5 text-xs text-slate-500">
-                    {{ canEditPowerEstimate ? '點選場地的編輯按鈕，可一次修改無熔絲開關規格與 R、S、T 相資料' : '無熔絲開關規格與 R、S、T 相資料皆為唯讀' }}
-                  </p>
-                </div>
-              </div>
-              <span class="w-fit rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                {{ powerEstimateGroups.length }} 個場地
-              </span>
-            </div>
-
-            <div class="space-y-5 p-5 sm:p-6">
-              <div
-                v-if="canEditPowerEstimate && powerSupplyError"
-                class="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-              >
-                <LucideCircleAlert class="mt-0.5 h-4 w-4 shrink-0" />
-                場地電力上限載入失敗，暫時無法編輯預估用電量；其他接拆電功能仍可使用。
-              </div>
-              <article
-                v-for="group in powerEstimateGroups"
-                :key="group.key"
-                class="overflow-hidden rounded-xl border border-slate-200"
-              >
-                <div class="flex items-center justify-between gap-3 bg-slate-50 px-4 py-3">
-                  <div class="flex min-w-0 items-center gap-2">
-                    <LucideMapPin class="h-4 w-4 shrink-0 text-teal-700" />
-                    <h3 class="truncate text-sm font-bold text-slate-900">{{ group.venueName }}｜{{ group.label }}</h3>
-                  </div>
-                  <button
-                    v-if="canEditPowerEstimate && group.estimate"
-                    type="button"
-                    class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
-                    :disabled="!canOpenPowerEstimateModal(group)"
-                    :title="powerSupplyStatus === 'pending' ? '正在載入場地電力上限' : maxAvailableAmpsForDevice(group.venueId, group.sourceKey) === undefined ? '此場地沒有可供檢核的最大可用電力資料' : '編輯預估用電量'"
-                    @click="openPowerEstimateModal(group, $event)"
-                  >
-                    <LucideLoader2 v-if="powerSupplyStatus === 'pending'" class="h-3.5 w-3.5 animate-spin" />
-                    <LucidePencil v-else class="h-3.5 w-3.5" />
-                    編輯
-                  </button>
-                </div>
-
-                <div v-if="group.estimate" class="bg-white p-4">
-                  <dl class="mb-4">
-                    <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                      <dt class="text-xs font-semibold text-slate-600">預計配置無熔絲開關規格</dt>
-                      <dd class="mt-2 text-xl font-bold text-slate-800">{{ displayValue(group.estimate.breakerAmps, ' A') }}</dd>
-                    </div>
-                  </dl>
-                  <dl class="grid gap-3 sm:grid-cols-3">
-                    <div class="rounded-xl border border-teal-100 bg-teal-50/60 p-4">
-                      <dt class="text-xs font-semibold text-slate-600">R相預估用電量</dt>
-                      <dd class="mt-2 text-xl font-bold text-teal-700">{{ displayValue(group.estimate.phaseR, ' A') }}</dd>
-                    </div>
-                    <div class="rounded-xl border border-sky-100 bg-sky-50/60 p-4">
-                      <dt class="text-xs font-semibold text-slate-600">S相預估用電量</dt>
-                      <dd class="mt-2 text-xl font-bold text-sky-700">{{ displayValue(group.estimate.phaseS, ' A') }}</dd>
-                    </div>
-                    <div class="rounded-xl border border-amber-100 bg-amber-50/60 p-4">
-                      <dt class="text-xs font-semibold text-slate-600">T相預估用電量</dt>
-                      <dd class="mt-2 text-xl font-bold text-amber-700">{{ displayValue(group.estimate.phaseT, ' A') }}</dd>
-                    </div>
-                  </dl>
-                  <p
-                    v-if="canEditPowerEstimate && powerSupplyStatus !== 'pending' && !powerSupplyError && maxAvailableAmpsForDevice(group.venueId, group.sourceKey) === undefined"
-                    class="mt-3 flex items-start gap-1.5 text-xs leading-5 text-amber-700"
-                  >
-                    <LucideTriangleAlert class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    此場地沒有可供檢核的最大可用電力資料，暫時無法編輯。
-                  </p>
-                </div>
-                <div v-else class="flex items-center gap-3 border-t border-amber-100 bg-amber-50 px-4 py-4">
-                  <LucideTriangleAlert class="h-5 w-5 shrink-0 text-amber-600" />
-                  <div>
-                    <p class="text-sm font-semibold text-amber-900">{{ applicantDataMissingText }}</p>
-                    <p class="mt-0.5 text-xs text-amber-700">此場地尚未填寫無熔絲開關規格與 R相、S相、T相預估用電量。</p>
-                  </div>
-                </div>
-              </article>
-
-              <div
-                v-if="!powerEstimateGroups.length"
-                class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-5 text-center"
-              >
-                <LucideTriangleAlert class="mx-auto h-5 w-5 text-amber-600" />
-                <p class="mt-2 text-sm font-semibold text-amber-800">{{ applicantDataMissingText }}</p>
-              </div>
-
-              <div v-if="hasLegacyPowerEstimate" class="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <p class="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">舊版整體配置資料</p>
-                <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-5">
-                  <div>
-                    <dt class="text-xs text-slate-400">舊版整體安培數</dt>
-                    <dd class="mt-1 font-semibold text-slate-800">{{ displayValue(electricity.estimatedPowerAmps, ' A') }}</dd>
-                  </div>
-                  <div>
-                    <dt class="text-xs text-slate-400">舊版斷路器規格</dt>
-                    <dd class="mt-1 font-semibold text-slate-800">{{ displayValue(electricity.maxBreakerSpec) }}</dd>
-                  </div>
-                  <div>
-                    <dt class="text-xs text-slate-400">R 相</dt>
-                    <dd class="mt-1 font-semibold text-slate-800">{{ displayValue(electricity.phaseR, ' A') }}</dd>
-                  </div>
-                  <div>
-                    <dt class="text-xs text-slate-400">S 相</dt>
-                    <dd class="mt-1 font-semibold text-slate-800">{{ displayValue(electricity.phaseS, ' A') }}</dd>
-                  </div>
-                  <div>
-                    <dt class="text-xs text-slate-400">T 相</dt>
-                    <dd class="mt-1 font-semibold text-slate-800">{{ displayValue(electricity.phaseT, ' A') }}</dd>
-                  </div>
-                </dl>
-              </div>
-            </div>
-          </section>
-
-          <section class="grid gap-4 lg:grid-cols-2">
-            <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div class="flex items-start justify-between gap-4">
-                <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50">
-                  <LucideClock3 class="h-5 w-5 text-violet-700" />
-                </span>
-                <span
-                  class="rounded-full px-2.5 py-1 text-xs font-semibold"
-                  :class="electricity.needs24Hour === true ? 'bg-violet-50 text-violet-700' : electricity.needs24Hour === false ? 'bg-slate-100 text-slate-500' : 'bg-amber-50 text-amber-700'"
-                >
-                  {{ electricity.needs24Hour === true ? '有需求' : electricity.needs24Hour === false ? '無需求' : applicantDataMissingText }}
-                </span>
-              </div>
-              <h2 class="mt-4 font-bold text-slate-900">24 小時用電</h2>
-              <template v-if="electricity.needs24Hour === true">
-                <div class="mt-4 space-y-3">
-                  <div class="flex items-center gap-2 text-sm">
-                    <LucideCircleCheck v-if="electricity.has24HourBreaker" class="h-4 w-4 text-emerald-600" />
-                    <LucideCircleX v-else class="h-4 w-4 text-amber-600" />
-                    <span class="text-slate-700">
-                      {{ electricity.has24HourBreaker ? '已確認設有獨立斷路器' : '獨立斷路器尚未確認' }}
-                    </span>
-                  </div>
-                  <div class="rounded-lg bg-slate-50 p-3">
-                    <p class="text-xs text-slate-400">設備說明</p>
-                    <p class="mt-1 whitespace-pre-line text-sm leading-6 text-slate-700">
-                      {{ displayValue(electricity.equipment24Hour) }}
-                    </p>
-                  </div>
-                </div>
-              </template>
-              <p v-else-if="electricity.needs24Hour === false" class="mt-3 text-sm text-slate-500">本次活動未申請 24 小時不斷電。</p>
-              <p v-else class="mt-3 text-sm text-amber-700">{{ applicantDataMissingText }}</p>
-            </div>
-
-            <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div class="flex items-start justify-between gap-4">
-                <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50">
-                  <LucideCloudSun class="h-5 w-5 text-amber-700" />
-                </span>
-                <span
-                  class="rounded-full px-2.5 py-1 text-xs font-semibold"
-                  :class="electricity.needsOutdoorPower === true ? 'bg-amber-50 text-amber-700' : electricity.needsOutdoorPower === false ? 'bg-slate-100 text-slate-500' : 'bg-rose-50 text-rose-700'"
-                >
-                  {{ electricity.needsOutdoorPower === true ? '有需求' : electricity.needsOutdoorPower === false ? '無需求' : applicantDataMissingText }}
-                </span>
-              </div>
-              <h2 class="mt-4 font-bold text-slate-900">戶外用電</h2>
-              <template v-if="electricity.needsOutdoorPower === true">
-                <div class="mt-4 space-y-3">
-                  <div class="flex items-center gap-2 text-sm">
-                    <LucideCircleCheck v-if="electricity.hasOutdoorBreakerAndRCD" class="h-4 w-4 text-emerald-600" />
-                    <LucideCircleX v-else class="h-4 w-4 text-amber-600" />
-                    <span class="text-slate-700">
-                      {{ electricity.hasOutdoorBreakerAndRCD ? '已確認斷路器與漏電斷路器' : '安全斷路器尚未確認' }}
-                    </span>
-                  </div>
-                  <div class="rounded-lg bg-slate-50 p-3">
-                    <p class="text-xs text-slate-400">設備與防護方式</p>
-                    <p class="mt-1 whitespace-pre-line text-sm leading-6 text-slate-700">
-                      {{ displayValue(electricity.outdoorEquipment) }}
-                    </p>
-                  </div>
-                </div>
-              </template>
-              <p v-else-if="electricity.needsOutdoorPower === false" class="mt-3 text-sm text-slate-500">本次活動未申請戶外用電。</p>
-              <p v-else class="mt-3 text-sm text-rose-700">{{ applicantDataMissingText }}</p>
-            </div>
-          </section>
-
-          <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
-            <div class="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
-              <div class="flex items-center gap-3">
-                <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50">
-                  <LucidePlugZap class="h-5 w-5 text-orange-700" />
-                </span>
-                <h2 class="font-bold text-slate-900">自備器材規格清單</h2>
-              </div>
-              <p v-if="smallEquipment.length" class="shrink-0 text-sm font-medium text-slate-500">
-                清單總安培數
-                <span class="ml-2 text-lg font-bold text-teal-700">{{ formatAmps(smallEquipmentTotalAmps) }} A</span>
+      <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div class="flex items-center gap-3">
+            <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50">
+              <LucideGauge class="h-5 w-5 text-sky-700" />
+            </span>
+            <div>
+              <h2 class="font-bold text-slate-900">預估用電量與無熔絲開關規格</h2>
+              <p class="mt-0.5 text-xs text-slate-500">
+                {{ canEditPowerEstimate ? '點選場地的編輯按鈕，可一次修改無熔絲開關規格與 R、S、T 相資料' : '無熔絲開關規格與 R、S、T 相資料皆為唯讀' }}
               </p>
             </div>
+          </div>
+          <span class="w-fit rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+            {{ powerEstimateVenueCount }} 個場地
+          </span>
+        </div>
 
-            <div class="p-5 sm:p-6">
-              <div v-if="smallEquipment.length" class="overflow-x-auto rounded-xl border border-slate-200">
-                <table class="min-w-[860px] w-full text-left text-sm">
-                  <thead class="bg-slate-50 text-xs text-slate-500">
-                    <tr>
-                      <th class="px-4 py-3 font-semibold">設備名稱</th>
-                      <th class="px-4 py-3 font-semibold">數量</th>
-                      <th class="px-4 py-3 font-semibold">單台瓦數</th>
-                      <th class="px-4 py-3 font-semibold">支援電壓</th>
-                      <th class="px-4 py-3 font-semibold">本項總安培</th>
-                      <th class="px-4 py-3 font-semibold">備註</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-slate-100">
-                    <tr v-for="(equipment, index) in smallEquipment" :key="`${equipment.name || 'equipment'}-${index}`">
-                      <td class="px-4 py-3 font-semibold text-slate-900">{{ displayValue(equipment.name) }}</td>
-                      <td class="px-4 py-3 text-slate-600">{{ displayValue(equipment.quantity) }}</td>
-                      <td class="px-4 py-3 text-slate-600">{{ displayEquipmentPower(equipment, 'wattage') }}</td>
-                      <td class="px-4 py-3 text-slate-600">{{ displayEquipmentPower(equipment, 'voltage') }}</td>
-                      <td class="px-4 py-3 font-semibold text-teal-700">{{ displayEquipmentAmps(equipment) }}</td>
-                      <td class="px-4 py-3 text-slate-600">{{ displayValue(equipment.notes) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
+        <div class="space-y-5 p-5 sm:p-6">
+          <div
+            v-if="powerSupplyError"
+            class="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            <LucideCircleAlert class="mt-0.5 h-4 w-4 shrink-0" />
+            場地電源資料載入失敗，請重新整理頁面後再確認用電規格與接拆電簽名。
+          </div>
+          <article
+            v-for="group in powerEstimateGroups"
+            :key="group.key"
+            class="overflow-hidden rounded-xl border border-slate-200"
+          >
+            <div class="flex items-center justify-between gap-3 bg-slate-50 px-4 py-3">
+              <div class="flex min-w-0 items-center gap-2">
+                <LucideMapPin class="h-4 w-4 shrink-0 text-teal-700" />
+                <h3 class="truncate text-sm font-bold text-slate-900">{{ group.venueName }}｜{{ group.label }}</h3>
               </div>
-              <div v-else class="flex items-center gap-3 rounded-xl bg-slate-50 px-4 py-4">
-                <LucidePackageOpen class="h-5 w-5 text-slate-400" />
-                <p class="text-sm font-medium text-slate-600">
-                  {{ electricity.smallEquipmentOnly === false ? '本次無自備器材' : applicantDataMissingText }}
+              <button
+                v-if="canEditPowerEstimate && group.estimate"
+                type="button"
+                class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-200 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700 shadow-sm transition hover:border-sky-300 hover:bg-sky-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
+                :disabled="!canOpenPowerEstimateModal(group)"
+                :title="powerSupplyStatus === 'pending' ? '正在載入場地電力上限' : maxAvailableAmpsForDevice(group.venueId, group.sourceKey) === undefined ? '此場地沒有可供檢核的最大可用電力資料' : '編輯預估用電量'"
+                @click="openPowerEstimateModal(group, $event)"
+              >
+                <LucideLoader2 v-if="powerSupplyStatus === 'pending'" class="h-3.5 w-3.5 animate-spin" />
+                <LucidePencil v-else class="h-3.5 w-3.5" />
+                編輯
+              </button>
+            </div>
+
+            <div v-if="group.estimate" class="bg-white p-4">
+              <dl class="mb-4">
+                <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <dt class="text-xs font-semibold text-slate-600">預計配置無熔絲開關規格</dt>
+                  <dd class="mt-2 text-xl font-bold text-slate-800">{{ displayValue(group.estimate.breakerAmps, ' A') }}</dd>
+                </div>
+              </dl>
+              <dl class="grid gap-3 sm:grid-cols-3">
+                <div class="rounded-xl border border-teal-100 bg-teal-50/60 p-4">
+                  <dt class="text-xs font-semibold text-slate-600">R相預估用電量</dt>
+                  <dd class="mt-2 text-xl font-bold text-teal-700">{{ displayValue(group.estimate.phaseR, ' A') }}</dd>
+                </div>
+                <div class="rounded-xl border border-sky-100 bg-sky-50/60 p-4">
+                  <dt class="text-xs font-semibold text-slate-600">S相預估用電量</dt>
+                  <dd class="mt-2 text-xl font-bold text-sky-700">{{ displayValue(group.estimate.phaseS, ' A') }}</dd>
+                </div>
+                <div class="rounded-xl border border-amber-100 bg-amber-50/60 p-4">
+                  <dt class="text-xs font-semibold text-slate-600">T相預估用電量</dt>
+                  <dd class="mt-2 text-xl font-bold text-amber-700">{{ displayValue(group.estimate.phaseT, ' A') }}</dd>
+                </div>
+              </dl>
+              <PowerSignatureGrid
+                v-if="group.signatureDevice"
+                class="mt-4 border-t border-slate-100 pt-4"
+                :records="powerRecordsForDevice(powerRecords, group.signatureDevice)"
+                :disabled="readOnly"
+                :busy="!!savingSignature"
+                :saving="savingSignature?.groupKey === group.key ? savingSignature.slotId : undefined"
+                :device-label="`${group.venueName}｜${group.label}`"
+                @save="savePowerSignature(group, $event)"
+              />
+              <p
+                v-if="canEditPowerEstimate && powerSupplyStatus !== 'pending' && !powerSupplyError && maxAvailableAmpsForDevice(group.venueId, group.sourceKey) === undefined"
+                class="mt-3 flex items-start gap-1.5 text-xs leading-5 text-amber-700"
+              >
+                <LucideTriangleAlert class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                此場地沒有可供檢核的最大可用電力資料，暫時無法編輯。
+              </p>
+            </div>
+            <div v-else class="flex items-center gap-3 border-t border-amber-100 bg-amber-50 px-4 py-4">
+              <LucideTriangleAlert class="h-5 w-5 shrink-0 text-amber-600" />
+              <div>
+                <p class="text-sm font-semibold text-amber-900">{{ applicantDataMissingText }}</p>
+                <p class="mt-0.5 text-xs text-amber-700">此場地尚未填寫無熔絲開關規格與 R相、S相、T相預估用電量。</p>
+              </div>
+            </div>
+          </article>
+
+          <div
+            v-if="!powerEstimateGroups.length"
+            class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-5 text-center"
+          >
+            <LucideTriangleAlert class="mx-auto h-5 w-5 text-amber-600" />
+            <p class="mt-2 text-sm font-semibold text-amber-800">{{ applicantDataMissingText }}</p>
+          </div>
+
+          <div v-if="hasLegacyPowerEstimate" class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <p class="mb-3 text-xs font-bold uppercase tracking-wide text-slate-500">舊版整體配置資料</p>
+            <dl class="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-5">
+              <div>
+                <dt class="text-xs text-slate-400">舊版整體安培數</dt>
+                <dd class="mt-1 font-semibold text-slate-800">{{ displayValue(electricity.estimatedPowerAmps, ' A') }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-slate-400">舊版斷路器規格</dt>
+                <dd class="mt-1 font-semibold text-slate-800">{{ displayValue(electricity.maxBreakerSpec) }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-slate-400">R 相</dt>
+                <dd class="mt-1 font-semibold text-slate-800">{{ displayValue(electricity.phaseR, ' A') }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-slate-400">S 相</dt>
+                <dd class="mt-1 font-semibold text-slate-800">{{ displayValue(electricity.phaseS, ' A') }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-slate-400">T 相</dt>
+                <dd class="mt-1 font-semibold text-slate-800">{{ displayValue(electricity.phaseT, ' A') }}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </section>
+
+      <section class="grid gap-4 lg:grid-cols-2">
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div class="flex items-start justify-between gap-4">
+            <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-50">
+              <LucideClock3 class="h-5 w-5 text-violet-700" />
+            </span>
+            <span
+              class="rounded-full px-2.5 py-1 text-xs font-semibold"
+              :class="electricity.needs24Hour === true ? 'bg-violet-50 text-violet-700' : electricity.needs24Hour === false ? 'bg-slate-100 text-slate-500' : 'bg-amber-50 text-amber-700'"
+            >
+              {{ electricity.needs24Hour === true ? '有需求' : electricity.needs24Hour === false ? '無需求' : applicantDataMissingText }}
+            </span>
+          </div>
+          <h2 class="mt-4 font-bold text-slate-900">24 小時用電</h2>
+          <template v-if="electricity.needs24Hour === true">
+            <div class="mt-4 space-y-3">
+              <div class="flex items-center gap-2 text-sm">
+                <LucideCircleCheck v-if="electricity.has24HourBreaker" class="h-4 w-4 text-emerald-600" />
+                <LucideCircleX v-else class="h-4 w-4 text-amber-600" />
+                <span class="text-slate-700">
+                  {{ electricity.has24HourBreaker ? '已確認設有獨立斷路器' : '獨立斷路器尚未確認' }}
+                </span>
+              </div>
+              <div class="rounded-lg bg-slate-50 p-3">
+                <p class="text-xs text-slate-400">設備說明</p>
+                <p class="mt-1 whitespace-pre-line text-sm leading-6 text-slate-700">
+                  {{ displayValue(electricity.equipment24Hour) }}
                 </p>
               </div>
             </div>
-          </section>
+          </template>
+          <p v-else-if="electricity.needs24Hour === false" class="mt-3 text-sm text-slate-500">本次活動未申請 24 小時不斷電。</p>
+          <p v-else class="mt-3 text-sm text-amber-700">{{ applicantDataMissingText }}</p>
         </div>
 
-        <aside class="space-y-5 xl:sticky xl:top-6">
-          <section class="rounded-2xl border border-teal-100 bg-teal-50/70 p-5 shadow-sm">
-            <div class="flex items-center gap-2 text-teal-700">
-              <LucideInfo class="h-4 w-4" />
-              <p class="text-xs font-semibold uppercase tracking-wide">資料來源</p>
-            </div>
-            <p class="mt-3 text-sm leading-6 text-slate-600">
-              資料原始內容來自活動單位提交的用電需求表；{{ canEditPowerEstimate ? '場務可依現場配置一次調整無熔絲開關規格與 R、S、T 相資料。' : '目前帳號僅能檢視本頁資料。' }}
-            </p>
-          </section>
-        </aside>
-      </div>
-
-      <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div class="mb-6">
-          <h2 class="text-lg font-bold text-slate-900">接拆電簽名檔</h2>
-          <p class="mt-1 text-sm text-slate-500">{{ readOnly ? '申請單位及場務單位簽名由接電與拆電共用。' : '每一筆簽名確認後會立即儲存，申請單位及場務單位簽名由接電與拆電共用。' }}</p>
-        </div>
-
-        <div class="mb-6 grid gap-2 rounded-xl bg-slate-100 p-1.5 sm:grid-cols-3">
-          <button
-            type="button"
-            :disabled="!!savingSignatureKey"
-            class="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors"
-            :class="activeTab === 'connect' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-            @click="activeTab = 'connect'"
-          >
-            <LucideCircleCheck v-if="connectSignaturesComplete" class="h-4 w-4 text-emerald-600" />
-            <LucideZap v-else class="h-4 w-4" />
-            接電簽名
-          </button>
-          <button
-            type="button"
-            :disabled="!!savingSignatureKey"
-            class="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors"
-            :class="activeTab === 'disconnect' ? 'bg-white text-orange-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-            @click="activeTab = 'disconnect'"
-          >
-            <LucideCircleCheck v-if="disconnectSignaturesComplete" class="h-4 w-4 text-emerald-600" />
-            <LucideZapOff v-else class="h-4 w-4" />
-            拆電簽名
-          </button>
-          <button
-            type="button"
-            :disabled="!!savingSignatureKey"
-            class="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors"
-            :class="activeTab === 'shared' ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-            @click="activeTab = 'shared'"
-          >
-            <LucideCircleCheck v-if="sharedSignaturesComplete" class="h-4 w-4 text-emerald-600" />
-            <LucideUsers v-else class="h-4 w-4" />
-            申請單位及場務單位
-          </button>
-        </div>
-
-        <div v-if="activeTab === 'connect'" class="rounded-xl border border-teal-200 bg-teal-50/40 p-4 sm:p-5">
-          <div class="mb-5 flex items-center gap-3">
-            <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-100">
-              <LucideZap class="h-4 w-4 text-teal-700" />
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div class="flex items-start justify-between gap-4">
+            <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-50">
+              <LucideCloudSun class="h-5 w-5 text-amber-700" />
             </span>
-            <div>
-              <h3 class="font-bold text-slate-900">接電簽名檔</h3>
-              <p v-if="!readOnly" class="mt-0.5 text-xs text-slate-500">請完成兩位接電檢核人簽名。</p>
-            </div>
-          </div>
-          <div class="grid gap-6 lg:grid-cols-2">
-            <SignaturePad
-              v-model="electricianSignature"
-              label="申請單位的接電檢核人"
-              fluid
-              require-confirmation
-              :disabled="readOnly"
-              :confirmed="isSignatureSaved('connect', 'electricianSignature')"
-              :saving="savingSignatureKey === signatureStateKey('connect', 'electricianSignature')"
-              @save="savePowerSignature('connect', 'electricianSignature', $event)"
-            />
-            <SignaturePad
-              v-model="facilitySignature"
-              label="園區設備承商接電檢核人"
-              fluid
-              require-confirmation
-              :disabled="readOnly"
-              :confirmed="isSignatureSaved('connect', 'facilitySignature')"
-              :saving="savingSignatureKey === signatureStateKey('connect', 'facilitySignature')"
-              @save="savePowerSignature('connect', 'facilitySignature', $event)"
-            />
-          </div>
-        </div>
-
-        <div v-else-if="activeTab === 'disconnect'" class="rounded-xl border border-orange-200 bg-orange-50/40 p-4 sm:p-5">
-          <div class="mb-5 flex items-center gap-3">
-            <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-orange-100">
-              <LucideZapOff class="h-4 w-4 text-orange-700" />
+            <span
+              class="rounded-full px-2.5 py-1 text-xs font-semibold"
+              :class="electricity.needsOutdoorPower === true ? 'bg-amber-50 text-amber-700' : electricity.needsOutdoorPower === false ? 'bg-slate-100 text-slate-500' : 'bg-rose-50 text-rose-700'"
+            >
+              {{ electricity.needsOutdoorPower === true ? '有需求' : electricity.needsOutdoorPower === false ? '無需求' : applicantDataMissingText }}
             </span>
-            <div>
-              <h3 class="font-bold text-slate-900">拆電簽名檔</h3>
-              <p v-if="!readOnly" class="mt-0.5 text-xs text-slate-500">請完成兩位拆電檢核人簽名。</p>
+          </div>
+          <h2 class="mt-4 font-bold text-slate-900">戶外用電</h2>
+          <template v-if="electricity.needsOutdoorPower === true">
+            <div class="mt-4 space-y-3">
+              <div class="flex items-center gap-2 text-sm">
+                <LucideCircleCheck v-if="electricity.hasOutdoorBreakerAndRCD" class="h-4 w-4 text-emerald-600" />
+                <LucideCircleX v-else class="h-4 w-4 text-amber-600" />
+                <span class="text-slate-700">
+                  {{ electricity.hasOutdoorBreakerAndRCD ? '已確認斷路器與漏電斷路器' : '安全斷路器尚未確認' }}
+                </span>
+              </div>
+              <div class="rounded-lg bg-slate-50 p-3">
+                <p class="text-xs text-slate-400">設備與防護方式</p>
+                <p class="mt-1 whitespace-pre-line text-sm leading-6 text-slate-700">
+                  {{ displayValue(electricity.outdoorEquipment) }}
+                </p>
+              </div>
             </div>
-          </div>
-          <div class="grid gap-6 lg:grid-cols-2">
-            <SignaturePad
-              v-model="disconnectElectricianSignature"
-              label="申請單位的拆電檢核人"
-              fluid
-              require-confirmation
-              :disabled="readOnly"
-              :confirmed="isSignatureSaved('disconnect', 'electricianSignature')"
-              :saving="savingSignatureKey === signatureStateKey('disconnect', 'electricianSignature')"
-              @save="savePowerSignature('disconnect', 'electricianSignature', $event)"
-            />
-            <SignaturePad
-              v-model="disconnectFacilitySignature"
-              label="園區設備承商拆電檢核人"
-              fluid
-              require-confirmation
-              :disabled="readOnly"
-              :confirmed="isSignatureSaved('disconnect', 'facilitySignature')"
-              :saving="savingSignatureKey === signatureStateKey('disconnect', 'facilitySignature')"
-              @save="savePowerSignature('disconnect', 'facilitySignature', $event)"
-            />
-          </div>
+          </template>
+          <p v-else-if="electricity.needsOutdoorPower === false" class="mt-3 text-sm text-slate-500">本次活動未申請戶外用電。</p>
+          <p v-else class="mt-3 text-sm text-rose-700">{{ applicantDataMissingText }}</p>
         </div>
+      </section>
 
-        <div v-else class="rounded-xl border border-sky-200 bg-sky-50/40 p-4 sm:p-5">
-          <div class="mb-5 flex items-center gap-3">
-            <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-100">
-              <LucideUsers class="h-4 w-4 text-sky-700" />
+      <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="flex items-center justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+          <div class="flex items-center gap-3">
+            <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50">
+              <LucidePlugZap class="h-5 w-5 text-orange-700" />
             </span>
-            <div>
-              <h3 class="font-bold text-slate-900">申請單位及場務單位簽名檔</h3>
-              <p class="mt-0.5 text-xs text-slate-500">這兩個簽名由接電與拆電紀錄共用。</p>
-            </div>
+            <h2 class="font-bold text-slate-900">自備器材規格清單</h2>
           </div>
-          <div class="grid gap-6 lg:grid-cols-2">
-            <SignaturePad
-              v-model="applicantSignature"
-              label="申請單位"
-              fluid
-              require-confirmation
-              :disabled="readOnly"
-              :confirmed="isSignatureSaved('shared', 'applicantSignature')"
-              :saving="savingSignatureKey === signatureStateKey('shared', 'applicantSignature')"
-              @save="savePowerSignature('shared', 'applicantSignature', $event)"
-            />
-            <SignaturePad
-              v-model="managementSignature"
-              label="場務單位"
-              fluid
-              require-confirmation
-              :disabled="readOnly"
-              :confirmed="isSignatureSaved('shared', 'managementSignature')"
-              :saving="savingSignatureKey === signatureStateKey('shared', 'managementSignature')"
-              @save="savePowerSignature('shared', 'managementSignature', $event)"
-            />
-          </div>
+          <p v-if="smallEquipment.length" class="shrink-0 text-sm font-medium text-slate-500">
+            清單總安培數
+            <span class="ml-2 text-lg font-bold text-teal-700">{{ formatAmps(smallEquipmentTotalAmps) }} A</span>
+          </p>
         </div>
 
-        <div class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <div>
-            <p class="text-sm font-semibold text-slate-800">簽名進度：{{ completedSignatureCount }} / 6</p>
-            <p class="mt-1 text-xs" :class="allSignaturesComplete ? 'text-emerald-700' : 'text-slate-500'">
-              {{ allSignaturesComplete ? '六個簽名均已完成儲存。' : readOnly ? '尚有簽名未完成。' : '每完成一筆簽名即會立即儲存，不必等待六筆全部完成。' }}
+        <div class="p-5 sm:p-6">
+          <div v-if="smallEquipment.length" class="overflow-x-auto rounded-xl border border-slate-200">
+            <table class="min-w-[860px] w-full text-left text-sm">
+              <thead class="bg-slate-50 text-xs text-slate-500">
+                <tr>
+                  <th class="px-4 py-3 font-semibold">設備名稱</th>
+                  <th class="px-4 py-3 font-semibold">數量</th>
+                  <th class="px-4 py-3 font-semibold">單台瓦數</th>
+                  <th class="px-4 py-3 font-semibold">支援電壓</th>
+                  <th class="px-4 py-3 font-semibold">本項總安培</th>
+                  <th class="px-4 py-3 font-semibold">備註</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <tr v-for="(equipment, index) in smallEquipment" :key="`${equipment.name || 'equipment'}-${index}`">
+                  <td class="px-4 py-3 font-semibold text-slate-900">{{ displayValue(equipment.name) }}</td>
+                  <td class="px-4 py-3 text-slate-600">{{ displayValue(equipment.quantity) }}</td>
+                  <td class="px-4 py-3 text-slate-600">{{ displayEquipmentPower(equipment, 'wattage') }}</td>
+                  <td class="px-4 py-3 text-slate-600">{{ displayEquipmentPower(equipment, 'voltage') }}</td>
+                  <td class="px-4 py-3 font-semibold text-teal-700">{{ displayEquipmentAmps(equipment) }}</td>
+                  <td class="px-4 py-3 text-slate-600">{{ displayValue(equipment.notes) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-else class="flex items-center gap-3 rounded-xl bg-slate-50 px-4 py-4">
+            <LucidePackageOpen class="h-5 w-5 text-slate-400" />
+            <p class="text-sm font-medium text-slate-600">
+              {{ electricity.smallEquipmentOnly === false ? '本次無自備器材' : applicantDataMissingText }}
             </p>
           </div>
         </div>
       </section>
     </template>
+
+    <section
+      v-if="!isLoading && !powerError && (archivedSignatureDevices.length || hasPowerSignatures(legacySignatures))"
+      class="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+    >
+      <h2 class="font-bold text-slate-900">歷史接拆電簽名</h2>
+      <article
+        v-for="device in archivedSignatureDevices"
+        :key="`${device.venueId}:${device.sourceKey}`"
+        class="rounded-xl border border-slate-200 bg-slate-50 p-4"
+      >
+        <h3 class="mb-3 text-sm font-bold text-slate-900">
+          {{ getVenueById(device.venueId)?.name || device.venueId }}｜{{ device.sourceKey }}
+        </h3>
+        <PowerSignatureGrid :records="powerRecordsForDevice(powerRecords, device)" disabled />
+      </article>
+      <article v-if="hasPowerSignatures(legacySignatures)" class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <h3 class="mb-3 text-sm font-bold text-slate-900">舊版案件共用簽名</h3>
+        <PowerSignatureGrid :records="legacySignatures" disabled />
+      </article>
+    </section>
 
     <Teleport to="body">
       <Transition name="modal-fade">

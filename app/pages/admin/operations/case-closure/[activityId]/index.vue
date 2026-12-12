@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
+import CaseClosureTransitionDialog from '~/components/admin/CaseClosureTransitionDialog.vue'
 import ChargeTotalsCards from '~/components/admin/ChargeTotalsCards.vue'
 import {
   caseClosureContactLines,
@@ -10,11 +11,13 @@ import {
   type CaseClosureActivityInfo,
   type CaseClosurePersonnel,
   type ClosureStatus,
+  type ClosureTransitionTarget,
   type LegacyClosureStatus,
 } from '~/utils/caseClosure'
 import { prepareCaseClosureIntro } from '~/utils/caseClosurePrint'
 import { preparePrintAssets } from '~/utils/printAssets'
 import { formatTwd } from '~~/shared/utils/currency'
+import { formatPowerSignedAt } from '~~/shared/utils/power-signatures'
 
 definePageMeta({ layout: 'admin' })
 
@@ -71,6 +74,7 @@ interface CaseClosureDetail extends CaseClosurePersonnel, CaseClosureActivityInf
   organizationName?: string
   closureDueDate?: string
   closureStatus: ClosureStatus | LegacyClosureStatus
+  allowedClosureTransitions?: ClosureStatus[]
   caseSummary?: CaseSummarySection[]
   closureHistory?: ClosureHistoryItem[]
   attachmentsPurged?: boolean
@@ -101,11 +105,13 @@ const route = useRoute()
 const activityId = computed(() => route.params.activityId as string)
 const authStore = useAuthStore()
 const notificationStore = useNotificationStore()
+const selectedActivity = ref<ClosureTransitionTarget | null>(null)
 const printRecord = shallowRef<PrintableClosureRecord | null>(null)
 const printRequest = shallowRef<AbortController | null>(null)
 const printing = computed(() => printRequest.value !== null)
 
 watch(activityId, () => {
+  selectedActivity.value = null
   printRequest.value?.abort()
   printRequest.value = null
   printRecord.value = null
@@ -116,7 +122,7 @@ const canPrint = computed(() =>
   authStore.roles.some(role => role === 'operations_manager' || role === 'admin'),
 )
 
-const { data: caseData, status } = useFetch<CaseClosureDetail>(
+const { data: caseData, status, refresh } = useFetch<CaseClosureDetail>(
   computed(() => `/api/admin/operations/case-closure/${activityId.value}`),
 )
 const printSummary = computed(() => printRecord.value?.caseSummary ?? caseData.value?.caseSummary ?? [])
@@ -178,6 +184,17 @@ const summaryItems = computed(() => {
 const normalizedClosureStatus = computed<ClosureStatus>(() =>
   normalizeClosureStatus(caseData.value?.closureStatus) ?? 'pending',
 )
+const transitionActivity = computed<ClosureTransitionTarget | null>(() => {
+  const detail = caseData.value
+  if (!detail?.allowedClosureTransitions?.length) return null
+
+  return {
+    id: activityId.value,
+    activityName: detail.activityName,
+    closureStatus: normalizedClosureStatus.value,
+    allowedClosureTransitions: detail.allowedClosureTransitions,
+  }
+})
 
 function formatDateTime(value?: string | null): string {
   if (!value) {
@@ -208,12 +225,6 @@ function displayFieldValue(value: string): string {
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value)
     ? formatDateTime(value)
     : value
-}
-
-function orientPowerSignature(event: Event) {
-  const image = event.currentTarget as HTMLImageElement
-  // The mobile signature pad's rotated layout saved its canvas in portrait coordinates.
-  image.toggleAttribute('data-sideways', image.naturalHeight > image.naturalWidth)
 }
 
 function historyIcon(action: string) {
@@ -305,18 +316,29 @@ async function printClosureRecord() {
             <h1 class="text-2xl font-bold text-gray-900">結案資訊</h1>
             <p class="mt-1 text-sm text-gray-500">檢視活動資料、案件總整理與完整結案歷程。</p>
           </div>
-          <div class="flex items-center gap-2">
-            <button
-              v-if="canPrint"
-              type="button"
-              class="inline-flex items-center gap-2 rounded-lg border border-teal-700 bg-white px-3 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50 disabled:cursor-wait disabled:opacity-60"
-              :disabled="printing"
-              @click="printClosureRecord"
-            >
-              <LucideLoader2 v-if="printing" class="h-4 w-4 animate-spin" />
-              <LucidePrinter v-else class="h-4 w-4" />
-              列印結案紀錄
-            </button>
+          <div class="flex flex-wrap items-center justify-end gap-2 self-end sm:self-auto">
+            <div v-if="transitionActivity || canPrint" class="flex items-center gap-2 whitespace-nowrap">
+              <button
+                v-if="transitionActivity"
+                type="button"
+                class="inline-flex items-center gap-2 rounded-lg border border-transparent bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
+                @click="selectedActivity = transitionActivity"
+              >
+                <LucideSend class="h-4 w-4" />
+                送呈
+              </button>
+              <button
+                v-if="canPrint"
+                type="button"
+                class="inline-flex items-center gap-2 rounded-lg border border-teal-700 bg-white px-3 py-2 text-sm font-medium text-teal-700 hover:bg-teal-50 disabled:cursor-wait disabled:opacity-60"
+                :disabled="printing"
+                @click="printClosureRecord"
+              >
+                <LucideLoader2 v-if="printing" class="h-4 w-4 animate-spin" />
+                <LucidePrinter v-else class="h-4 w-4" />
+                列印結案紀錄
+              </button>
+            </div>
             <span
               class="inline-flex w-fit rounded-full px-3 py-1 text-xs font-medium ring-1"
               :class="closureStatusColors[normalizedClosureStatus]"
@@ -416,6 +438,7 @@ async function printClosureRecord() {
                   v-for="item in section.items"
                   :key="`${section.key}-${item.id}`"
                   class="rounded-lg border border-gray-200 bg-white p-4"
+                  :class="{ 'col-span-full': section.key === 'power' && item.signatures?.length }"
                 >
                   <div class="flex flex-wrap items-start justify-between gap-2">
                     <div>
@@ -432,19 +455,16 @@ async function printClosureRecord() {
                     </span>
                   </div>
 
-                  <div v-if="section.key === 'power'" class="mt-4 max-w-64">
+                  <div v-if="section.key === 'power' && !item.signatures?.length" class="mt-4 max-w-64">
                     <template v-if="item.signature">
-                      <div class="power-signature-preview relative h-24 overflow-hidden rounded-lg border border-gray-200 bg-white">
-                        <img
-                          :src="item.signature"
-                          :alt="`${item.title}的簽名`"
-                          class="h-full w-full object-contain"
-                          @load="orientPowerSignature"
-                        >
-                      </div>
+                      <PowerSignaturePreview
+                        :signature="item.signature"
+                        :alt="`${item.title}的簽名`"
+                        class="h-24 rounded-lg border-gray-200"
+                      />
                       <p class="mt-1.5 flex flex-wrap gap-x-1 text-xs text-gray-500">
                         <span>簽名儲存時間</span>
-                        <time v-if="item.signatureSavedAt" :datetime="item.signatureSavedAt">{{ formatDateTime(item.signatureSavedAt) }}</time>
+                        <time v-if="item.signatureSavedAt" :datetime="item.signatureSavedAt">{{ formatPowerSignedAt(item.signatureSavedAt) }}</time>
                         <span v-else>未記錄</span>
                       </p>
                     </template>
@@ -468,25 +488,35 @@ async function printClosureRecord() {
                     </div>
                   </dl>
 
-                  <div v-if="item.signatures?.length" class="mt-4 grid max-w-lg grid-cols-2 gap-3">
-                    <div v-for="signature in item.signatures" :key="signature.label" class="min-w-0">
-                      <p class="mb-2 text-sm text-gray-500">{{ signature.label }}</p>
+                  <div
+                    v-if="item.signatures?.length"
+                    class="mt-4 grid grid-cols-2 gap-3"
+                    :class="section.key === 'power' ? 'md:grid-cols-3 lg:grid-cols-6' : 'max-w-lg'"
+                  >
+                    <div v-for="signature in item.signatures" :key="signature.label" class="flex min-w-0 flex-col">
+                      <p class="mb-2 flex-1 text-sm text-gray-500">{{ signature.label }}</p>
+                      <PowerSignaturePreview
+                        v-if="section.key === 'power' && signature.signature"
+                        :signature="signature.signature"
+                        :alt="`${item.title}的${signature.label}簽名`"
+                        class="aspect-[2/1] rounded-lg border-gray-200"
+                      />
                       <img
-                        v-if="signature.signature"
+                        v-else-if="signature.signature"
                         :src="signature.signature"
                         :alt="`${item.title}的${signature.label}簽名`"
                         class="h-24 w-full rounded-lg border border-gray-200 bg-white object-contain"
                       >
                       <div
                         v-else
-                        aria-disabled="true"
-                        class="flex h-24 cursor-not-allowed items-center justify-center rounded-lg border border-gray-200 bg-gray-100 text-sm text-gray-400"
+                        class="flex items-center justify-center rounded-lg border border-gray-200 bg-gray-100 text-sm text-gray-400"
+                        :class="section.key === 'power' ? 'aspect-[2/1]' : 'h-24'"
                       >
                         尚未簽名
                       </div>
                       <p v-if="signature.signature && signature.savedAt !== undefined" class="mt-1.5 flex flex-wrap gap-x-1 text-xs text-gray-500">
                         <span>簽名儲存時間</span>
-                        <time v-if="signature.savedAt" :datetime="signature.savedAt">{{ formatDateTime(signature.savedAt) }}</time>
+                        <time v-if="signature.savedAt" :datetime="signature.savedAt">{{ section.key === 'power' ? formatPowerSignedAt(signature.savedAt) : formatDateTime(signature.savedAt) }}</time>
                         <span v-else>未記錄</span>
                       </p>
                     </div>
@@ -605,6 +635,8 @@ async function printClosureRecord() {
       <p class="mt-4 text-gray-500">找不到這筆結案資料。</p>
     </div>
 
+    <CaseClosureTransitionDialog v-model="selectedActivity" :refresh="refresh" />
+
     <Teleport to="body">
       <article v-if="printRecord" id="case-closure-print-area" aria-hidden="true">
         <div data-print-intro-pages />
@@ -693,7 +725,10 @@ async function printClosureRecord() {
                 <div
                   v-if="item.signature || item.signatures?.length"
                   class="print-summary-signatures"
-                  :class="{ 'print-summary-power-signature': section.key === 'power' }"
+                  :class="{
+                    'print-summary-power-signature': section.key === 'power',
+                    'print-summary-power-signature-group': section.key === 'power' && item.signatures?.length,
+                  }"
                 >
                   <div
                     v-for="signature in item.signatures ?? [{ label: '', signature: item.signature, savedAt: item.signatureSavedAt ?? null }]"
@@ -712,7 +747,7 @@ async function printClosureRecord() {
                       </div>
                       <p v-if="signature.savedAt !== undefined" class="print-summary-meta">
                         簽名儲存時間
-                        <time v-if="signature.savedAt" :datetime="signature.savedAt">{{ formatDateTime(signature.savedAt) }}</time>
+                        <time v-if="signature.savedAt" :datetime="signature.savedAt">{{ section.key === 'power' ? formatPowerSignedAt(signature.savedAt) : formatDateTime(signature.savedAt) }}</time>
                         <span v-else>未記錄</span>
                       </p>
                     </template>
@@ -771,20 +806,6 @@ async function printClosureRecord() {
 </template>
 
 <style>
-.power-signature-preview {
-  container-type: size;
-}
-
-.power-signature-preview img[data-sideways] {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 100cqh;
-  height: 100cqw;
-  max-width: none;
-  transform: translate(-50%, -50%) rotate(-90deg);
-}
-
 #case-closure-print-area {
   display: none;
   box-sizing: border-box;
@@ -943,6 +964,12 @@ async function printClosureRecord() {
 #case-closure-print-area .print-summary-power-signature {
   display: block;
   max-width: 84mm;
+}
+
+#case-closure-print-area .print-summary-power-signature-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: none;
 }
 
 #case-closure-print-area .print-summary-power-signature .print-summary-signature-image {

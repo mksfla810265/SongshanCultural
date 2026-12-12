@@ -2,6 +2,7 @@
 import dayjs from 'dayjs'
 import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
 import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
+import CaseClosureTransitionDialog from '~/components/admin/CaseClosureTransitionDialog.vue'
 import {
   caseClosureContactLines,
   caseClosurePersonnel,
@@ -11,6 +12,7 @@ import {
   type CaseClosureActivityInfo,
   type CaseClosurePersonnel,
   type ClosureStatus,
+  type ClosureTransitionTarget,
   type LegacyClosureStatus,
 } from '~/utils/caseClosure'
 import { getVenueNames } from '~~/shared/constants/venues'
@@ -150,113 +152,7 @@ function formatDate(value?: string) {
   return dayjs(value).format('YYYY/MM/DD')
 }
 
-interface ClosureTransitionAction {
-  value: ClosureStatus
-  label: string
-  description: string
-  icon: string
-}
-
-const notificationStore = useNotificationStore()
-const selectedActivity = ref<CaseClosureActivity | null>(null)
-const selectedTransition = ref<ClosureStatus | null>(null)
-const transitionNote = ref('')
-const switchingStatus = ref(false)
-const transitionError = ref('')
-
-function transitionActions(activity: CaseClosureActivity): ClosureTransitionAction[] {
-  const currentStatus = resolveActivityStatus(activity)
-
-  return (activity.allowedClosureTransitions || []).map((value) => {
-    if (value === 'review-handler') {
-      return {
-        value,
-        label: '退回承辦人',
-        description: '將案件退回承辦人員繼續處理。',
-        icon: 'LucideUndo2',
-      }
-    }
-
-    if (value === 'completed') {
-      return {
-        value,
-        label: '結案',
-        description: '確認本案流程完成並正式結案。',
-        icon: 'LucideBadgeCheck',
-      }
-    }
-
-    if (currentStatus === 'completed') {
-      return {
-        value,
-        label: '解除結案',
-        description: '解除結案後，案件將回到管理人處理。',
-        icon: 'LucideRotateCcw',
-      }
-    }
-
-    return {
-      value,
-      label: '送呈管理人',
-      description: '將案件送交管理人審核。',
-      icon: 'LucideSend',
-    }
-  })
-}
-
-const selectedActions = computed(() =>
-  selectedActivity.value ? transitionActions(selectedActivity.value) : [],
-)
-const selectedAction = computed(() =>
-  selectedActions.value.find(action => action.value === selectedTransition.value),
-)
-
-function openStatusModal(activity: CaseClosureActivity) {
-  const actions = transitionActions(activity)
-  if (actions.length === 0) return
-
-  selectedActivity.value = activity
-  selectedTransition.value = actions.length === 1 ? actions[0]?.value ?? null : null
-  transitionNote.value = ''
-  transitionError.value = ''
-}
-
-function closeStatusModal() {
-  if (switchingStatus.value) return
-
-  selectedActivity.value = null
-  selectedTransition.value = null
-  transitionNote.value = ''
-  transitionError.value = ''
-}
-
-async function submitStatusTransition() {
-  const activity = selectedActivity.value
-  const action = selectedAction.value
-  if (!activity || !action || switchingStatus.value) return
-
-  switchingStatus.value = true
-  transitionError.value = ''
-
-  try {
-    await $fetch(`/api/admin/operations/case-closure/${activity.id}/status`, {
-      method: 'POST',
-      body: {
-        status: action.value,
-        note: transitionNote.value.trim() || undefined,
-      },
-    })
-    await refresh()
-    notificationStore.add('success', '狀態已更新', `案件已${action.label}。`, 3000)
-    selectedActivity.value = null
-    selectedTransition.value = null
-    transitionNote.value = ''
-  } catch (error: any) {
-    transitionError.value = error?.data?.message || '狀態更新失敗，請稍後再試。'
-  } finally {
-    switchingStatus.value = false
-  }
-}
+const selectedActivity = ref<ClosureTransitionTarget | null>(null)
 </script>
 
 <template>
@@ -345,10 +241,10 @@ async function submitStatusTransition() {
                 查看結案
               </NuxtLink>
               <button
-                v-if="transitionActions(activity).length"
+                v-if="activity.allowedClosureTransitions?.length"
                 type="button"
                 class="inline-flex w-fit items-center gap-2 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
-                @click="openStatusModal(activity)"
+                @click="selectedActivity = activity"
               >
                 <LucideSend class="h-4 w-4" />
                 送呈
@@ -403,102 +299,6 @@ async function submitStatusTransition() {
       <p class="mt-4 text-gray-500">目前沒有符合條件的活動。</p>
     </div>
 
-    <Teleport to="body">
-      <div
-        v-if="selectedActivity"
-        class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/50 p-4"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="case-closure-submit-title"
-        @click.self="closeStatusModal"
-      >
-        <div class="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl">
-          <div class="flex items-start justify-between border-b border-gray-100 px-6 py-5">
-            <div>
-              <h2 id="case-closure-submit-title" class="text-xl font-semibold text-gray-900">更新結案狀態</h2>
-              <p class="mt-1 text-sm text-gray-500">
-                {{ selectedActivity.activityName || '未命名活動' }}
-              </p>
-            </div>
-            <button
-              type="button"
-              class="rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-              :disabled="switchingStatus"
-              aria-label="關閉"
-              @click="closeStatusModal"
-            >
-              <LucideX class="h-5 w-5" />
-            </button>
-          </div>
-
-          <div class="space-y-3 px-6 py-5">
-            <p class="text-sm font-medium text-gray-700">請選擇本次要執行的動作：</p>
-            <button
-              v-for="action in selectedActions"
-              :key="action.value"
-              type="button"
-              class="flex w-full items-start gap-3 rounded-xl border p-4 text-left transition-colors"
-              :class="selectedTransition === action.value
-                ? 'border-teal-600 bg-teal-50 ring-1 ring-teal-600'
-                : 'border-gray-200 hover:border-teal-200 hover:bg-gray-50'"
-              :disabled="switchingStatus"
-              @click="selectedTransition = action.value"
-            >
-              <span
-                class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
-                :class="selectedTransition === action.value ? 'bg-teal-700 text-white' : 'bg-gray-100 text-gray-500'"
-              >
-                <component :is="action.icon" class="h-4 w-4" />
-              </span>
-              <span>
-                <span class="block text-sm font-semibold text-gray-900">{{ action.label }}</span>
-                <span class="mt-1 block text-sm text-gray-500">{{ action.description }}</span>
-              </span>
-            </button>
-
-            <div class="pt-2">
-              <label for="case-closure-transition-note" class="text-sm font-medium text-gray-700">
-                處理說明 <span class="font-normal text-gray-400">（選填）</span>
-              </label>
-              <textarea
-                id="case-closure-transition-note"
-                v-model="transitionNote"
-                rows="3"
-                maxlength="1000"
-                class="mt-2 block w-full resize-y rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-800 outline-none transition focus:border-teal-500 focus:ring-2 focus:ring-teal-100 disabled:bg-gray-50"
-                placeholder="例如：補件項目、退回原因或結案說明"
-                :disabled="switchingStatus"
-              />
-              <p class="mt-1 text-right text-xs text-gray-400">{{ transitionNote.length }} / 1000</p>
-            </div>
-
-            <p v-if="transitionError" class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              {{ transitionError }}
-            </p>
-          </div>
-
-          <div class="flex justify-end gap-3 border-t border-gray-100 bg-gray-50 px-6 py-4">
-            <button
-              type="button"
-              class="rounded-lg px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-200 disabled:opacity-50"
-              :disabled="switchingStatus"
-              @click="closeStatusModal"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              class="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
-              :disabled="!selectedAction || switchingStatus"
-              @click="submitStatusTransition"
-            >
-              <LucideLoader2 v-if="switchingStatus" class="h-4 w-4 animate-spin" />
-              <LucideSend v-else class="h-4 w-4" />
-              {{ selectedAction?.label || '確認送呈' }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
+    <CaseClosureTransitionDialog v-model="selectedActivity" :refresh="refresh" />
   </div>
 </template>

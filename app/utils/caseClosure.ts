@@ -3,6 +3,13 @@ import type { BusinessVerifyVenueDates } from '~~/shared/types'
 export type ClosureStatus = 'pending' | 'review-handler' | 'review-manager' | 'completed'
 export type LegacyClosureStatus = 'applicant-filling' | 'review-ops' | 'review-accounting' | 'review-final'
 
+export interface ClosureTransitionTarget {
+  id: string
+  activityName?: string
+  closureStatus: ClosureStatus
+  allowedClosureTransitions?: ClosureStatus[]
+}
+
 export const closureStatusLabels: Record<ClosureStatus, string> = {
   pending: '待結案',
   'review-handler': '承辦人員',

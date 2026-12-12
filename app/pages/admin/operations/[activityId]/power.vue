@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { buildDeviceEstimates, type PowerDeviceGroup } from '~~/shared/utils/power-estimates'
+import { buildDeviceEstimates, isLargeAmericanPowerConnector, type PowerDeviceGroup } from '~~/shared/utils/power-estimates'
+import {
+  hasPowerSignatures,
+  legacyPowerRecords,
+  powerRecordsForDevice,
+  powerSignatureDevices,
+  type PowerRecord,
+} from '~~/shared/utils/power-signatures'
 import { getVenueById, normalizeVenueId } from '~~/shared/constants/venues'
 import {
   calculateSmallEquipmentAmps,
@@ -66,16 +73,6 @@ interface ApplicantElectricity {
   smallEquipmentList?: ApplicantEquipment[] | null
 }
 
-interface PowerRecord {
-  id: string
-  mode: 'connect' | 'disconnect' | 'shared'
-  electricianSignature?: string | null
-  facilitySignature?: string | null
-  applicantSignature?: string | null
-  managementSignature?: string | null
-  timestamp?: string | null
-}
-
 interface PowerEstimateGroup {
   key: string
   sourceKey: string | null
@@ -103,35 +100,6 @@ const {
   computed(() => `/api/admin/venue-ops/${activityId.value}/power`),
   { default: () => [] },
 )
-
-const electricianSignature = ref('')
-const facilitySignature = ref('')
-const applicantSignature = ref('')
-const managementSignature = ref('')
-const disconnectElectricianSignature = ref('')
-const disconnectFacilitySignature = ref('')
-const activeTab = ref<'connect' | 'disconnect' | 'shared'>('connect')
-
-const connectRecord = computed(() => powerRecords.value.find(record => record.mode === 'connect'))
-const disconnectRecord = computed(() => powerRecords.value.find(record => record.mode === 'disconnect'))
-const sharedRecord = computed(() => powerRecords.value.find(record => record.mode === 'shared'))
-
-watch(connectRecord, (record) => {
-  if (!record) return
-  electricianSignature.value = record.electricianSignature ?? ''
-  facilitySignature.value = record.facilitySignature ?? ''
-}, { immediate: true })
-
-watch(sharedRecord, (record) => {
-  applicantSignature.value = record?.applicantSignature ?? ''
-  managementSignature.value = record?.managementSignature ?? ''
-}, { immediate: true })
-
-watch(disconnectRecord, (record) => {
-  if (!record) return
-  disconnectElectricianSignature.value = record.electricianSignature ?? ''
-  disconnectFacilitySignature.value = record.facilitySignature ?? ''
-}, { immediate: true })
 
 function hasValue(value: unknown) {
   return value !== undefined
@@ -167,7 +135,7 @@ const activityVenueText = computed(() => {
   return names.length ? names.join('、') : activity.value?.venueName || missingText
 })
 
-const { data: powerSupplyData } = useFetch<{ venues: PowerDeviceGroup[] }>(
+const { data: powerSupplyData, status: powerSupplyStatus, error: powerSupplyError } = useFetch<{ venues: PowerDeviceGroup[] }>(
   computed(() => `/api/applications/${activityId.value}/venue-power-supplies`),
 )
 
@@ -183,6 +151,37 @@ const powerEstimateGroups = computed<PowerEstimateGroup[]>(() =>
     venueId: estimate.venueId, venueName: estimate.venueName, estimate,
   })),
 )
+
+const activeSignatureRecords = computed(() => {
+  const records = new Map<string, PowerRecord[]>()
+  if (!electricity.value || electricity.value.needsElectricity === false) return records
+
+  for (const venue of powerSupplyData.value?.venues ?? []) {
+    const venueId = normalizeVenueId(venue.venueId)
+    for (const supply of venue.supplies ?? []) {
+      if (!isLargeAmericanPowerConnector(supply.connector)) continue
+      const device = { venueId, sourceKey: supply.sourceKey }
+      records.set(`${venueId}:${supply.sourceKey}`, powerRecordsForDevice(powerRecords.value, device))
+    }
+  }
+
+  return records
+})
+
+const archivedSignatureGroups = computed(() =>
+  powerSignatureDevices(powerRecords.value).flatMap((device) => {
+    const key = `${device.venueId}:${device.sourceKey}`
+    if (activeSignatureRecords.value.has(key)) return []
+    const records = powerRecordsForDevice(powerRecords.value, device)
+    return hasPowerSignatures(records) ? [{
+      key,
+      title: `${getVenueById(device.venueId)?.name || device.venueId}｜${device.sourceKey}`,
+      records,
+    }] : []
+  }),
+)
+
+const legacySignatureRecords = computed(() => legacyPowerRecords(powerRecords.value))
 
 const smallEquipment = computed(() =>
   Array.isArray(electricity.value?.smallEquipmentList) ? electricity.value.smallEquipmentList : [],
@@ -210,34 +209,10 @@ const electricianLicenseAttachment = computed(() => {
 const isLoading = computed(() =>
   activityStatus.value === 'pending'
   || electricityStatus.value === 'pending'
-  || powerStatus.value === 'pending',
+  || powerStatus.value === 'pending'
+  || powerSupplyStatus.value === 'pending',
 )
 const loadError = computed(() => activityError.value || electricityError.value || powerError.value)
-const connectSignaturesComplete = computed(() => Boolean(
-  electricianSignature.value
-  && facilitySignature.value,
-))
-const disconnectSignaturesComplete = computed(() => Boolean(
-  disconnectElectricianSignature.value
-  && disconnectFacilitySignature.value,
-))
-const sharedSignaturesComplete = computed(() => Boolean(
-  applicantSignature.value
-  && managementSignature.value,
-))
-const allSignaturesComplete = computed(() => Boolean(
-  connectSignaturesComplete.value
-  && disconnectSignaturesComplete.value
-  && sharedSignaturesComplete.value,
-))
-const completedSignatureCount = computed(() => [
-  electricianSignature.value,
-  facilitySignature.value,
-  disconnectElectricianSignature.value,
-  disconnectFacilitySignature.value,
-  applicantSignature.value,
-  managementSignature.value,
-].filter(Boolean).length)
 </script>
 
 <template>
@@ -354,7 +329,7 @@ const completedSignatureCount = computed(() => [
                 <h3 class="font-semibold text-slate-900">場地預估用電量</h3>
                 <p class="mt-0.5 text-xs text-slate-500">R、S、T 相，單位為安培（A）</p>
               </div>
-              <span class="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-500">{{ powerEstimateGroups.length }} 個場地</span>
+              <span class="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-500">{{ powerEstimateGroups.length }} 組設備</span>
             </div>
             <div class="space-y-3 p-4">
               <div
@@ -383,8 +358,15 @@ const completedSignatureCount = computed(() => [
                     <dd class="mt-1 font-bold text-slate-900">{{ displayValue(group.estimate?.phaseT, ' A') }}</dd>
                   </div>
                 </dl>
+                <PowerSignatureGrid
+                  v-if="activeSignatureRecords.has(group.key)"
+                  class="mt-4"
+                  :records="activeSignatureRecords.get(group.key) ?? []"
+                  disabled
+                />
               </div>
-              <p v-if="!powerEstimateGroups.length" class="py-5 text-center text-sm text-amber-700">{{ missingText }}</p>
+              <p v-if="powerSupplyError" class="py-5 text-center text-sm text-amber-700">目前無法取得場地電源設備</p>
+              <p v-else-if="!powerEstimateGroups.length" class="py-5 text-center text-sm text-amber-700">{{ missingText }}</p>
             </div>
           </div>
 
@@ -449,100 +431,18 @@ const completedSignatureCount = computed(() => [
         </div>
       </section>
 
-      <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div class="mb-6">
-          <h2 class="text-lg font-bold text-slate-900">接拆電簽名檔</h2>
-          <p class="mt-1 text-sm text-slate-500">本頁僅供維運檢視由場務端完成的六個簽名檔。</p>
+      <section
+        v-if="archivedSignatureGroups.length || hasPowerSignatures(legacySignatureRecords)"
+        class="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+      >
+        <h2 class="text-lg font-bold text-slate-900">歷史接拆電簽名</h2>
+        <div v-for="group in archivedSignatureGroups" :key="group.key" class="rounded-xl border border-slate-200 p-4">
+          <h3 class="text-sm font-bold text-slate-900">{{ group.title }}</h3>
+          <PowerSignatureGrid class="mt-3" :records="group.records" disabled />
         </div>
-
-        <div class="mb-6 grid gap-2 rounded-xl bg-slate-100 p-1.5 sm:grid-cols-3">
-          <button
-            type="button"
-            class="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors"
-            :class="activeTab === 'connect' ? 'bg-white text-teal-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-            @click="activeTab = 'connect'"
-          >
-            <LucideCircleCheck v-if="connectSignaturesComplete" class="h-4 w-4 text-emerald-600" />
-            <LucideZap v-else class="h-4 w-4" />
-            接電簽名
-          </button>
-          <button
-            type="button"
-            class="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors"
-            :class="activeTab === 'disconnect' ? 'bg-white text-orange-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-            @click="activeTab = 'disconnect'"
-          >
-            <LucideCircleCheck v-if="disconnectSignaturesComplete" class="h-4 w-4 text-emerald-600" />
-            <LucideZapOff v-else class="h-4 w-4" />
-            拆電簽名
-          </button>
-          <button
-            type="button"
-            class="flex flex-1 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors"
-            :class="activeTab === 'shared' ? 'bg-white text-sky-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'"
-            @click="activeTab = 'shared'"
-          >
-            <LucideCircleCheck v-if="sharedSignaturesComplete" class="h-4 w-4 text-emerald-600" />
-            <LucideUsers v-else class="h-4 w-4" />
-            申請單位及場務單位
-          </button>
-        </div>
-
-        <div v-if="activeTab === 'connect'" class="rounded-xl border border-teal-200 bg-teal-50/40 p-4 sm:p-5">
-            <div class="mb-5 flex items-center gap-3">
-              <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-100">
-                <LucideZap class="h-4 w-4 text-teal-700" />
-              </span>
-              <div>
-                <h3 class="font-bold text-slate-900">接電簽名檔</h3>
-                <p class="mt-0.5 text-xs text-slate-500">請完成兩位接電檢核人簽名。</p>
-              </div>
-            </div>
-            <div class="grid gap-6 lg:grid-cols-2">
-              <SignaturePad v-model="electricianSignature" label="申請單位的接電檢核人" fluid disabled />
-              <SignaturePad v-model="facilitySignature" label="園區設備承商接電檢核人" fluid disabled />
-            </div>
-        </div>
-
-        <div v-else-if="activeTab === 'disconnect'" class="rounded-xl border border-orange-200 bg-orange-50/40 p-4 sm:p-5">
-            <div class="mb-5 flex items-center gap-3">
-              <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-orange-100">
-                <LucideZapOff class="h-4 w-4 text-orange-700" />
-              </span>
-              <div>
-                <h3 class="font-bold text-slate-900">拆電簽名檔</h3>
-                <p class="mt-0.5 text-xs text-slate-500">請完成兩位拆電檢核人簽名。</p>
-              </div>
-            </div>
-            <div class="grid gap-6 lg:grid-cols-2">
-              <SignaturePad v-model="disconnectElectricianSignature" label="申請單位的拆電檢核人" fluid disabled />
-              <SignaturePad v-model="disconnectFacilitySignature" label="園區設備承商拆電檢核人" fluid disabled />
-            </div>
-        </div>
-
-        <div v-else class="rounded-xl border border-sky-200 bg-sky-50/40 p-4 sm:p-5">
-            <div class="mb-5 flex items-center gap-3">
-              <span class="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-100">
-                <LucideUsers class="h-4 w-4 text-sky-700" />
-              </span>
-              <div>
-                <h3 class="font-bold text-slate-900">申請單位及場務單位簽名檔</h3>
-                <p class="mt-0.5 text-xs text-slate-500">這兩個簽名由接電與拆電紀錄共用。</p>
-              </div>
-            </div>
-            <div class="grid gap-6 lg:grid-cols-2">
-              <SignaturePad v-model="applicantSignature" label="申請單位" fluid disabled />
-              <SignaturePad v-model="managementSignature" label="場務單位" fluid disabled />
-            </div>
-        </div>
-
-        <div class="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-4">
-          <div>
-            <p class="text-sm font-semibold text-slate-800">簽名進度：{{ completedSignatureCount }} / 6</p>
-            <p class="mt-1 text-xs" :class="allSignaturesComplete ? 'text-emerald-700' : 'text-slate-500'">
-              {{ allSignaturesComplete ? '六個簽名均已完成。' : '尚有簽名未完成，請由場務單位於場務端處理。' }}
-            </p>
-          </div>
+        <div v-if="hasPowerSignatures(legacySignatureRecords)" class="rounded-xl border border-slate-200 p-4">
+          <h3 class="text-sm font-bold text-slate-900">全案簽名紀錄</h3>
+          <PowerSignatureGrid class="mt-3" :records="legacySignatureRecords" disabled />
         </div>
       </section>
     </template>
