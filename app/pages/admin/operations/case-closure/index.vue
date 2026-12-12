@@ -21,6 +21,7 @@ definePageMeta({ layout: 'admin' })
 
 interface CaseClosureActivity extends CaseClosurePersonnel, CaseClosureActivityInfo {
   id: string
+  applicationStatus: string
   activityName?: string
   organizationName?: string
   closureDueDate?: string
@@ -65,9 +66,10 @@ const approvalStatusMap: Record<string, ClosureStatus> = {
 }
 
 const visibleActivities = computed(() => {
-  if (canViewAllActivities.value) return activities.value || []
+  const approvedActivities = (activities.value || []).filter(activity => activity.applicationStatus === 'approved')
+  if (canViewAllActivities.value) return approvedActivities
 
-  return (activities.value || []).filter((activity) => {
+  return approvedActivities.filter((activity) => {
     const assigneeIds = [
       activity.assignment?.assignee?.id,
       ...(activity.assignments || []).map(assignment => assignment.assignee?.id),
@@ -159,7 +161,7 @@ const selectedActivity = ref<ClosureTransitionTarget | null>(null)
   <div class="space-y-6">
     <div>
       <h1 class="text-2xl font-semibold text-gray-900">結案作業</h1>
-      <p class="mt-1 text-sm text-gray-500">顯示活動單位的活動資料，尚未填妥結案資料時狀態為待結案。</p>
+      <p class="mt-1 text-sm text-gray-500">僅顯示申請狀態為「已核准」的活動。</p>
     </div>
 
     <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
