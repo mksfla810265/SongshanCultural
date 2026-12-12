@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useElementSize } from '@vueuse/core'
 import { ACTIVITY_SEARCH_PATHS } from '~~/shared/constants/activity-search'
 import {
   DEPARTMENT_RESOURCES,
@@ -9,10 +10,13 @@ import {
 } from '~~/shared/constants/roles'
 import type { Resource } from '~~/shared/constants/roles'
 
-const { user } = useAuth()
+const { user, logout } = useAuth()
 const { can } = usePermission()
+const authStore = useAuthStore()
 const uiStore = useUiStore()
 const route = useRoute()
+const header = ref<HTMLElement | null>(null)
+const { height: headerHeight } = useElementSize(header, { width: 0, height: 64 }, { box: 'border-box' })
 
 interface NavItem {
   label: string
@@ -22,7 +26,7 @@ interface NavItem {
   children?: NavItem[]
 }
 
-const userRoles = computed(() => user.value?.roles?.length ? user.value.roles : (user.value?.role ? [user.value.role] : []))
+const userRoles = computed(() => authStore.roles)
 const roleLabel = computed(() => userRoles.value.map((role) => ROLE_LABELS[role]).join('、'))
 const currentDepartments = computed(() => userRoles.value
   .map((role) => ROLE_DEPARTMENTS[role])
@@ -202,8 +206,8 @@ watch(
 
 <template>
   <div class="min-h-screen bg-gray-50">
-    <header class="sticky top-0 z-40 border-b border-gray-200 bg-white shadow-sm">
-      <div class="flex h-16 min-w-0 items-center justify-between gap-3 px-4 lg:px-6">
+    <header ref="header" class="sticky top-0 z-40 border-b border-gray-200 bg-white shadow-sm">
+      <div class="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto] lg:px-6">
         <div class="flex min-w-0 items-center gap-3">
           <button
             class="rounded-md p-2 text-gray-500 hover:bg-gray-100 lg:hidden"
@@ -216,23 +220,27 @@ watch(
             <span class="hidden text-lg font-semibold text-gray-900 sm:inline">松山文創園區場務管理系統</span>
           </NuxtLink>
         </div>
-        <div class="flex shrink-0 items-center gap-2 sm:gap-4">
-          <span v-if="user" class="hidden max-w-48 truncate text-sm text-gray-600 sm:inline">
-            {{ user.name }}（{{ roleLabel }}）
-          </span>
-          <button
-            class="rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-100"
-            @click="useAuth().logout()"
-          >
-            登出
-          </button>
+        <div
+          v-if="user"
+          class="col-span-2 row-start-2 wrap-anywhere sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:text-right"
+        >
+          <p class="text-sm leading-5 font-medium text-gray-900">
+            {{ user.name }}<span class="ml-1 font-normal text-gray-600">( {{ user.account }} )</span>
+          </p>
+          <p v-if="roleLabel" class="text-xs leading-5 text-gray-600">{{ roleLabel }}</p>
         </div>
+        <button
+          class="col-start-2 row-start-1 rounded-md px-3 py-1.5 text-sm whitespace-nowrap text-gray-600 hover:bg-gray-100 sm:col-start-3"
+          @click="logout"
+        >
+          登出
+        </button>
       </div>
     </header>
 
-    <div class="flex">
+    <div class="flex" :style="{ '--admin-header-height': `${headerHeight}px` }">
       <aside
-        class="fixed inset-y-0 left-0 top-16 z-30 w-60 transform border-r border-gray-200 bg-white transition-transform lg:translate-x-0"
+        class="fixed top-(--admin-header-height) bottom-0 left-0 z-30 w-60 transform border-r border-gray-200 bg-white transition-transform lg:translate-x-0"
         :class="uiStore.sidebarCollapsed ? '-translate-x-full' : 'translate-x-0'"
       >
         <nav class="flex h-full flex-col overflow-y-auto py-4">
@@ -292,7 +300,7 @@ watch(
 
       <div
         v-if="!uiStore.sidebarCollapsed"
-        class="fixed inset-0 top-16 z-20 bg-black/50 lg:hidden"
+        class="fixed inset-x-0 top-(--admin-header-height) bottom-0 z-20 bg-black/50 lg:hidden"
         @click="uiStore.sidebarCollapsed = true"
       />
 
