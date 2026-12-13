@@ -43,6 +43,7 @@ type CaseSummaryItem = {
   signatures?: { label: string; signature: string | null; savedAt?: string | null }[]
   doorAccess?: CaseClosureDoorAccessRecord
   photoFileIds?: string[]
+  missingPhotoFileIds?: string[]
   fields: CaseSummaryField[]
 }
 
@@ -552,21 +553,23 @@ async function printClosureRecord() {
                   <div v-if="item.photoFileIds?.length" class="mt-4 border-t border-gray-100 pt-3">
                     <h4 class="mb-2 text-sm font-medium text-gray-700">{{ section.key === 'safety' ? '檢查照片' : '異常照片' }}</h4>
                     <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      <a
-                        v-for="(fileId, index) in item.photoFileIds"
-                        :key="fileId"
-                        :href="summaryPhotoUrl(fileId)"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        class="block overflow-hidden rounded-lg border border-gray-200 bg-gray-50 hover:border-teal-400 focus-visible:outline-2 focus-visible:outline-teal-500"
-                      >
-                        <img
-                          :src="summaryPhotoUrl(fileId)"
-                          :alt="`${item.title}照片 ${index + 1}`"
-                          class="aspect-[4/3] w-full object-contain"
-                          loading="lazy"
+                      <template v-for="(fileId, index) in item.photoFileIds" :key="fileId">
+                        <span v-if="item.missingPhotoFileIds?.includes(fileId)" class="rounded-lg border border-gray-200 px-3 py-2 text-sm text-amber-700">照片 {{ index + 1 }} 已清除</span>
+                        <a
+                          v-else
+                          :href="summaryPhotoUrl(fileId)"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          class="block overflow-hidden rounded-lg border border-gray-200 bg-gray-50 hover:border-teal-400 focus-visible:outline-2 focus-visible:outline-teal-500"
                         >
-                      </a>
+                          <img
+                            :src="summaryPhotoUrl(fileId)"
+                            :alt="`${item.title}照片 ${index + 1}`"
+                            class="aspect-[4/3] w-full object-contain"
+                            loading="lazy"
+                          >
+                        </a>
+                      </template>
                     </div>
                   </div>
                 </article>
@@ -827,13 +830,10 @@ async function printClosureRecord() {
                 <div v-if="item.photoFileIds?.length" class="print-summary-photos">
                   <h4>{{ section.key === 'safety' ? '檢查照片' : '異常照片' }}</h4>
                   <div class="print-summary-photo-grid">
-                    <img
-                      v-for="(fileId, index) in item.photoFileIds"
-                      :key="fileId"
-                      :src="summaryPhotoUrl(fileId)"
-                      :alt="`${item.title}照片 ${index + 1}`"
-                      loading="eager"
-                    >
+                    <template v-for="(fileId, index) in item.photoFileIds" :key="fileId">
+                      <p v-if="item.missingPhotoFileIds?.includes(fileId)" class="print-summary-meta">照片 {{ index + 1 }} 已清除</p>
+                      <img v-else :src="summaryPhotoUrl(fileId)" :alt="`${item.title}照片 ${index + 1}`" loading="eager">
+                    </template>
                   </div>
                 </div>
               </article>

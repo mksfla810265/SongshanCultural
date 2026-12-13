@@ -33,6 +33,7 @@ interface SafetyRecord {
   id: string
   inspectionNumber: number
   photoFileIds: string[]
+  missingPhotoFileIds?: string[]
   inspectionType: InspectionType
   passed: boolean
   checklist: Partial<Record<ChecklistKey, Partial<ChecklistItem>>>
@@ -253,6 +254,7 @@ function normalizeRecords(value: unknown): SafetyRecord[] {
       ...source,
       inspectionNumber: source.inspectionNumber ?? (source.inspectionType === 'reinspection' ? 1 : 0),
       photoFileIds: source.photoFileIds ?? [],
+      missingPhotoFileIds: source.missingPhotoFileIds,
       inspectionType: source.inspectionType === 'reinspection' ? 'reinspection' : 'initial',
       checklist: source.checklist && typeof source.checklist === 'object' ? source.checklist : {},
       failureReasons: Array.isArray(source.failureReasons) ? source.failureReasons : [],
@@ -264,7 +266,12 @@ function hydrateForm(number: number, record: SafetyRecord | null) {
   if (!record) return
 
   const form = forms[number] ?? (forms[number] = blankForm())
-  form.photos = record.photoFileIds.map(id => ({ id, name: '檢查照片', size: 0 }))
+  form.photos = record.photoFileIds.map(id => ({
+    id,
+    name: '檢查照片',
+    size: 0,
+    missing: record.missingPhotoFileIds?.includes(id) ?? false,
+  }))
   for (const definition of checklistDefinitions) {
     const saved = record.checklist[definition.key]
     form.checklist[definition.key] = {
@@ -323,8 +330,10 @@ async function confirmReset() {
       method: 'DELETE', query: { inspectionNumber: number, recordId: activeRecord.value?.id },
     })
 
-    forms[number]!.signatureSavedAt = {}
-    forms[number]!.signatures = {
+    const form = forms[number]!
+    form.photos = form.photos.filter(photo => !photo.missing)
+    form.signatureSavedAt = {}
+    form.signatures = {
       applicant: '',
       venueOps: '',
     }
@@ -416,7 +425,7 @@ async function submitInspection() {
       body: {
         inspectionType: activeInspection.value,
         inspectionNumber: activeNumber.value,
-        photoFileIds: activeForm.value.photos.map(photo => photo.id),
+        photoFileIds: activeForm.value.photos.filter(photo => !photo.missing).map(photo => photo.id),
         checklist,
         reinspectionAt: hasActiveFailures.value
           ? activeForm.value.reinspectionAt
@@ -715,7 +724,10 @@ async function openPhoto(photo: FileInfo) {
         <h2 class="mb-3 font-semibold text-gray-900">{{ activeLabel }}照片（選填）</h2>
         <FileUpload v-if="!isReadOnly" :key="activeNumber" :model-value="activeForm.photos" multiple accept=".jpg,.jpeg,.png,.gif,.webp" :application-id="activityId" @update:model-value="activeForm.photos = Array.isArray($event) ? $event : []" @preview="openPhoto" @download="openPhoto" />
         <div v-else class="flex flex-wrap gap-3">
-          <button v-for="(photo, index) in activeForm.photos" :key="photo.id" type="button" class="rounded border px-3 py-2 text-sm text-teal-700" @click="openPhoto(photo)">查看照片 {{ index + 1 }}</button>
+          <template v-for="(photo, index) in activeForm.photos" :key="photo.id">
+            <span v-if="photo.missing" class="rounded border px-3 py-2 text-sm text-amber-700">照片 {{ index + 1 }} 已清除</span>
+            <button v-else type="button" class="rounded border px-3 py-2 text-sm text-teal-700" @click="openPhoto(photo)">查看照片 {{ index + 1 }}</button>
+          </template>
           <p v-if="!activeForm.photos.length" class="text-sm text-gray-500">未附照片</p>
         </div>
       </section>

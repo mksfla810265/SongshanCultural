@@ -12,6 +12,7 @@ interface HandoverMessage {
   id: string
   message: string | null
   photoFileIds: string[]
+  missingPhotoFileIds?: string[]
   creator: HandoverUser
   canEdit: boolean
   createdAt: string | null
@@ -21,6 +22,7 @@ interface HandoverMessage {
 interface HandoverGroup {
   id: string
   handoverDate: string
+  photosExpired?: boolean
   title: string
   creator: HandoverUser
   messages: HandoverMessage[]
@@ -485,24 +487,27 @@ function closePhotoPreview() {
                   >
                     {{ message.message }}
                   </p>
-                  <div v-if="message.photoFileIds.length" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    <button
-                      v-for="fileId in message.photoFileIds"
-                      :key="fileId"
-                      type="button"
-                      class="group/photo relative overflow-hidden rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2"
-                      aria-label="放大檢視交接歷程照片"
-                      @click="openPhotoPreview(photoUrl(fileId), '交接歷程照片')"
-                    >
-                      <img
-                        :src="photoUrl(fileId)"
-                        alt="交接歷程照片"
-                        class="aspect-square h-full w-full object-cover transition-transform group-hover/photo:scale-105"
+                   <p v-if="message.photoFileIds.length && group.photosExpired" class="mt-3 text-sm text-amber-700">照片已超過保留期限</p>
+                   <div v-else-if="message.photoFileIds.length" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <template v-for="fileId in message.photoFileIds" :key="fileId">
+                      <span v-if="message.missingPhotoFileIds?.includes(fileId)" class="rounded-lg border border-gray-200 px-3 py-2 text-sm text-amber-700">照片已清除</span>
+                      <button
+                        v-else
+                        type="button"
+                        class="group/photo relative overflow-hidden rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2"
+                        aria-label="放大檢視交接歷程照片"
+                        @click="openPhotoPreview(photoUrl(fileId), '交接歷程照片')"
                       >
-                      <span class="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full bg-gray-950/70 text-white shadow-sm">
-                        <LucideMaximize2 class="h-3.5 w-3.5" />
-                      </span>
-                    </button>
+                        <img
+                          :src="photoUrl(fileId)"
+                          alt="交接歷程照片"
+                          class="aspect-square h-full w-full object-cover transition-transform group-hover/photo:scale-105"
+                        >
+                        <span class="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full bg-gray-950/70 text-white shadow-sm">
+                          <LucideMaximize2 class="h-3.5 w-3.5" />
+                        </span>
+                      </button>
+                    </template>
                   </div>
                 </div>
               </article>
