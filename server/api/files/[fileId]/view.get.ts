@@ -35,7 +35,7 @@ export default defineEventHandler(async (event) => {
   const fileUrl = absoluteFileUrl(payload.url, apiBaseUrl)
 
   if (payload.missing) {
-    throw createError({ statusCode: 404, message: '已超過結案兩個月後，資料已被刪除' })
+    throw createError({ statusCode: 404, message: '檔案已無法取得' })
   }
 
   if (!fileUrl) {

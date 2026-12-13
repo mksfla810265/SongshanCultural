@@ -50,7 +50,7 @@ function viewUrl(file: CoordinationMeetingFile) {
           </p>
           <p class="mt-0.5 text-xs text-gray-500">{{ formatDateTime(meeting.meetingAt) }}</p>
           <p v-if="props.attachmentsPurged || meeting.operationsFile?.missing" class="mt-1 text-xs font-medium text-amber-700">
-            {{ props.attachmentsPurgeMessage || '已超過結案兩個月後，資料已被刪除' }}
+            {{ props.attachmentsPurgeMessage || '無法取得會議附件' }}
           </p>
           <p v-else-if="!meeting.operationsFile" class="mt-1 text-xs text-amber-700">
             尚未上傳簽署完成的會議紀錄

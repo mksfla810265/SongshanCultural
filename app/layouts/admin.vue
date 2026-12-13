@@ -67,6 +67,9 @@ const navGroups = computed<NavItem[]>(() => {
         { label: '被指派活動', icon: 'layout-dashboard', to: '/admin/operations', resource: 'operations' },
         { label: '結案作業', icon: 'file-check', to: '/admin/operations/case-closure', resource: 'operations' },
         ...managementChildren('/admin/operations', 'operations'),
+        ...(can('approve', 'operations') ? [
+          { label: '檔案下載', icon: 'download', to: '/admin/operations/file-download', resource: 'operations' as const },
+        ] : []),
       ],
     })
   }

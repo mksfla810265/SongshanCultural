@@ -122,7 +122,7 @@ const fileMetadata = ref<Record<string, FileMetadata>>({})
 const formLocked = computed(() => Boolean(application.value?.formLocked))
 const attachmentsPurged = computed(() => Boolean(application.value?.attachmentsPurged))
 const attachmentsPurgeMessage = computed(() =>
-  application.value?.attachmentsPurgeMessage || '已超過結案兩個月後，資料已被刪除',
+  application.value?.attachmentsPurgeMessage || '結案附件已清理',
 )
 const isSubmitted = computed(() => Boolean(application.value?.submittedAt))
 const applicationStatusLabel = computed(() => {

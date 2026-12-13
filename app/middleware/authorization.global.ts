@@ -9,6 +9,7 @@ interface ProtectedRoute {
 
 const protectedRoutes: ProtectedRoute[] = [
   { prefix: '/admin/operations/assignments', permission: 'operations:approve', areaLabel: '活動指派' },
+  { prefix: '/admin/operations/file-download', permission: 'operations:approve', areaLabel: '檔案下載' },
   { prefix: '/admin/operations/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
   { prefix: '/admin/venue-ops/accounts', permission: 'admin:read', areaLabel: '帳號管理' },
   { prefix: '/admin/security/accounts', permission: 'admin:read', areaLabel: '帳號管理' },

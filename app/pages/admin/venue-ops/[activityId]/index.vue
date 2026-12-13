@@ -311,7 +311,7 @@ function assigneeNames(activityDetail?: ActivityDetail | null) {
           v-if="activity.attachmentsPurged"
           class="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800"
         >
-          {{ activity.attachmentsPurgeMessage || '已超過結案兩個月後，資料已被刪除' }}
+          {{ activity.attachmentsPurgeMessage || '結案附件已清理' }}
         </p>
 
         <div v-else-if="activity.attachments?.length" class="grid gap-2 lg:grid-cols-2">

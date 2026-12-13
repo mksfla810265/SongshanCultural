@@ -11,6 +11,7 @@ const STATIC_PAGE_TITLES: Record<string, string> = {
   '/admin/operations/accounts': '帳號管理',
   '/admin/operations/assignments': '活動單位指派',
   '/admin/operations/case-closure': '結案作業',
+  '/admin/operations/file-download': '檔案下載',
   [ACTIVITY_SEARCH_PATHS.venueOps]: '活動查詢',
   [ACTIVITY_SEARCH_PATHS.operations]: '活動查詢',
   [ACTIVITY_SEARCH_PATHS.business]: '活動查詢',
