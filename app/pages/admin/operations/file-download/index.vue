@@ -31,6 +31,7 @@ import { onBeforeRouteLeave } from 'vue-router'
 import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
 import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
 import CaseClosurePrintDocument from '~/components/admin/CaseClosurePrintDocument.vue'
+import SegmentedFilter from '~/components/admin/SegmentedFilter.vue'
 import { caseClosureReopenMessage } from '~/utils/caseClosure'
 import {
   caseClosureArchiveHandlers,
@@ -57,8 +58,19 @@ watch(isDownloading, (busy) => {
 }, { flush: 'post' })
 
 const keyword = ref('')
-const reopenFilter = ref('all')
-const attachmentFilter = ref('all')
+const reopenFilterOptions = [
+  { value: 'all', label: '全部' },
+  { value: 'reopenable', label: '可解除' },
+  { value: 'blocked', label: '不可解除' },
+] as const
+const reopenFilter = ref<(typeof reopenFilterOptions)[number]['value']>('all')
+const attachmentFilterOptions = [
+  { value: 'all', label: '全部' },
+  { value: 'active', label: '未到期' },
+  { value: 'expired', label: '已過期刪除', title: '已達刪除期限或附件已清理' },
+] as const
+type AttachmentFilter = (typeof attachmentFilterOptions)[number]['value']
+const attachmentFilter = ref<AttachmentFilter>('all')
 const page = ref(1)
 const pageSize = 15
 const now = ref(Date.now())
@@ -76,13 +88,6 @@ const dateTimeFormatter = new Intl.DateTimeFormat('zh-TW', {
   hourCycle: 'h23',
 })
 
-type AttachmentState = 'purged' | 'overdue' | 'unknown' | 'soon' | 'retained'
-const attachmentRowBackground: Partial<Record<AttachmentState, string>> = {
-  purged: 'bg-linear-to-r from-rose-50 to-white',
-  overdue: 'bg-linear-to-r from-rose-50 to-white',
-  soon: 'bg-linear-to-r from-amber-50 to-white',
-}
-
 useIntervalFn(() => { now.value = Date.now() }, minute)
 
 function formatDateTime(value: string | null | undefined) {
@@ -93,22 +98,27 @@ function formatDateTime(value: string | null | undefined) {
 }
 
 function getAttachmentStatus(activity: CaseClosureArchiveActivity, time: number): {
-  value: AttachmentState
+  group: Exclude<AttachmentFilter, 'all'> | null
   label: string
   deadline?: string | null
   color: string
+  background?: string
 } {
   const deadline = activity.attachmentsPurgeAt
   const remaining = Date.parse(deadline ?? '') - time
   const purgedBeforeClose = Date.parse(activity.attachmentsPurgedAt ?? '') < Date.parse(activity.closedAt ?? '')
-  if (!purgedBeforeClose && (activity.attachmentsPurged || activity.attachmentsPurgedAt)) {
-    return { value: 'purged', label: '附件已清理', deadline: activity.attachmentsPurgedAt, color: 'text-rose-800' }
+  const purged = !purgedBeforeClose && Boolean(activity.attachmentsPurged || activity.attachmentsPurgedAt)
+  if (purged || remaining <= 0) {
+    return {
+      group: 'expired',
+      label: purged ? '附件已清理' : '已達刪除期限',
+      deadline: purged ? activity.attachmentsPurgedAt : deadline,
+      color: 'text-rose-800',
+      background: 'bg-linear-to-r from-rose-50 to-white',
+    }
   }
   if (!Number.isFinite(remaining)) {
-    return { value: 'unknown', label: '尚無刪除期限', deadline: null, color: 'text-gray-600' }
-  }
-  if (remaining <= 0) {
-    return { value: 'overdue', label: '已達刪除期限', deadline, color: 'text-rose-800' }
+    return { group: null, label: '尚無刪除期限', color: 'text-gray-600' }
   }
 
   const totalHours = Math.floor(remaining / hour)
@@ -117,9 +127,14 @@ function getAttachmentStatus(activity: CaseClosureArchiveActivity, time: number)
     : totalHours ? `剩 ${totalHours} 小時 ${Math.floor(remaining / minute) % 60} 分鐘`
       : remaining >= minute ? `剩 ${Math.floor(remaining / minute)} 分鐘` : '剩不到 1 分鐘'
 
-  return remaining <= attachmentWarningMs
-    ? { value: 'soon', label, deadline, color: 'text-amber-900' }
-    : { value: 'retained', label, deadline, color: 'text-teal-800' }
+  const nearDeadline = remaining <= attachmentWarningMs
+  return {
+    group: 'active',
+    label,
+    deadline,
+    color: nearDeadline ? 'text-amber-900' : 'text-teal-800',
+    background: nearDeadline ? 'bg-linear-to-r from-amber-50 to-white' : undefined,
+  }
 }
 
 const closedActivities = computed(() => (activities.value ?? [])
@@ -138,7 +153,7 @@ const filteredRows = computed(() => {
     const canReopen = !reopenExpired && activity.allowedClosureTransitions?.includes('review-manager') === true
     const reopenReason = reopenExpired ? '已過解除期限' : caseClosureReopenMessage(activity, 'completed')
     const attachment = getAttachmentStatus(activity, now.value)
-    const rowBackground = attachmentRowBackground[attachment.value]
+    const rowBackground = attachment.background
       ?? (canReopen ? '' : 'bg-linear-to-r from-slate-100 to-white')
 
     return { activity, venues, handlers, reopenDeadline, canReopen, reopenReason, attachment, rowBackground }
@@ -146,7 +161,7 @@ const filteredRows = computed(() => {
     (!term || [activity.activityName, activity.organizationName, handlers, venues]
       .some(value => value?.toLocaleLowerCase().includes(term)))
     && (reopenFilter.value === 'all' || (reopenFilter.value === 'reopenable') === canReopen)
-    && (attachmentFilter.value === 'all' || attachment.value === attachmentFilter.value),
+    && (attachmentFilter.value === 'all' || attachment.group === attachmentFilter.value),
   )
 })
 
@@ -421,8 +436,8 @@ async function submitDownload() {
       </DialogPortal>
     </DialogRoot>
 
-    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(14rem,1fr)_auto_auto]">
-      <label class="relative sm:col-span-2 lg:col-span-1">
+    <div class="grid items-center gap-3 md:grid-cols-[auto_minmax(0,1fr)] xl:grid-cols-[minmax(14rem,1fr)_auto_auto]">
+      <label class="relative md:col-span-2 xl:col-span-1">
         <span class="sr-only">搜尋結案案件</span>
         <LucideSearch class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-gray-400" aria-hidden="true" />
         <input
@@ -432,25 +447,20 @@ async function submitDownload() {
           class="w-full rounded-lg border border-gray-300 bg-white py-2.5 pr-3 pl-9 text-sm text-gray-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
         >
       </label>
-      <label class="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm focus-within:border-teal-600">
-        <span class="shrink-0 font-medium text-gray-700">解除結案</span>
-        <select v-model="reopenFilter" class="w-full rounded-sm py-2.5 text-gray-800 focus-visible:outline-2 focus-visible:outline-teal-600">
-          <option value="all">全部</option>
-          <option value="reopenable">可解除</option>
-          <option value="blocked">無法解除</option>
-        </select>
-      </label>
-      <label class="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 text-sm focus-within:border-teal-600">
-        <span class="shrink-0 font-medium text-gray-700">附件狀態</span>
-        <select v-model="attachmentFilter" class="w-full rounded-sm py-2.5 text-gray-800 focus-visible:outline-2 focus-visible:outline-teal-600">
-          <option value="all">全部</option>
-          <option value="retained">保留中</option>
-          <option value="soon">7 天內到期</option>
-          <option value="overdue">已達刪除期限</option>
-          <option value="purged">已清理</option>
-          <option value="unknown">尚無刪除期限</option>
-        </select>
-      </label>
+      <SegmentedFilter
+        v-model="reopenFilter"
+        name="archive-reopen-filter"
+        label="解除結案"
+        :options="reopenFilterOptions"
+        hide-label
+      />
+      <SegmentedFilter
+        v-model="attachmentFilter"
+        name="archive-attachment-filter"
+        label="附件狀態"
+        :options="attachmentFilterOptions"
+        hide-label
+      />
     </div>
 
     <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm" aria-label="已結案案件">
