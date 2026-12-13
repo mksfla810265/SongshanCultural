@@ -6,11 +6,13 @@ import ChargeTotalsCards from '~/components/admin/ChargeTotalsCards.vue'
 import {
   caseClosureContactLines,
   caseClosurePersonnel,
+  caseClosureReopenMessage,
   closureStatusColors,
   closureStatusLabels,
   normalizeClosureStatus,
   type CaseClosureActivityInfo,
   type CaseClosurePersonnel,
+  type CaseClosureReopenInfo,
   type ClosureStatus,
   type ClosureTransitionTarget,
   type LegacyClosureStatus,
@@ -72,13 +74,12 @@ type ClosureHistoryItem = {
   occurredAt?: string | null
 }
 
-interface CaseClosureDetail extends CaseClosurePersonnel, CaseClosureActivityInfo {
+interface CaseClosureDetail extends CaseClosurePersonnel, CaseClosureActivityInfo, CaseClosureReopenInfo {
   activityId: string
   activityName?: string
   organizationName?: string
   closureDueDate?: string
   closureStatus: ClosureStatus | LegacyClosureStatus
-  allowedClosureTransitions?: ClosureStatus[]
   caseSummary?: CaseSummarySection[]
   closureHistory?: ClosureHistoryItem[]
   attachmentsPurged?: boolean
@@ -189,6 +190,9 @@ const summaryItems = computed(() => {
 const normalizedClosureStatus = computed<ClosureStatus>(() =>
   normalizeClosureStatus(caseData.value?.closureStatus) ?? 'pending',
 )
+const reopenMessage = computed(() =>
+  caseData.value ? caseClosureReopenMessage(caseData.value, normalizedClosureStatus.value) : null,
+)
 const transitionActivity = computed<ClosureTransitionTarget | null>(() => {
   const detail = caseData.value
   if (!detail?.allowedClosureTransitions?.length) return null
@@ -198,6 +202,8 @@ const transitionActivity = computed<ClosureTransitionTarget | null>(() => {
     activityName: detail.activityName,
     closureStatus: normalizedClosureStatus.value,
     allowedClosureTransitions: detail.allowedClosureTransitions,
+    reopenUntil: detail.reopenUntil,
+    reopenUntilAt: detail.reopenUntilAt,
   }
 })
 
@@ -333,8 +339,9 @@ async function printClosureRecord() {
                 class="inline-flex items-center gap-2 rounded-lg border border-transparent bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
                 @click="selectedActivity = transitionActivity"
               >
-                <LucideSend class="h-4 w-4" />
-                送呈
+                <LucideRotateCcw v-if="normalizedClosureStatus === 'completed'" class="h-4 w-4" />
+                <LucideSend v-else class="h-4 w-4" />
+                {{ normalizedClosureStatus === 'completed' ? '解除結案' : '送呈' }}
               </button>
               <button
                 v-if="canPrint"
@@ -353,6 +360,12 @@ async function printClosureRecord() {
               :class="closureStatusColors[normalizedClosureStatus]"
             >
               {{ closureStatusLabels[normalizedClosureStatus] }}
+            </span>
+            <span
+              v-if="reopenMessage"
+              class="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200"
+            >
+              {{ reopenMessage }}
             </span>
           </div>
         </div>

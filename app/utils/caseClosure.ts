@@ -3,10 +3,18 @@ import type { BusinessVerifyVenueDates } from '~~/shared/types'
 export type ClosureStatus = 'pending' | 'review-handler' | 'review-manager' | 'completed'
 export type LegacyClosureStatus = 'applicant-filling' | 'review-ops' | 'review-accounting' | 'review-final'
 
-export interface ClosureTransitionTarget {
+export interface ClosureTransitionTarget extends Pick<CaseClosureReopenInfo, 'allowedClosureTransitions' | 'reopenUntil' | 'reopenUntilAt'> {
   id: string
   activityName?: string
   closureStatus: ClosureStatus
+}
+
+export interface CaseClosureReopenInfo {
+  closedAt?: string | null
+  canReopen?: boolean
+  reopenUntil?: string | null
+  reopenUntilAt?: string | null
+  reopenState?: 'not-closed' | 'reopenable' | 'expired'
   allowedClosureTransitions?: ClosureStatus[]
 }
 
@@ -75,6 +83,23 @@ export interface CaseClosurePersonnel {
   businessHandlerName?: string | null
   assignment?: ClosureAssignment | null
   assignments?: ClosureAssignment[] | null
+}
+
+export function caseClosureHasOperationsAssignment(activity: CaseClosurePersonnel) {
+  return Boolean(activity.assignments?.length || activity.assignment)
+}
+
+export function caseClosureReopenMessage(
+  activity: CaseClosureReopenInfo & CaseClosurePersonnel,
+  closureStatus: ClosureStatus,
+) {
+  if (closureStatus !== 'completed' || activity.allowedClosureTransitions?.includes('review-manager')) return null
+  if (activity.reopenState === 'expired' && (activity.reopenUntilAt || activity.reopenUntil)) return '已過可解除案件時間'
+  if (activity.canReopen) {
+    if (!caseClosureHasOperationsAssignment(activity)) return '尚未指派維運承辦，無法解除結案'
+    return '目前帳號無權限解除結案'
+  }
+  return '無法解除結案'
 }
 
 function contactText(contact?: ContactInfo | null) {

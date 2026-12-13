@@ -15,6 +15,23 @@ const transitionError = ref('')
 const incompleteItems = ref<string[]>([])
 const errorRegion = ref<HTMLElement | null>(null)
 
+const reopenDeadlineFormatter = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+})
+
+function formatReopenDeadline(value: string) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value.replaceAll('-', '/')
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : reopenDeadlineFormatter.format(date)
+}
+
 const selectedActions = computed(() => (selectedActivity.value?.allowedClosureTransitions ?? []).map((value) => {
   if (value === 'review-handler') {
     return {
@@ -39,6 +56,7 @@ const selectedActions = computed(() => (selectedActivity.value?.allowedClosureTr
       value,
       label: '解除結案',
       description: '解除結案後，案件將回到管理人處理。',
+      reopenDeadline: selectedActivity.value.reopenUntilAt ?? selectedActivity.value.reopenUntil,
       icon: RotateCcw,
     }
   }
@@ -149,6 +167,9 @@ async function submitStatusTransition() {
             <span>
               <span class="block text-sm font-semibold text-gray-900">{{ action.label }}</span>
               <span class="mt-1 block text-sm text-gray-500">{{ action.description }}</span>
+              <span v-if="action.reopenDeadline" class="mt-1 block text-sm font-medium text-teal-800">
+                超過 <time :datetime="action.reopenDeadline">{{ formatReopenDeadline(action.reopenDeadline) }}</time> 將無法操作解除案件
+              </span>
             </span>
           </button>
 

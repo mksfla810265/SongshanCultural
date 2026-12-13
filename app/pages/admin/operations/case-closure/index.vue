@@ -5,11 +5,14 @@ import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.
 import CaseClosureTransitionDialog from '~/components/admin/CaseClosureTransitionDialog.vue'
 import {
   caseClosureContactLines,
+  caseClosureHasOperationsAssignment,
   caseClosurePersonnel,
+  caseClosureReopenMessage,
   closureStatusColors,
   closureStatusLabels,
   type CaseClosureActivityInfo,
   type CaseClosurePersonnel,
+  type CaseClosureReopenInfo,
   type ClosureStatus,
   type ClosureTransitionTarget,
 } from '~/utils/caseClosure'
@@ -17,13 +20,12 @@ import { getVenueNames } from '~~/shared/constants/venues'
 
 definePageMeta({ layout: 'admin' })
 
-interface CaseClosureActivity extends CaseClosurePersonnel, CaseClosureActivityInfo {
+interface CaseClosureActivity extends CaseClosurePersonnel, CaseClosureActivityInfo, CaseClosureReopenInfo {
   id: string
   activityName?: string
   organizationName?: string
   closureDueDate?: string
   closureStatus: ClosureStatus
-  allowedClosureTransitions?: ClosureStatus[]
 }
 
 const statusFilter = ref<'all' | ClosureStatus>('all')
@@ -45,10 +47,25 @@ const filterOptions: Array<{ value: 'all' | Exclude<ClosureStatus, 'pending'>, l
   { value: 'completed', label: closureStatusLabels.completed },
 ]
 
-const sortedActivities = computed(() => (activities.value ?? [])
-  .map(activity => ({ activity, moveOutDate: latestMoveOutDate(activity) }))
-  .sort((left, right) => right.moveOutDate.localeCompare(left.moveOutDate))
-  .map(({ activity }) => activity))
+const sortedActivities = computed(() => {
+  const rows = activities.value ?? []
+
+  if (statusFilter.value === 'completed') {
+    return rows
+      .map(activity => ({
+        activity,
+        reopenable: activity.canReopen === true && caseClosureHasOperationsAssignment(activity),
+        closedAt: Date.parse(activity.closedAt ?? '') || 0,
+      }))
+      .sort((left, right) => Number(right.reopenable) - Number(left.reopenable) || right.closedAt - left.closedAt)
+      .map(({ activity }) => activity)
+  }
+
+  return rows
+    .map(activity => ({ activity, moveOutDate: latestMoveOutDate(activity) }))
+    .sort((left, right) => right.moveOutDate.localeCompare(left.moveOutDate))
+    .map(({ activity }) => activity)
+})
 
 const filteredActivities = computed(() => {
   const query = keyword.value.trim().toLowerCase()
@@ -60,7 +77,10 @@ const filteredActivities = computed(() => {
 
 const totalPages = computed(() => Math.max(1, Math.ceil(filteredActivities.value.length / pageSize)))
 const pageStart = computed(() => (page.value - 1) * pageSize)
-const pagedActivities = computed(() => filteredActivities.value.slice(pageStart.value, pageStart.value + pageSize))
+const pagedActivities = computed(() => filteredActivities.value
+  .slice(pageStart.value, pageStart.value + pageSize)
+  .map(activity => ({ activity, reopenMessage: caseClosureReopenMessage(activity, activity.closureStatus) })),
+)
 
 watch([keyword, statusFilter], () => { page.value = 1 }, { flush: 'sync' })
 watch(totalPages, (count) => { page.value = Math.min(page.value, count) })
@@ -135,7 +155,7 @@ const selectedActivity = ref<ClosureTransitionTarget | null>(null)
 
     <div v-else-if="pagedActivities.length" class="space-y-4">
       <div
-        v-for="(activity, index) in pagedActivities"
+        v-for="({ activity, reopenMessage }, index) in pagedActivities"
         :key="activity.id"
         class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm"
       >
@@ -159,6 +179,12 @@ const selectedActivity = ref<ClosureTransitionTarget | null>(null)
                   :class="closureStatusColors[activity.closureStatus]"
                 >
                   {{ closureStatusLabels[activity.closureStatus] }}
+                </span>
+                <span
+                  v-if="reopenMessage"
+                  class="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200"
+                >
+                  {{ reopenMessage }}
                 </span>
               </div>
               <h2 class="mt-3 text-lg font-semibold text-gray-900">
@@ -188,14 +214,15 @@ const selectedActivity = ref<ClosureTransitionTarget | null>(null)
                 class="inline-flex w-fit items-center gap-2 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
                 @click="selectedActivity = activity"
               >
-                <LucideSend class="h-4 w-4" />
-                送呈
+                <LucideRotateCcw v-if="activity.closureStatus === 'completed'" class="h-4 w-4" />
+                <LucideSend v-else class="h-4 w-4" />
+                {{ activity.closureStatus === 'completed' ? '解除結案' : '送呈' }}
               </button>
             </div>
           </div>
         </div>
 
-        <div class="grid gap-4 px-5 py-4 lg:grid-cols-3">
+        <div class="grid gap-4 px-5 py-4" :class="activity.closedAt ? 'lg:grid-cols-4' : 'lg:grid-cols-3'">
           <div class="rounded-md bg-gray-50 px-3 py-3">
             <div class="mb-2 flex items-center gap-2 text-sm font-medium text-gray-800">
               <LucideMapPin class="h-4 w-4 text-teal-700" />
@@ -220,6 +247,16 @@ const selectedActivity = ref<ClosureTransitionTarget | null>(null)
               結案期限
             </div>
             <p class="text-sm text-gray-600">{{ formatDate(activity.closureDueDate) }}</p>
+          </div>
+
+          <div v-if="activity.closedAt" class="rounded-md bg-gray-50 px-3 py-3">
+            <div class="mb-2 flex items-center gap-2 text-sm font-medium text-gray-800">
+              <LucideCalendarCheck class="h-4 w-4 text-teal-700" />
+              結案時間
+            </div>
+            <time :datetime="activity.closedAt" class="text-sm text-gray-600">
+              {{ dayjs(activity.closedAt).format('YYYY/MM/DD HH:mm') }}
+            </time>
           </div>
         </div>
 
