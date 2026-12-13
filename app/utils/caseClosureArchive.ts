@@ -34,7 +34,7 @@ export function normalizeCaseClosureArchiveRange(selection: CaseClosureArchiveRa
   return start && end && start <= end ? { start, end } : null
 }
 
-export function caseClosureActivityOverlaps(activity: CaseClosureActivityInfo, range: CaseClosureArchiveRange) {
+function caseClosureActivityOverlaps(activity: CaseClosureActivityInfo, range: CaseClosureArchiveRange) {
   const venueDates = venuePeriods(activity).map(period => [calendarDate(period?.activity?.start), calendarDate(period?.activity?.end)])
   const periods = venueDates.filter(([start, end]) => start || end)
   if (!periods.length) {

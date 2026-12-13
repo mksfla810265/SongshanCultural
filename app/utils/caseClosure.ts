@@ -89,11 +89,18 @@ export function caseClosureHasOperationsAssignment(activity: CaseClosurePersonne
   return Boolean(activity.assignments?.length || activity.assignment)
 }
 
+export function caseClosureCanReopen(activity: CaseClosureReopenInfo, now = Date.now()) {
+  const deadline = Date.parse(activity.reopenUntilAt ?? '')
+  return activity.reopenState !== 'expired'
+    && !(deadline < now)
+    && activity.allowedClosureTransitions?.includes('review-manager') === true
+}
+
 export function caseClosureReopenMessage(
   activity: CaseClosureReopenInfo & CaseClosurePersonnel,
   closureStatus: ClosureStatus,
 ) {
-  if (closureStatus !== 'completed' || activity.allowedClosureTransitions?.includes('review-manager')) return null
+  if (closureStatus !== 'completed' || caseClosureCanReopen(activity)) return null
   if (activity.reopenState === 'expired' && (activity.reopenUntilAt || activity.reopenUntil)) return '已過可解除案件時間'
   if (activity.canReopen) {
     if (!caseClosureHasOperationsAssignment(activity)) return '尚未指派維運承辦，無法解除結案'

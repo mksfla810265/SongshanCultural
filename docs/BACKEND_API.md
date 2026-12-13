@@ -1153,11 +1153,14 @@ POST /admin/business/verify
 ### 6.5 結案（case-closure）
 
 ```
-GET  /admin/case-closure
-GET  /admin/case-closure/{activityId}
-POST /admin/case-closure/{activityId}
-POST /admin/case-closure/{activityId}/status
-POST /admin/case-closure/{activityId}/approve
+GET  /admin/operations/case-closure
+GET  /admin/operations/case-closure/{activityId}
+POST /admin/operations/case-closure/{activityId}
+POST /admin/operations/case-closure/{activityId}/status
+POST /admin/operations/case-closure/{activityId}/approve
+GET /admin/operations/case-closure/{activityId}/print
+GET /admin/operations/file-download
+GET /admin/operations/file-download/{activityId}
 ```
 
 ##### case-closure detail response
@@ -1408,7 +1411,7 @@ GET /export/{type}?{query}
 
 **權限**：內部角色與系統管理員。`applications` 僅限業務角色與系統管理員；`visitor-count` 開放全部內部角色。
 
-`{type}`: `applications`, `venue-ops`, `visitor-count`, `case-closure` 等
+`{type}` 支援 `applications`、`visitor-count`。結案檔案使用上方的檔案下載 API。
 
 回傳 CSV 或 PDF（依 query 參數 `format=csv|pdf`）。
 Response Content-Type 應為 `text/csv` 或 `application/pdf`。
@@ -1558,10 +1561,10 @@ POST /audit/log
 - `DELETE /admin/activity-units/{application}`
 
 ### Admin - Case Closure
-- `GET /admin/case-closure`
-- `GET /admin/case-closure/{activityId}`
-- `POST /admin/case-closure/{activityId}`
-- `POST /admin/case-closure/{activityId}/approve`
+- `GET /admin/operations/case-closure`
+- `GET /admin/operations/case-closure/{activityId}`
+- `POST /admin/operations/case-closure/{activityId}`
+- `POST /admin/operations/case-closure/{activityId}/approve`
 
 ### Admin - Activity Anomalies
 - `GET|POST /admin/activities/{activityId}/anomalies`

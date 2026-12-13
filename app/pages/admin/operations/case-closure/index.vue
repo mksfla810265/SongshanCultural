@@ -5,7 +5,7 @@ import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.
 import CaseClosureTransitionDialog from '~/components/admin/CaseClosureTransitionDialog.vue'
 import {
   caseClosureContactLines,
-  caseClosureHasOperationsAssignment,
+  caseClosureCanReopen,
   caseClosurePersonnel,
   caseClosureReopenMessage,
   closureStatusColors,
@@ -54,7 +54,7 @@ const sortedActivities = computed(() => {
     return rows
       .map(activity => ({
         activity,
-        reopenable: activity.canReopen === true && caseClosureHasOperationsAssignment(activity),
+        reopenable: caseClosureCanReopen(activity),
         closedAt: Date.parse(activity.closedAt ?? '') || 0,
       }))
       .sort((left, right) => Number(right.reopenable) - Number(left.reopenable) || right.closedAt - left.closedAt)

@@ -32,7 +32,7 @@ import ActivityTimeSummary from '~/components/admin/ActivityTimeSummary.vue'
 import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
 import CaseClosurePrintDocument from '~/components/admin/CaseClosurePrintDocument.vue'
 import SegmentedFilter from '~/components/admin/SegmentedFilter.vue'
-import { caseClosureReopenMessage } from '~/utils/caseClosure'
+import { caseClosureCanReopen, caseClosureReopenMessage } from '~/utils/caseClosure'
 import {
   caseClosureArchiveHandlers,
   selectCaseClosureArchiveActivities,
@@ -150,7 +150,7 @@ const filteredRows = computed(() => {
     const reopenDeadline = activity.reopenUntilAt || activity.reopenUntil
     const reopenExpired = activity.reopenState === 'expired'
       || Date.parse(activity.reopenUntilAt ?? '') < now.value
-    const canReopen = !reopenExpired && activity.allowedClosureTransitions?.includes('review-manager') === true
+    const canReopen = caseClosureCanReopen(activity, now.value)
     const reopenReason = reopenExpired ? '已過解除期限' : caseClosureReopenMessage(activity, 'completed')
     const attachment = getAttachmentStatus(activity, now.value)
     const rowBackground = attachment.background

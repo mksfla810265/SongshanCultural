@@ -2,29 +2,7 @@ import { defineEventHandler, getRouterParam } from 'h3'
 import { useRuntimeConfig } from '#imports'
 import { proxyToBackend } from '../../utils/proxy'
 
-interface FilePayload {
-  id?: string
-  fileId?: string
-  filename?: string
-  name?: string
-  size?: number
-  mimeType?: string
-  url?: string
-  downloadUrl?: string
-  uploadedAt?: string
-  missing?: boolean
-}
-
-function absoluteFileUrl(url: string | undefined, apiBaseUrl: string) {
-  const backendOrigin = apiBaseUrl.replace(/\/+$/, '').replace(/\/api(?:\/.*)?$/i, '')
-  if (!url) return url
-  if (/^https?:\/\//i.test(url)) {
-    const parsed = new URL(url)
-    return `${backendOrigin}${parsed.pathname}${parsed.search}${parsed.hash}`
-  }
-
-  return `${backendOrigin}${url.startsWith('/') ? url : `/${url}`}`
-}
+import { absoluteFileUrl, type FilePayload } from '~~/server/utils/storedFile'
 
 export default defineEventHandler(async (event) => {
   const fileId = getRouterParam(event, 'fileId') || ''

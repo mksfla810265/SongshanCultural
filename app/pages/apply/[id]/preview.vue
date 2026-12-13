@@ -55,6 +55,7 @@ interface ElectricityVenueCapabilitiesResponse {
 }
 
 interface FileMetadata {
+  missing?: boolean
   fileId?: string
   id?: string
   name?: string
@@ -816,17 +817,20 @@ function collectFileIds(value: unknown, parentKey = '', ids = new Set<string>())
 const applicationFileIds = computed(() => [...collectFileIds(application.value)])
 
 async function loadFileMetadata() {
-  if (!import.meta.client || attachmentsPurged.value || applicationFileIds.value.length === 0) return
+  if (!import.meta.client || applicationFileIds.value.length === 0) return
 
   const entries = await Promise.all(applicationFileIds.value.map(async (fileId) => {
     try {
       const metadata = await $fetch<FileMetadata>(`/api/files/${fileId}`)
       return [fileId, metadata] as const
-    } catch {
-      return [fileId, { fileId }] as const
+    } catch (error: unknown) {
+      const status = (error as { statusCode?: number } | null)?.statusCode
+      return status === 403 || status === 404 || status === 410
+        ? [fileId, { fileId, missing: true }] as const
+        : null
     }
   }))
-  fileMetadata.value = Object.fromEntries(entries)
+  fileMetadata.value = Object.fromEntries(entries.filter(entry => entry !== null))
 }
 
 onMounted(loadFileMetadata)
@@ -848,7 +852,7 @@ async function openFile(fileId: string) {
   try {
     const metadata = fileMetadata.value[fileId] ?? await $fetch<FileMetadata>(`/api/files/${fileId}`)
     fileMetadata.value[fileId] = metadata
-    const url = metadata.url ?? metadata.downloadUrl
+    const url = metadata.missing ? null : metadata.url ?? metadata.downloadUrl
     if (!url) throw new Error('找不到檔案連結')
     window.open(url, '_blank', 'noopener,noreferrer')
   } catch (error: any) {
@@ -1052,16 +1056,17 @@ async function submitApplication() {
                     </span>
                   </div>
 
-                  <div v-if="field.kind === 'file' && !attachmentsPurged" class="mt-2">
+                  <div v-if="field.kind === 'file'" class="mt-2">
                     <button
                       v-for="fileId in normalizeFileIds(fieldValue(field, sectionContext(section.key)))"
                       :key="fileId"
                       type="button"
                       class="inline-flex items-center gap-1.5 text-sm font-medium text-teal-700 hover:text-teal-800 hover:underline"
+                      :disabled="fileMetadata[fileId]?.missing"
                       @click="openFile(fileId)"
                     >
                       <LucidePaperclip class="h-4 w-4" />
-                      {{ fileLabel(fileId) }}
+                      {{ fileMetadata[fileId]?.missing ? '附件無法取得' : fileLabel(fileId) }}
                     </button>
                     <p
                       v-if="normalizeFileIds(fieldValue(field, sectionContext(section.key))).length === 0"
@@ -1072,23 +1077,18 @@ async function submitApplication() {
                     </p>
                   </div>
 
-                  <p
-                    v-else-if="field.kind === 'file' && attachmentsPurged"
-                    class="mt-2 text-sm font-medium text-amber-700"
-                  >
-                    {{ attachmentsPurgeMessage }}
-                  </p>
 
-                  <div v-else-if="field.kind === 'fileList' && !attachmentsPurged" class="mt-2 flex flex-wrap gap-2">
+                  <div v-else-if="field.kind === 'fileList'" class="mt-2 flex flex-wrap gap-2">
                     <button
                       v-for="fileId in normalizeFileIds(fieldValue(field, sectionContext(section.key)))"
                       :key="fileId"
                       type="button"
                       class="inline-flex items-center gap-1.5 rounded-md bg-white px-2.5 py-1.5 text-sm font-medium text-teal-700 ring-1 ring-gray-200 hover:text-teal-800"
+                      :disabled="fileMetadata[fileId]?.missing"
                       @click="openFile(fileId)"
                     >
                       <LucidePaperclip class="h-4 w-4" />
-                      {{ fileLabel(fileId) }}
+                      {{ fileMetadata[fileId]?.missing ? '附件無法取得' : fileLabel(fileId) }}
                     </button>
                     <p
                       v-if="normalizeFileIds(fieldValue(field, sectionContext(section.key))).length === 0"
@@ -1098,12 +1098,6 @@ async function submitApplication() {
                     </p>
                   </div>
 
-                  <p
-                    v-else-if="field.kind === 'fileList' && attachmentsPurged"
-                    class="mt-2 text-sm font-medium text-amber-700"
-                  >
-                    {{ attachmentsPurgeMessage }}
-                  </p>
 
                   <div v-else-if="field.kind === 'fireIsolationSchedules'" class="mt-3 grid gap-3 lg:grid-cols-2">
                     <article
