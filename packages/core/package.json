@@ -7,7 +7,10 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "db:pull": "drizzle-kit pull && node scripts/move-generated-schema.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:baseline": "node --env-file-if-exists=.env scripts/mark-baseline.ts",
+    "db:compare": "node --env-file-if-exists=.env scripts/compare-schema.ts",
     "test": "node --env-file-if-exists=.env --test \"tests/*.test.ts\""
   },
   "dependencies": {

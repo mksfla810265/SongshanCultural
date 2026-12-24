@@ -26,6 +26,7 @@ npm install
 cp apps/web/.env.example apps/web/.env
 cp apps/api/.env.example apps/api/.env
 cp apps/scheduler/.env.example apps/scheduler/.env
+cp packages/core/.env.example packages/core/.env   # db:* 指令與 core 測試用
 
 npm run dev        # web :3000、api :3001、scheduler，一起啟動
 npm run blob:dev   # 需要 Blob 時：本機 Azurite（另開終端機）
@@ -61,4 +62,25 @@ pm2 start process.server.json
 
 ## 資料庫 schema
 
-`drizzle-kit pull` / `push` 不支援 MariaDB（會讀錯主鍵、預設值與 unsigned），不要對 MariaDB 執行。
+Schema 定義在 `packages/core/src/db/schema.ts`，依 Laravel migrations 手寫，並已和 Laravel 建出的資料庫逐欄比對過（欄位、索引、外鍵、CHECK 全部相同）。索引與外鍵名稱沿用 Laravel 的命名，既有資料庫可以直接使用。
+
+**資料庫需求**
+
+- MariaDB 10.10 以上（需要 `explicit_defaults_for_timestamp = ON`，10.10 起為預設值）
+- 資料庫預設 collation 為 `utf8mb4_unicode_ci`：
+  `CREATE DATABASE vms CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
+
+指令讀 `packages/core/.env` 的 `DB_*`（`cp packages/core/.env.example packages/core/.env`）：
+
+| 指令 | 用途 |
+|---|---|
+| `npm run db:migrate -w @vms/core` | 套用 `packages/core/drizzle/` 裡尚未套用的 migration（空資料庫會從 baseline 建起） |
+| `npm run db:generate -w @vms/core -- --name <名稱>` | 改完 `schema.ts` 後產生 migration SQL，檢查後連同 `drizzle/` 一起 commit |
+| `npm run db:baseline -w @vms/core` | Laravel 已建好的資料庫：先執行一次，把 baseline 標記為已套用，之後才能 `db:migrate` |
+| `npm run db:compare -w @vms/core -- <A> <B>` | 比較同一台伺服器上兩個資料庫的結構，有差異時列出並回傳 1 |
+
+**規則**
+
+- Laravel 的 migrations 從此凍結，schema 變更只改 `schema.ts`。改寫期間 Laravel 仍在讀寫同一個資料庫，所以在對應模組搬完之前，不要刪除或改名 Laravel 還在用的欄位；新增欄位沒有影響。
+- `drizzle-kit pull` / `push` 不支援 MariaDB（會讀錯主鍵、預設值與 unsigned），不要執行。
+- 時間欄位存台北時間（和 Laravel 相同），讀出為 `Date`；`decimal` 讀出為字串；JSON 欄位讀出為已解析的值。

@@ -7,6 +7,8 @@ try {
   // No .env: the variables come from the environment.
 }
 
+// Only `generate` and `migrate` are used. `pull` and `push` misread MariaDB
+// (no primary keys, 'NULL' string defaults, unsigned lost): never run them.
 export default defineConfig({
   dialect: 'mysql',
   schema: './src/db/schema.ts',
@@ -19,15 +21,4 @@ export default defineConfig({
     password: process.env.DB_PASSWORD || undefined,
     database: process.env.DB_DATABASE || 'vms',
   },
-  // Laravel's own bookkeeping tables are not part of the application schema.
-  tablesFilter: [
-    '!migrations',
-    '!cache',
-    '!cache_locks',
-    '!jobs',
-    '!job_batches',
-    '!failed_jobs',
-    '!sessions',
-    '!password_reset_tokens',
-  ],
 })

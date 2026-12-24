@@ -27,6 +27,10 @@ export function getPool(): Pool {
       charset: 'UTF8MB4_UNICODE_CI',
       // DATETIME values carry no zone; they are Taipei time (see SESSION_SQL).
       timezone: '+08:00',
+      // Return JSON columns as text; the schema's json() type parses them.
+      // Without this mysql2 parses MariaDB JSON itself, and a column holding a
+      // JSON string ("abc") would reach json() already unwrapped.
+      jsonStrings: true,
       connectionLimit: 10,
       supportBigNumbers: true,
     })
