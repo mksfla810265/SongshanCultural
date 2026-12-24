@@ -22,6 +22,11 @@ export function toTaipeiDateTime(date: Date): string {
   return new Date(date.getTime() + TAIPEI_OFFSET_MS).toISOString().slice(0, 19).replace('T', ' ')
 }
 
+/** Date -> ISO 8601 in Taipei time, as Laravel's toIso8601String(): 2026-12-24T17:06:48+08:00. */
+export function toTaipeiIsoString(date: Date): string {
+  return `${toTaipeiDateTime(date).replace(' ', 'T')}+08:00`
+}
+
 /** TIMESTAMP column holding Taipei time. */
 export const taipeiTimestamp = customType<{ data: Date; driverData: string }>({
   dataType: () => 'timestamp',

@@ -27,12 +27,22 @@ cp apps/web/.env.example apps/web/.env
 cp apps/api/.env.example apps/api/.env
 cp apps/scheduler/.env.example apps/scheduler/.env
 cp packages/core/.env.example packages/core/.env   # db:* 指令與 core 測試用
+# apps/api/.env 的 NITRO_LARAVEL_JWT_SECRET 填入 VMS-API/.env 的 JWT_SECRET
 
-npm run dev        # web :3000、api :3001、scheduler，一起啟動
-npm run blob:dev   # 需要 Blob 時：本機 Azurite（另開終端機）
+npm run blob:dev                        # 本機 Azurite（另開終端機，上傳檔案需要）
+npm run blob:init -w @vms/core          # 第一次：建立 Blob 容器
+npm run db:migrate -w @vms/core         # 套用 migration（見「資料庫 schema」）
+npm run dev                             # web :3000、api :3001、scheduler，一起啟動
 ```
 
 瀏覽器只連 `http://localhost:3000`，`/api/**` 由 web 轉發到 API。
+
+## 登入與檔案
+
+- **登入**：由 API 處理（`/api/auth/*`）。session 存在 `user_sessions`，cookie `vms-session` 只放隨機 token，資料庫只存它的 SHA-256。登出、停用帳號、修改密碼（會登出該帳號其他 session）都會立即生效。密碼雜湊與 Laravel 相容（bcrypt `$2y$`）。
+- **尚未改寫的路由**：API 轉送給 Laravel 時，每次以 `NITRO_LARAVEL_JWT_SECRET` 簽一張 5 分鐘的 JWT，Laravel 照常驗證使用者與權限。Laravel 移除後這段一併刪除。
+- **檔案**：上傳以串流寫入 Azure Blob 的 `attachments` 容器（私有），中繼資料在 `uploaded_files`。瀏覽器只能經由 `/api/files/{id}/view`、`/download` 取得內容，API 會檢查權限並設定安全標頭。檔案內容被清除時設定 `uploaded_files.purged_at`，Laravel 也改以此欄位判斷附件是否已清除。
+- **既有 Laravel 檔案**：`npm run files:import -w @vms/core -- <VMS-API/storage/app/public> [--dry-run]` 把本機檔案上傳到 Blob。兩邊都找不到的檔案會標記為已清除。重複執行是安全的。
 
 ## 測試
 
@@ -78,6 +88,8 @@ Schema 定義在 `packages/core/src/db/schema.ts`，依 Laravel migrations 手�
 | `npm run db:generate -w @vms/core -- --name <名稱>` | 改完 `schema.ts` 後產生 migration SQL，檢查後連同 `drizzle/` 一起 commit |
 | `npm run db:baseline -w @vms/core` | Laravel 已建好的資料庫：先執行一次，把 baseline 標記為已套用，之後才能 `db:migrate` |
 | `npm run db:compare -w @vms/core -- <A> <B>` | 比較同一台伺服器上兩個資料庫的結構，有差異時列出並回傳 1 |
+| `npm run blob:init -w @vms/core` | 建立 Blob 容器（已存在的會略過） |
+| `npm run files:import -w @vms/core -- <路徑>` | 把 Laravel 本機的上傳檔案搬到 Blob（見「登入與檔案」） |
 
 **規則**
 

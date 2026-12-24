@@ -35,3 +35,16 @@ export function getBlobService(): BlobServiceClient {
 export function getContainer(name: ContainerName): ContainerClient {
   return getBlobService().getContainerClient(name)
 }
+
+/**
+ * Creates any missing container, private. For local development (Azurite)
+ * and first deployment: `npm run blob:init -w @vms/core`.
+ */
+export async function createContainers(): Promise<ContainerName[]> {
+  const created: ContainerName[] = []
+  for (const name of Object.values(CONTAINERS)) {
+    const result = await getContainer(name).createIfNotExists()
+    if (result.succeeded) created.push(name)
+  }
+  return created
+}

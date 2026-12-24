@@ -11,6 +11,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:baseline": "node --env-file-if-exists=.env scripts/mark-baseline.ts",
     "db:compare": "node --env-file-if-exists=.env scripts/compare-schema.ts",
+    "blob:init": "node --env-file-if-exists=.env scripts/create-containers.ts",
+    "files:import": "node --env-file-if-exists=.env scripts/import-laravel-files.ts",
     "test": "node --env-file-if-exists=.env --test \"tests/*.test.ts\""
   },
   "dependencies": {

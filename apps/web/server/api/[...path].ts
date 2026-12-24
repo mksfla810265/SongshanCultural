@@ -4,6 +4,7 @@ import {
   getRequestHeader,
   getRequestHeaders,
   getRequestWebStream,
+  removeResponseHeader,
   sendProxy,
 } from 'h3'
 import { useRuntimeConfig } from '#imports'
@@ -65,5 +66,13 @@ export default defineEventHandler((event) => {
       duplex: hasBody ? 'half' : undefined,
       redirect: 'manual',
     } as RequestInit,
+    // The API's headers replace this app's /api route rules, including the
+    // absence of a CSP: an inline PDF is sent without one so the browser's
+    // viewer can load in the preview frame.
+    onResponse(event, response) {
+      if (!response.headers.has('content-security-policy')) {
+        removeResponseHeader(event, 'Content-Security-Policy')
+      }
+    },
   })
 })

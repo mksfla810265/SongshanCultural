@@ -1,3 +1,4 @@
-import { streamStoredFile } from '~~/server/utils/storedFile'
+import { defineEventHandler } from 'h3'
+import { streamStoredFile } from '../../../utils/storedFile'
 
 export default defineEventHandler(event => streamStoredFile(event, 'inline'))

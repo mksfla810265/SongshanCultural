@@ -12,7 +12,12 @@
   "dependencies": {
     "@vms/core": "*",
     "@vms/shared": "*",
+    "bcryptjs": "^3.0.3",
+    "busboy": "^1.6.0",
     "h3": "1.15.11",
     "nitropack": "2.13.3"
+  },
+  "devDependencies": {
+    "@types/busboy": "^1.5.5"
   }
 }

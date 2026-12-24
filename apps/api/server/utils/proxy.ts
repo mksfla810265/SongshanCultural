@@ -6,7 +6,8 @@ import {
   createError,
 } from 'h3'
 import { useRuntimeConfig } from '#imports'
-import { getVmsSession } from './session'
+import { mintLaravelToken } from './laravelToken'
+import type { Session } from './session'
 import { resolveBackendUrl, resolveClientIp, sanitizeBackendError } from '#shared/http/requestGuards'
 
 interface ProxyOptions {
@@ -15,7 +16,7 @@ interface ProxyOptions {
   /** Additional headers to send */
   headers?: Record<string, string>
   /** Override the query parameters */
-  query?: Record<string, string>
+  query?: Record<string, unknown>
   /** Override the body */
   body?: unknown
   /** Skip authorization header */
@@ -39,19 +40,18 @@ function buildBackendHeaders(event: H3Event, options: ProxyOptions) {
     if (value) headers[name] = value
   }
 
-  // Attach authorization from session
-  if (!options.skipAuth) {
-    const token = getVmsSession(event)
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`
-    }
+  // The backend authenticates the signed-in user by a short-lived token made
+  // here for this one call (see laravelToken.ts).
+  const session = event.context.session as Session | null | undefined
+  if (!options.skipAuth && session) {
+    const secret = String(useRuntimeConfig().laravelJwtSecret || '')
+    headers['Authorization'] = `Bearer ${mintLaravelToken(session.user.id, secret)}`
   }
 
-  // Tracing headers. X-User-Id is the subject claimed by the session token and
-  // is only meaningful to the backend once it has verified that same token.
+  // Tracing headers.
   headers['X-Request-Id'] = crypto.randomUUID()
-  if (event.context.claimedUserId) {
-    headers['X-User-Id'] = String(event.context.claimedUserId)
+  if (session) {
+    headers['X-User-Id'] = String(session.user.id)
   }
 
   const clientIp = resolveClientIp(
@@ -95,6 +95,8 @@ export async function sendToBackend(
   // Determine HTTP method
   const method = options.method ?? event.method
   const headers = buildBackendHeaders(event, options)
+  // The backend writes its own audit_logs entry for writes it handles.
+  event.context.handledByBackend = true
 
   // Read a request body only when the incoming request actually has one.
   // Calling readBody() for a truly empty POST can yield a null-prototype

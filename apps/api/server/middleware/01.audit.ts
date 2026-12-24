@@ -1,26 +1,17 @@
 import { toTaipeiTimestamp } from '#shared/utils/date'
-import {
-  defineEventHandler,
-  getRequestURL,
-  getRequestIP,
-  getRequestHeader,
-} from 'h3'
-import { getVmsSession, readClaimedUserId } from '../utils/session'
+import { defineEventHandler, getRequestHeader, getRequestURL } from 'h3'
+import { clientIp, resolveSession } from '../utils/session'
 
 /**
- * Audit logging middleware.
- * Logs every API request with timestamp, userId, method, path, IP and userAgent.
+ * Request log: every API request with time, user, method, path, IP and user
+ * agent. Writes to audit_logs are separate (plugins/audit-writes.ts).
  *
  * Nitro runs middleware in file-name order, hence the numeric prefixes. This
  * one must stay ahead of the auth middleware: a request that auth rejects never
- * reaches a later middleware, and rejected requests belong in the log too. For
- * the same reason the user id is read from the session cookie here instead of
- * relying on anything auth puts on the event.
- *
- * `user` is the id the session token claims. The entry is written before the
- * backend has verified that token, so it identifies who the request says it is.
+ * reaches a later middleware, and rejected requests belong in the log too.
+ * The session lookup done here is reused by auth.
  */
-export default defineEventHandler((event) => {
+export default defineEventHandler(async (event) => {
   const url = getRequestURL(event)
   const pathname = url.pathname
 
@@ -29,15 +20,21 @@ export default defineEventHandler((event) => {
     return
   }
 
+  let user = 'anonymous'
+  try {
+    const session = await resolveSession(event)
+    if (session) user = String(session.user.id)
+  } catch (error) {
+    // The auth middleware reports the failure; the log line is still written.
+    user = 'unknown'
+    console.error('[audit] session lookup failed:', error)
+  }
+
   const timestamp = toTaipeiTimestamp()
-  const method = event.method
-  const token = getVmsSession(event)
-  const userId = (token ? readClaimedUserId(token) : undefined) ?? 'anonymous'
-  const ip = getRequestIP(event, { xForwardedFor: true }) ?? 'unknown'
+  const ip = clientIp(event) ?? 'unknown'
   const userAgent = getRequestHeader(event, 'user-agent') ?? 'unknown'
-  const query = url.search || ''
 
   console.log(
-    `[audit] ${timestamp} | user=${userId} | ${method} ${pathname}${query} | ip=${ip} | ua=${userAgent}`,
+    `[audit] ${timestamp} | user=${user} | ${event.method} ${pathname}${url.search} | ip=${ip} | ua=${userAgent}`,
   )
 })

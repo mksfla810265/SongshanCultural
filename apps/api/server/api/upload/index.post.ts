@@ -1,75 +1,68 @@
-import type { H3Event } from 'h3'
-import { defineEventHandler, getRequestHeader, readMultipartFormData, createError } from 'h3'
-import { proxyToBackend } from '../../utils/proxy'
-import { MAX_UPLOAD_REQUEST_SIZE, inspectUploadPart } from '../../utils/uploadValidation'
+import { createError, defineEventHandler } from 'h3'
+import { eq } from 'drizzle-orm'
+import { CONTAINERS, getContainer, getDb, schema, toTaipeiDateTime } from '@vms/core'
+import { receiveUpload, UploadError } from '../../utils/receiveUpload'
+import { requireSessionUser } from '../../utils/session'
+import { filePayload, newFileId, type StoredFile } from '../../utils/storedFile'
+
+/** Blob upload chunking: 4 MiB blocks, up to 4 in flight (at most ~16 MiB buffered). */
+const BLOCK_SIZE = 4 * 1024 * 1024
+const CONCURRENCY = 4
 
 /**
- * The multipart body is buffered in memory before it can be inspected, so its
- * size has to be capped before (and while) it is read, not afterwards.
+ * POST /api/upload: one file, streamed into the attachments container, then
+ * recorded in uploaded_files (UploadController::store).
  */
-function limitRequestBody(event: H3Event, limit: number) {
-  const tooLarge = () => createError({
-    statusCode: 413,
-    message: '上傳內容超過大小限制 (最大 25MB)',
-  })
-
-  if (Number(getRequestHeader(event, 'content-length')) > limit) {
-    throw tooLarge()
-  }
-
-  // A chunked request announces no length, so count the bytes as they arrive
-  // and drop the connection once the limit is passed.
-  const req = event.node.req
-  let received = 0
-  req.on('error', () => {})
-  req.on('data', (chunk: Buffer) => {
-    received += chunk.length
-    if (received > limit && !req.destroyed) {
-      req.destroy(tooLarge())
-    }
-  })
-}
-
 export default defineEventHandler(async (event) => {
-  limitRequestBody(event, MAX_UPLOAD_REQUEST_SIZE)
-  const formData = await readMultipartFormData(event)
+  const user = requireSessionUser(event)
+  const container = getContainer(CONTAINERS.attachments)
 
-  if (!formData || !formData.some((part) => part.filename)) {
-    throw createError({
-      statusCode: 400,
-      message: '未提供檔案',
-    })
-  }
+  try {
+    const file = await receiveUpload<StoredFile>(
+      event.node.req,
+      async (upload) => {
+        const now = new Date()
+        const id = newFileId()
+        // uploads/YYYY/MM in Taipei time, as the Laravel backend laid them out.
+        const month = toTaipeiDateTime(now).slice(0, 7).replace('-', '/')
+        const path = `uploads/${month}/${id}.${upload.extension}`
+        const blob = container.getBlockBlobClient(path)
 
-  // Build a FormData to forward to the backend
-  const backendForm = new FormData()
-  for (const part of formData) {
-    if (!part.filename) {
-      // Forward non-file fields as-is
-      backendForm.append(part.name ?? 'field', part.data.toString('utf-8'))
-      continue
+        await blob.uploadStream(upload.source, BLOCK_SIZE, CONCURRENCY, {
+          blobHTTPHeaders: { blobContentType: upload.mimeType },
+        })
+
+        const row: StoredFile = {
+          id,
+          filename: upload.filename,
+          mimeType: upload.mimeType,
+          size: upload.size(),
+          path,
+          uploadedBy: user.id,
+          uploadedAt: now,
+          createdAt: now,
+          updatedAt: now,
+          purgedAt: null,
+        }
+        try {
+          await getDb().insert(schema.uploadedFiles).values(row)
+        } catch (error) {
+          await blob.deleteIfExists().catch(() => {})
+          throw error
+        }
+        return row
+      },
+      async (row) => {
+        await getDb().delete(schema.uploadedFiles).where(eq(schema.uploadedFiles.id, row.id))
+        await container.getBlockBlobClient(row.path).deleteIfExists()
+      },
+    )
+    return filePayload(file)
+  } catch (error) {
+    if (error instanceof UploadError) {
+      throw createError({ statusCode: error.status, message: error.message, data: { message: error.message } })
     }
-
-    // Validate name, declared type, size and actual content of each file part
-    const inspection = inspectUploadPart({
-      filename: part.filename,
-      type: part.type,
-      data: part.data,
-    })
-    if (!inspection.ok) {
-      throw createError({
-        statusCode: 400,
-        message: inspection.message,
-      })
-    }
-
-    // Send the type established from the content, not the one the client declared
-    const blob = new Blob([part.data as Uint8Array<ArrayBuffer>], { type: inspection.mimeType })
-    backendForm.append(part.name ?? 'file', blob, part.filename)
+    console.error('[upload] failed:', error)
+    throw createError({ statusCode: 502, message: '檔案上傳失敗，請稍後再試' })
   }
-
-  return await proxyToBackend(event, '/upload', {
-    method: 'POST',
-    body: backendForm,
-  })
 })

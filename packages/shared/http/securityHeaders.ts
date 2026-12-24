@@ -17,17 +17,18 @@ export const baseSecurityHeaders = {
 // part of it that injected markup would use (onerror=, onclick=, ...).
 // 'wasm-unsafe-eval' permits WebAssembly only (zip.js ships a wasm codec for
 // the case-closure archive); JavaScript eval stays blocked.
-// img-src / frame-src allow any http(s) origin because uploaded files are
-// still opened straight from the backend's storage URL.
+// Uploaded files are served by the API on this origin (/api/files/{id}/view),
+// so images and frames need nothing beyond 'self' (blob:/data: for previews
+// made in the browser).
 export const pageContentSecurityPolicy = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
   "script-src-attr 'none'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https: http:",
+  "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "connect-src 'self' blob: data:",
-  "frame-src 'self' blob: https: http:",
+  "frame-src 'self' blob:",
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

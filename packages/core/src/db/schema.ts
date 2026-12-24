@@ -12,6 +12,7 @@
  *
  * Laravel-only tables (migrations, cache, cache_locks, jobs, job_batches,
  * failed_jobs, sessions) are not part of the application and are left out.
+ * The Laravel migrations are frozen: schema changes are made here only.
  */
 import {
   bigint,
@@ -93,6 +94,23 @@ export const users = mysqlTable('users', {
   ...timestamps(),
 }, (t) => [
   index('users_role_index').on(t.role),
+])
+
+/**
+ * Login sessions (Node only; Laravel never reads this table). The cookie holds
+ * a random token and only its SHA-256 is stored, so a leaked table does not
+ * hand out live sessions.
+ */
+export const userSessions = mysqlTable('user_sessions', {
+  id: string('id', 64).primaryKey(), // sha256(token), hex
+  userId: unsignedBigint('user_id').notNull(),
+  ipAddress: string('ip_address', 45),
+  userAgent: string('user_agent'),
+  expiresAt: taipeiTimestamp('expires_at').notNull(),
+  createdAt: taipeiTimestamp('created_at').notNull().default(sql`CURRENT_TIMESTAMP`),
+}, (t) => [
+  index('user_sessions_expires_at_index').on(t.expiresAt),
+  foreign({ name: 'user_sessions_user_id_foreign', columns: [t.userId], foreignColumns: [users.id] }).onDelete('cascade'),
 ])
 
 // ---------------------------------------------------------------------------
@@ -716,6 +734,10 @@ export const uploadedFiles = mysqlTable('uploaded_files', {
   uploadedBy: unsignedBigint('uploaded_by'),
   uploadedAt: taipeiTimestamp('uploaded_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   ...timestamps(),
+  // Set when the stored bytes are deleted (retention); the row is kept so
+  // records can still show which attachment was there. Replaces Laravel's
+  // "file missing on disk" check.
+  purgedAt: taipeiTimestamp('purged_at'),
 }, (t) => [
   foreign({ name: 'uploaded_files_uploaded_by_foreign', columns: [t.uploadedBy], foreignColumns: [users.id] }).onDelete('set null'),
 ])
