@@ -1,0 +1,450 @@
+<script setup lang="ts">
+import { buildDeviceEstimates, isLargeAmericanPowerConnector, type PowerDeviceGroup } from '#shared/utils/power-estimates'
+import {
+  hasPowerSignatures,
+  legacyPowerRecords,
+  powerRecordsForDevice,
+  powerSignatureDevices,
+  type PowerRecord,
+} from '#shared/utils/power-signatures'
+import { getVenueById, normalizeVenueId } from '#shared/constants/venues'
+import {
+  calculateSmallEquipmentAmps,
+  calculateSmallEquipmentTotalAmps,
+  formatAmps,
+  resolveSmallEquipmentPower,
+} from '#shared/utils/electricity-equipment'
+
+definePageMeta({ layout: 'admin' })
+
+interface ActivityAttachment {
+  id: string
+  fileId?: string
+  name: string
+  missing?: boolean
+}
+
+interface ActivityDetail {
+  activityName?: string | null
+  organizationName?: string | null
+  venueName?: string | null
+  venueIds?: string[] | null
+  attachments?: ActivityAttachment[]
+}
+
+interface ApplicantPowerEstimate {
+  sourceKey?: string | null
+  key?: string | null
+  venueId?: string | null
+  venueName?: string | null
+  breakerAmps?: number | null
+  phaseR?: number | null
+  phaseS?: number | null
+  phaseT?: number | null
+}
+
+interface ApplicantEquipment {
+  name?: string | null
+  quantity?: number | null
+  wattage?: number | null
+  voltage?: number | null
+  powerSpec?: string | null
+  notes?: string | null
+}
+
+interface ApplicantElectricity {
+  needsElectricity?: boolean | null
+  electricianName?: string | null
+  electricianPhone?: string | null
+  electricianLicenseFileId?: string | null
+  estimatedPowerAmps?: number | null
+  maxBreakerSpec?: string | null
+  phaseR?: number | null
+  phaseS?: number | null
+  phaseT?: number | null
+  powerEstimates?: ApplicantPowerEstimate[] | null
+  needs24Hour?: boolean | null
+  has24HourBreaker?: boolean | null
+  equipment24Hour?: string | null
+  needsOutdoorPower?: boolean | null
+  hasOutdoorBreakerAndRCD?: boolean | null
+  outdoorEquipment?: string | null
+  smallEquipmentOnly?: boolean | null
+  smallEquipmentList?: ApplicantEquipment[] | null
+}
+
+interface PowerEstimateGroup {
+  key: string
+  sourceKey: string | null
+  label: string
+  venueId: string
+  venueName: string
+  estimate: ApplicantPowerEstimate | null
+}
+
+const route = useRoute()
+const activityId = computed(() => route.params.activityId as string)
+const missingText = '申請單位無填寫'
+
+const { data: activity, status: activityStatus, error: activityError } = useFetch<ActivityDetail>(
+  computed(() => `/api/admin/venue-ops/activities/${activityId.value}`),
+)
+const { data: electricity, status: electricityStatus, error: electricityError } = useFetch<ApplicantElectricity | null>(
+  computed(() => `/api/applications/${activityId.value}/electricity`),
+)
+const {
+  data: powerRecords,
+  status: powerStatus,
+  error: powerError,
+} = useFetch<PowerRecord[]>(
+  computed(() => `/api/admin/venue-ops/${activityId.value}/power`),
+  { default: () => [] },
+)
+
+function hasValue(value: unknown) {
+  return value !== undefined
+    && value !== null
+    && (typeof value !== 'string' || value.trim() !== '')
+}
+
+function displayValue(value: unknown, suffix = '') {
+  if (!hasValue(value)) return missingText
+  return `${String(value).trim()}${suffix}`
+}
+
+function displayChoice(value: boolean | null | undefined, yes: string, no: string) {
+  if (value === true) return yes
+  if (value === false) return no
+  return missingText
+}
+
+function attachmentDownloadUrl(fileId: string) {
+  return `/api/files/${encodeURIComponent(fileId)}/download`
+}
+
+const requestedVenueIds = computed(() => [
+  ...new Set(
+    (activity.value?.venueIds ?? [])
+      .map(venueId => normalizeVenueId(venueId))
+      .filter(Boolean),
+  ),
+])
+
+const activityVenueText = computed(() => {
+  const names = requestedVenueIds.value.map(venueId => getVenueById(venueId)?.name || venueId)
+  return names.length ? names.join('、') : activity.value?.venueName || missingText
+})
+
+const { data: powerSupplyData, status: powerSupplyStatus, error: powerSupplyError } = useFetch<{ venues: PowerDeviceGroup[] }>(
+  computed(() => `/api/applications/${activityId.value}/venue-power-supplies`),
+)
+
+const powerEstimates = computed(() =>
+  Array.isArray(electricity.value?.powerEstimates) ? electricity.value.powerEstimates : [],
+)
+
+const powerEstimateGroups = computed<PowerEstimateGroup[]>(() =>
+  buildDeviceEstimates((powerSupplyData.value?.venues ?? []).map(group => ({
+    ...group, venueName: getVenueById(group.venueId)?.name || group.venueId,
+  })), powerEstimates.value).map(estimate => ({
+    key: estimate.key, sourceKey: estimate.sourceKey, label: estimate.label,
+    venueId: estimate.venueId, venueName: estimate.venueName, estimate,
+  })),
+)
+
+const activeSignatureRecords = computed(() => {
+  const records = new Map<string, PowerRecord[]>()
+  if (!electricity.value || electricity.value.needsElectricity === false) return records
+
+  for (const venue of powerSupplyData.value?.venues ?? []) {
+    const venueId = normalizeVenueId(venue.venueId)
+    for (const supply of venue.supplies ?? []) {
+      if (!isLargeAmericanPowerConnector(supply.connector)) continue
+      const device = { venueId, sourceKey: supply.sourceKey }
+      records.set(`${venueId}:${supply.sourceKey}`, powerRecordsForDevice(powerRecords.value, device))
+    }
+  }
+
+  return records
+})
+
+const archivedSignatureGroups = computed(() =>
+  powerSignatureDevices(powerRecords.value).flatMap((device) => {
+    const key = `${device.venueId}:${device.sourceKey}`
+    if (activeSignatureRecords.value.has(key)) return []
+    const records = powerRecordsForDevice(powerRecords.value, device)
+    return hasPowerSignatures(records) ? [{
+      key,
+      title: `${getVenueById(device.venueId)?.name || device.venueId}｜${device.sourceKey}`,
+      records,
+    }] : []
+  }),
+)
+
+const legacySignatureRecords = computed(() => legacyPowerRecords(powerRecords.value))
+
+const smallEquipment = computed(() =>
+  Array.isArray(electricity.value?.smallEquipmentList) ? electricity.value.smallEquipmentList : [],
+)
+const smallEquipmentTotalAmps = computed(() => calculateSmallEquipmentTotalAmps(smallEquipment.value))
+
+function displayEquipmentPower(equipment: ApplicantEquipment, field: 'wattage' | 'voltage') {
+  const power = resolveSmallEquipmentPower(equipment)
+  return displayValue(power[field], field === 'wattage' ? ' W' : ' V')
+}
+
+function displayEquipmentAmps(equipment: ApplicantEquipment) {
+  const amps = calculateSmallEquipmentAmps(equipment)
+  return amps === null ? missingText : `${formatAmps(amps)} A`
+}
+
+const electricianLicenseAttachment = computed(() => {
+  const fileId = electricity.value?.electricianLicenseFileId
+  if (!fileId) return null
+  return activity.value?.attachments?.find(attachment =>
+    attachment.id === fileId || attachment.fileId === fileId,
+  ) ?? null
+})
+
+const isLoading = computed(() =>
+  activityStatus.value === 'pending'
+  || electricityStatus.value === 'pending'
+  || powerStatus.value === 'pending'
+  || powerSupplyStatus.value === 'pending',
+)
+const loadError = computed(() => activityError.value || electricityError.value || powerError.value)
+</script>
+
+<template>
+  <div class="space-y-6">
+    <header class="rounded-2xl border border-teal-100 bg-gradient-to-br from-white via-teal-50/40 to-sky-50/70 px-5 py-6 shadow-sm sm:px-7">
+      <NuxtLink
+        :to="`/admin/operations/${activityId}`"
+        class="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 hover:text-teal-700"
+      >
+        <LucideArrowLeft class="h-4 w-4" />
+        返回活動詳情
+      </NuxtLink>
+      <div class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p class="text-xs font-semibold uppercase tracking-wide text-teal-700">活動單位用電申請</p>
+          <h1 class="mt-2 text-2xl font-bold text-slate-900">{{ activity?.activityName || '接拆電' }}</h1>
+          <p class="mt-2 text-sm text-slate-500">{{ activity?.organizationName || missingText }}</p>
+        </div>
+        <div class="rounded-xl border border-white bg-white/80 px-4 py-3 shadow-sm">
+          <p class="text-xs text-slate-400">使用場地</p>
+          <p class="mt-1 text-sm font-semibold text-slate-800">{{ activityVenueText }}</p>
+        </div>
+      </div>
+    </header>
+
+    <section v-if="isLoading" class="rounded-2xl border border-slate-200 bg-white py-20 text-center shadow-sm">
+      <LucideLoader2 class="mx-auto h-8 w-8 animate-spin text-teal-700" />
+      <p class="mt-3 text-sm text-slate-500">正在載入活動單位申請資料</p>
+    </section>
+
+    <section v-else-if="loadError" class="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-800">
+      <div class="flex items-start gap-3">
+        <LucideCircleAlert class="mt-0.5 h-5 w-5 shrink-0" />
+        <div>
+          <h2 class="font-semibold">資料載入失敗</h2>
+          <p class="mt-1 text-sm">目前無法取得活動單位用電資料或接拆電紀錄，請重新整理頁面。</p>
+        </div>
+      </div>
+    </section>
+
+    <template v-else>
+      <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="flex items-center gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
+          <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50">
+            <LucideClipboardList class="h-5 w-5 text-teal-700" />
+          </span>
+          <div>
+            <h2 class="font-bold text-slate-900">活動單位申請填寫資料</h2>
+            <p class="mt-0.5 text-xs text-slate-500">以下內容直接取自活動單位送出的用電需求表</p>
+          </div>
+        </div>
+
+        <div v-if="!electricity" class="px-6 py-12 text-center">
+          <LucideFileQuestion class="mx-auto h-8 w-8 text-amber-500" />
+          <p class="mt-3 font-semibold text-slate-800">活動單位尚未填寫用電資料</p>
+        </div>
+
+        <div v-else class="space-y-6 p-5 sm:p-6">
+          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p class="text-xs text-slate-500">是否需要用電</p>
+              <p class="mt-2 font-bold text-slate-900">{{ displayChoice(electricity.needsElectricity, '是', '否') }}</p>
+            </div>
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p class="text-xs text-slate-500">24 小時用電</p>
+              <p class="mt-2 font-bold text-slate-900">{{ displayChoice(electricity.needs24Hour, '需要', '不需要') }}</p>
+            </div>
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p class="text-xs text-slate-500">戶外用電</p>
+              <p class="mt-2 font-bold text-slate-900">{{ displayChoice(electricity.needsOutdoorPower, '需要', '不需要') }}</p>
+            </div>
+            <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <p class="text-xs text-slate-500">自備器材</p>
+              <p class="mt-2 font-bold text-slate-900">{{ displayChoice(electricity.smallEquipmentOnly, '有', '無') }}</p>
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-slate-200">
+            <div class="border-b border-slate-100 bg-slate-50 px-4 py-3">
+              <h3 class="font-semibold text-slate-900">電氣技師資料</h3>
+            </div>
+            <dl class="grid gap-5 p-4 sm:grid-cols-3">
+              <div>
+                <dt class="text-xs text-slate-400">技師姓名</dt>
+                <dd class="mt-1 text-sm font-semibold text-slate-800">{{ displayValue(electricity.electricianName) }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-slate-400">聯絡電話</dt>
+                <dd class="mt-1 text-sm font-semibold text-slate-800">{{ displayValue(electricity.electricianPhone) }}</dd>
+              </div>
+              <div>
+                <dt class="text-xs text-slate-400">證明文件</dt>
+                <dd class="mt-1">
+                  <a
+                    v-if="electricity.electricianLicenseFileId && electricianLicenseAttachment && !electricianLicenseAttachment.missing"
+                    :href="attachmentDownloadUrl(electricity.electricianLicenseFileId)"
+                    class="inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 hover:text-teal-900"
+                  >
+                    <LucideFileDown class="h-4 w-4" />
+                    {{ electricianLicenseAttachment?.name || '下載證明文件' }}
+                  </a>
+                  <span v-else-if="electricianLicenseAttachment?.missing" class="text-sm font-semibold text-amber-700">
+                    附件已於結案後清除
+                  </span>
+                  <span v-else class="text-sm font-semibold text-amber-700">{{ missingText }}</span>
+                </dd>
+              </div>
+            </dl>
+          </div>
+
+          <div class="rounded-xl border border-slate-200">
+            <div class="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-4 py-3">
+              <div>
+                <h3 class="font-semibold text-slate-900">場地預估用電量</h3>
+                <p class="mt-0.5 text-xs text-slate-500">R、S、T 相，單位為安培（A）</p>
+              </div>
+              <span class="rounded-full bg-white px-3 py-1 text-xs font-semibold text-slate-500">{{ powerEstimateGroups.length }} 組設備</span>
+            </div>
+            <div class="space-y-3 p-4">
+              <div
+                v-for="group in powerEstimateGroups"
+                :key="group.key"
+                class="rounded-xl border border-slate-200 p-4"
+              >
+                <h4 class="text-sm font-bold text-slate-900">{{ group.venueName }}｜{{ group.label }}</h4>
+                <dl class="mt-3">
+                  <div class="rounded-lg bg-slate-100 p-3">
+                    <dt class="text-xs text-slate-600">預計配置無熔絲開關規格</dt>
+                    <dd class="mt-1 font-bold text-slate-900">{{ displayValue(group.estimate?.breakerAmps, ' A') }}</dd>
+                  </div>
+                </dl>
+                <dl class="mt-3 grid gap-3 sm:grid-cols-3">
+                  <div class="rounded-lg bg-teal-50 p-3">
+                    <dt class="text-xs text-teal-700">R 相</dt>
+                    <dd class="mt-1 font-bold text-slate-900">{{ displayValue(group.estimate?.phaseR, ' A') }}</dd>
+                  </div>
+                  <div class="rounded-lg bg-sky-50 p-3">
+                    <dt class="text-xs text-sky-700">S 相</dt>
+                    <dd class="mt-1 font-bold text-slate-900">{{ displayValue(group.estimate?.phaseS, ' A') }}</dd>
+                  </div>
+                  <div class="rounded-lg bg-amber-50 p-3">
+                    <dt class="text-xs text-amber-700">T 相</dt>
+                    <dd class="mt-1 font-bold text-slate-900">{{ displayValue(group.estimate?.phaseT, ' A') }}</dd>
+                  </div>
+                </dl>
+                <PowerSignatureGrid
+                  v-if="activeSignatureRecords.has(group.key)"
+                  class="mt-4"
+                  :records="activeSignatureRecords.get(group.key) ?? []"
+                  disabled
+                />
+              </div>
+              <p v-if="powerSupplyError" class="py-5 text-center text-sm text-amber-700">目前無法取得場地電源設備</p>
+              <p v-else-if="!powerEstimateGroups.length" class="py-5 text-center text-sm text-amber-700">{{ missingText }}</p>
+            </div>
+          </div>
+
+          <div class="grid gap-4 lg:grid-cols-2">
+            <div class="rounded-xl border border-slate-200 p-4">
+              <h3 class="font-semibold text-slate-900">24 小時用電設備</h3>
+              <template v-if="electricity.needs24Hour === true">
+                <p class="mt-3 text-sm text-slate-600">
+                  獨立斷路器：{{ displayChoice(electricity.has24HourBreaker, '已確認', '未確認') }}
+                </p>
+                <p class="mt-2 whitespace-pre-line text-sm leading-6 text-slate-600">{{ displayValue(electricity.equipment24Hour) }}</p>
+              </template>
+              <p v-else class="mt-3 text-sm text-slate-500">{{ missingText }}</p>
+            </div>
+            <div class="rounded-xl border border-slate-200 p-4">
+              <h3 class="font-semibold text-slate-900">戶外用電設備</h3>
+              <template v-if="electricity.needsOutdoorPower === true">
+                <p class="mt-3 text-sm text-slate-600">
+                  斷路器及漏電斷路器：{{ displayChoice(electricity.hasOutdoorBreakerAndRCD, '已確認', '未確認') }}
+                </p>
+                <p class="mt-2 whitespace-pre-line text-sm leading-6 text-slate-600">{{ displayValue(electricity.outdoorEquipment) }}</p>
+              </template>
+              <p v-else class="mt-3 text-sm text-slate-500">{{ missingText }}</p>
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-slate-200">
+            <div class="flex flex-col gap-2 border-b border-slate-100 bg-slate-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <h3 class="font-semibold text-slate-900">自備器材規格清單</h3>
+              <p v-if="smallEquipment.length" class="text-sm font-semibold text-teal-700">
+                清單總安培數 {{ formatAmps(smallEquipmentTotalAmps) }} A
+              </p>
+            </div>
+            <div v-if="smallEquipment.length" class="overflow-x-auto">
+              <table class="min-w-[760px] w-full text-left text-sm">
+                <thead class="text-xs text-slate-500">
+                  <tr>
+                    <th class="px-4 py-3 font-semibold">設備名稱</th>
+                    <th class="px-4 py-3 font-semibold">數量</th>
+                    <th class="px-4 py-3 font-semibold">單台瓦數</th>
+                    <th class="px-4 py-3 font-semibold">支援電壓</th>
+                    <th class="px-4 py-3 font-semibold">本項總安培</th>
+                    <th class="px-4 py-3 font-semibold">備註</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  <tr v-for="(equipment, index) in smallEquipment" :key="`${equipment.name || 'equipment'}-${index}`">
+                    <td class="px-4 py-3 font-semibold text-slate-900">{{ displayValue(equipment.name) }}</td>
+                    <td class="px-4 py-3 text-slate-600">{{ displayValue(equipment.quantity) }}</td>
+                    <td class="px-4 py-3 text-slate-600">{{ displayEquipmentPower(equipment, 'wattage') }}</td>
+                    <td class="px-4 py-3 text-slate-600">{{ displayEquipmentPower(equipment, 'voltage') }}</td>
+                    <td class="px-4 py-3 font-semibold text-teal-700">{{ displayEquipmentAmps(equipment) }}</td>
+                    <td class="px-4 py-3 text-slate-600">{{ displayValue(equipment.notes) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p v-else class="px-4 py-8 text-center text-sm text-slate-500">
+              {{ missingText }}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section
+        v-if="archivedSignatureGroups.length || hasPowerSignatures(legacySignatureRecords)"
+        class="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+      >
+        <h2 class="text-lg font-bold text-slate-900">歷史接拆電簽名</h2>
+        <div v-for="group in archivedSignatureGroups" :key="group.key" class="rounded-xl border border-slate-200 p-4">
+          <h3 class="text-sm font-bold text-slate-900">{{ group.title }}</h3>
+          <PowerSignatureGrid class="mt-3" :records="group.records" disabled />
+        </div>
+        <div v-if="hasPowerSignatures(legacySignatureRecords)" class="rounded-xl border border-slate-200 p-4">
+          <h3 class="text-sm font-bold text-slate-900">全案簽名紀錄</h3>
+          <PowerSignatureGrid class="mt-3" :records="legacySignatureRecords" disabled />
+        </div>
+      </section>
+    </template>
+  </div>
+</template>

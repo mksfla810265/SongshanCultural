@@ -1,0 +1,18 @@
+{
+  "name": "@vms/api",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "nitro dev --host 127.0.0.1 --port 3001",
+    "build": "nitro build",
+    "preview": "node .output/server/index.mjs",
+    "prepare": "nitro prepare",
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "dependencies": {
+    "@vms/core": "*",
+    "@vms/shared": "*",
+    "h3": "1.15.11",
+    "nitropack": "2.13.3"
+  }
+}

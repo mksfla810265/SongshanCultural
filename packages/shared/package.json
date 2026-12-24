@@ -1,0 +1,12 @@
+{
+  "name": "@vms/shared",
+  "type": "module",
+  "private": true,
+  "description": "Constants, schemas, types and framework-free helpers used by the page app and the API. Consumed as source through the #shared alias.",
+  "scripts": {
+    "test": "node --test \"tests/*.test.mjs\""
+  },
+  "dependencies": {
+    "zod": "^3.25.76"
+  }
+}

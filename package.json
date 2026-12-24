@@ -1,45 +1,28 @@
 {
-  "name": "nuxt-app",
+  "name": "vms",
   "type": "module",
   "private": true,
-  "scripts": {
-    "build": "nuxt build",
-    "dev": "nuxt dev",
-    "generate": "nuxt generate",
-    "preview": "nuxt preview",
-    "postinstall": "nuxt prepare"
+  "engines": {
+    "node": ">=22.18"
   },
-  "dependencies": {
-    "@nuxtjs/device": "^4.0.0",
-    "@pinia/nuxt": "^0.11.3",
-    "@tailwindcss/vite": "^4.2.2",
-    "@vee-validate/nuxt": "^4.15.1",
-    "@vee-validate/zod": "^4.15.1",
-    "@vueuse/core": "^14.2.1",
-    "@zip.js/zip.js": "^2.25.1",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
-    "dayjs": "^1.11.20",
-    "dompurify": "^3.5.2",
-    "html2canvas-pro": "^2.5.0",
-    "jspdf": "^4.2.1",
-    "lucide-vue-next": "^1.0.0",
-    "nuxt": "^4.4.2",
-    "pinia": "^3.0.4",
-    "pinia-plugin-persistedstate": "^4.7.1",
-    "quill": "2.0.3",
-    "radix-vue": "^1.9.17",
-    "tailwind-merge": "^3.5.0",
-    "tailwindcss": "^4.2.2",
-    "vee-validate": "^4.15.1",
-    "vue": "^3.5.31",
-    "vue-router": "^5.0.4",
-    "vue3-signature": "^0.4.4",
-    "xlsx": "^0.18.5",
-    "xlsx-js-style": "^1.2.0",
-    "zod": "^3.25.76"
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n web,api,scheduler -c cyan,magenta,yellow \"npm:dev:web\" \"npm:dev:api\" \"npm:dev:scheduler\"",
+    "dev:web": "npm run dev -w @vms/web",
+    "dev:api": "npm run dev -w @vms/api",
+    "dev:scheduler": "npm run dev -w @vms/scheduler",
+    "build": "npm run build -w @vms/web && npm run build -w @vms/api",
+    "test": "npm test --workspaces --if-present",
+    "blob:dev": "azurite-blob --silent --location .azurite --skipApiVersionCheck",
+    "job": "npm run job -w @vms/scheduler --"
   },
   "devDependencies": {
-    "@types/node": "^25.5.2"
+    "@types/node": "^25.5.2",
+    "azurite": "^3.38.0",
+    "concurrently": "^10.1.0",
+    "typescript": "^6.0.2"
   }
 }

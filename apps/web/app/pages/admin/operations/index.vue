@@ -1,0 +1,718 @@
+<script setup lang="ts">
+import ActivityUnitsPagination from '~/components/admin/ActivityUnitsPagination.vue'
+import AssignedActivityHandoverStatus from '~/components/admin/AssignedActivityHandoverStatus.vue'
+import { getVenueNames } from '#shared/constants/venues'
+import type { Role } from '#shared/constants/roles'
+import { activityCaseProgressClass, activityCaseProgressLabel, type ActivityCaseProgress } from '#shared/utils/activity-case-progress'
+import { handleCaseClosureLockedError, inlineApiErrorMessage } from '~/utils/apiError'
+import { activityContactText, type ActivityListContacts } from '~/utils/activityContacts'
+import { parkClosureDateSuffix } from '~/utils/activityDateRange'
+
+definePageMeta({ layout: 'admin' })
+
+interface StaffUser {
+  id: string
+  name: string
+  account: string
+  email?: string | null
+  role: Role
+}
+
+interface ActivityAssignment {
+  id: string
+  assignee: StaffUser
+  assigner?: StaffUser | null
+  assignedAt?: string
+}
+
+interface AssignedActivity extends ActivityListContacts {
+  id: string
+  applicationStatus?: string
+  activityName?: string
+  organizationName?: string
+  applicant?: {
+    name?: string
+    account?: string
+  }
+  venueIds?: string[]
+  venueName?: string
+  moveInStartDate?: string | null
+  moveInEndDate?: string
+  activityStartDate?: string
+  activityEndDate?: string
+  moveOutStartDate?: string
+  moveOutEndDate?: string
+  activityType?: string
+  admissionType?: string
+  activityDescription?: string
+  caseProgress?: ActivityCaseProgress
+  assignments?: ActivityAssignment[]
+}
+
+interface ApplicantCredentialsResponse {
+  success: boolean
+  credentials: {
+    account: string
+    password: string
+  }
+}
+
+const keyword = ref('')
+const showClosedActivities = ref(false)
+const page = ref(1)
+const pageSize = 10
+const activityGroups = [
+  { status: 'open', label: '未結案活動' },
+  { status: 'closed', label: '已結案活動' },
+] as const
+type ActivityGroup = typeof activityGroups[number]['status']
+const excludedOpenOrganizations = reactive(new Set<string>())
+const selectedClosedActivityIds = reactive(new Set<string>())
+const copiedTemplateActivityId = ref('')
+const mailTemplateModalActivity = ref<AssignedActivity | null>(null)
+const mailTemplateAccountValue = ref('')
+// 後端只保存密碼雜湊，無法查詢既有密碼；這裡只會有「本次重置」剛產生的新密碼
+const mailTemplatePasswordValue = ref('')
+const mailTemplateResetting = ref(false)
+const mailTemplateCopying = ref(false)
+const mailTemplateError = ref('')
+const approvalPendingActivityId = ref('')
+const notificationStore = useNotificationStore()
+const authStore = useAuthStore()
+
+const mailTemplatePreview = computed(() => {
+  if (!mailTemplateModalActivity.value) return ''
+  return buildMailTemplate(
+    mailTemplateModalActivity.value,
+    mailTemplateAccountValue.value,
+    mailTemplatePasswordValue.value,
+  )
+})
+
+const hasMailTemplateCredential = computed(() =>
+  Boolean(mailTemplateAccountValue.value.trim() && mailTemplatePasswordValue.value.trim()),
+)
+
+const mailTemplateBusy = computed(() => mailTemplateResetting.value || mailTemplateCopying.value)
+const canResetApplicantPassword = computed(() =>
+  Boolean(mailTemplateModalActivity.value)
+  && !mailTemplateBusy.value,
+)
+const canCopyMailTemplate = computed(() =>
+  hasMailTemplateCredential.value
+  && !mailTemplateBusy.value,
+)
+
+const { data: rawActivities, status, error, refresh: refreshActivities } = useFetch<AssignedActivity[]>('/api/admin/operations/assigned-activities', {
+  default: () => [],
+})
+
+const selectableActivities = computed(() => rawActivities.value
+  .filter(activity => showClosedActivities.value || activityGroup(activity) === 'open')
+  .sort((a, b) => (b.moveInStartDate ?? '').localeCompare(a.moveInStartDate ?? '')),
+)
+
+const matchingActivities = computed(() => {
+  const query = keyword.value.trim().toLowerCase()
+  if (!query) return selectableActivities.value
+
+  return selectableActivities.value.filter(activity => [
+    activity.activityName,
+    activity.organizationName,
+    venueText(activity) || '-',
+    `#${activity.id}`,
+  ].some(value => value?.toLowerCase().includes(query)))
+})
+
+const activityFilters = computed(() => {
+  const optionsByStatus = { open: new Map<string, string>(), closed: new Map<string, string>() }
+  for (const activity of matchingActivities.value) {
+    const group = activityGroup(activity)
+    const options = optionsByStatus[group]
+    const key = activitySelectionKey(activity)
+    const organizationName = activity.organizationName?.trim()
+    let label = activity.activityName?.trim() || '未命名活動'
+    if (organizationName) label += `（${organizationName}）`
+    if (group === 'open' && (!organizationName || options.has(key))) {
+      label = organizationName || '未填寫活動單位'
+    }
+    options.set(key, label)
+  }
+
+  return activityGroups
+    .filter(group => group.status === 'open' || showClosedActivities.value)
+    .map(group => ({
+      ...group,
+      options: Array.from(optionsByStatus[group.status], ([key, label]) => ({ key, label })),
+    }))
+})
+
+const selectedActivityCount = computed(() => selectableActivities.value.filter(isActivitySelected).length)
+const allActivitiesSelected = computed(() =>
+  selectedActivityCount.value > 0 && selectedActivityCount.value === selectableActivities.value.length,
+)
+const someActivitiesSelected = computed(() => selectedActivityCount.value > 0 && !allActivitiesSelected.value)
+const activities = computed(() => matchingActivities.value.filter(isActivitySelected))
+const totalPages = computed(() => Math.max(1, Math.ceil(activities.value.length / pageSize)))
+const pagedActivities = computed(() => {
+  const start = (page.value - 1) * pageSize
+  return activities.value.slice(start, start + pageSize)
+})
+
+watch([keyword, showClosedActivities], () => { page.value = 1 }, { flush: 'sync' })
+watch(totalPages, count => { page.value = Math.min(page.value, count) })
+
+const activityStatusLabels: Record<string, string> = {
+  draft: '填寫中',
+  submitted: '審核中',
+  reviewing: '審核中',
+  in_review: '審核中',
+  approved: '已核准',
+  rejected: '已退件',
+  completed: '已結案',
+  business_verified: '業務已審核',
+  venue_verified: '場務已確認',
+  operations_assigned: '已指派維運',
+  assigned: '已指派',
+  in_progress: '處理中',
+  closed: '已結案',
+}
+
+const activityStatusClasses: Record<string, string> = {
+  draft: 'bg-orange-50 text-orange-700 ring-orange-100',
+  submitted: 'bg-amber-50 text-amber-700 ring-amber-100',
+  reviewing: 'bg-amber-50 text-amber-700 ring-amber-100',
+  in_review: 'bg-amber-50 text-amber-700 ring-amber-100',
+  approved: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
+  rejected: 'bg-red-50 text-red-700 ring-red-100',
+  completed: 'bg-gray-100 text-gray-700 ring-gray-200',
+  business_verified: 'bg-sky-50 text-sky-700 ring-sky-100',
+  venue_verified: 'bg-cyan-50 text-cyan-700 ring-cyan-100',
+  operations_assigned: 'bg-teal-50 text-teal-700 ring-teal-100',
+  assigned: 'bg-teal-50 text-teal-700 ring-teal-100',
+  in_progress: 'bg-orange-50 text-orange-700 ring-orange-100',
+  closed: 'bg-gray-100 text-gray-700 ring-gray-200',
+}
+
+function activityGroup(activity: AssignedActivity): ActivityGroup {
+  return activity.applicationStatus === 'closed' ? 'closed' : 'open'
+}
+
+function activitySelectionKey(activity: AssignedActivity) {
+  if (activityGroup(activity) === 'closed') return activity.id
+  return activity.organizationName?.trim() ?? ''
+}
+
+function isOptionSelected(group: ActivityGroup, key: string) {
+  return group === 'closed' ? selectedClosedActivityIds.has(key) : !excludedOpenOrganizations.has(key)
+}
+
+function isActivitySelected(activity: AssignedActivity) {
+  return isOptionSelected(activityGroup(activity), activitySelectionKey(activity))
+}
+
+function setOptionSelected(group: ActivityGroup, key: string, selected: boolean) {
+  const selection = group === 'closed' ? selectedClosedActivityIds : excludedOpenOrganizations
+  if (group === 'closed' ? selected : !selected) selection.add(key)
+  else selection.delete(key)
+}
+
+function toggleActivityOption(group: ActivityGroup, key: string) {
+  setOptionSelected(group, key, !isOptionSelected(group, key))
+  page.value = 1
+}
+
+function toggleAllActivities() {
+  const selected = !allActivitiesSelected.value
+  for (const activity of selectableActivities.value) {
+    setOptionSelected(activityGroup(activity), activitySelectionKey(activity), selected)
+  }
+  page.value = 1
+}
+
+function venueText(activity: AssignedActivity) {
+  const names = getVenueNames(activity.venueIds || [])
+  if (names.length) return names.join('、')
+  return activity.venueName || ''
+}
+
+function assignerText(activity: AssignedActivity) {
+  const assignment = activity.assignments?.find((item) => item.assigner)
+  return assignment?.assigner?.name ? `由 ${assignment.assigner.name} 指派` : ''
+}
+
+function isActivityAssignee(activity: AssignedActivity) {
+  const currentUserId = authStore.userId
+  return Boolean(currentUserId && activity.assignments?.some(assignment => assignment.assignee.id === currentUserId))
+}
+
+function activityStatusLabel(status?: string) {
+  if (!status) return '狀態未定'
+  return activityStatusLabels[status] ?? '狀態未定'
+}
+
+function activityStatusClass(status?: string) {
+  if (!status) return 'bg-gray-50 text-gray-600 ring-gray-100'
+  return activityStatusClasses[status] ?? 'bg-gray-50 text-gray-600 ring-gray-100'
+}
+
+function activityCardClass(activity: AssignedActivity) {
+  if (activity.applicationStatus === 'approved') {
+    return 'border-emerald-400 bg-gradient-to-br from-emerald-50 via-emerald-100/70 to-teal-100/80 ring-1 ring-emerald-200'
+  }
+  if (['reviewing', 'submitted', 'in_review'].includes(activity.applicationStatus || '')) {
+    return 'border-amber-300 bg-gradient-to-br from-amber-50 via-yellow-50/80 to-white ring-1 ring-amber-100'
+  }
+  if (activity.applicationStatus === 'draft') {
+    return 'border-sky-300 bg-gradient-to-br from-sky-50 via-blue-50/70 to-white ring-1 ring-sky-100'
+  }
+
+  return ''
+}
+
+async function toggleActivityApproval(activity: AssignedActivity) {
+  if (approvalPendingActivityId.value) return
+
+  const approved = activity.applicationStatus !== 'approved'
+  approvalPendingActivityId.value = activity.id
+
+  try {
+    await $fetch(`/api/admin/operations/activities/${activity.id}/approval`, {
+      method: 'POST',
+      body: { approved },
+    })
+    await refreshActivities()
+    notificationStore.add(
+      'success',
+      approved ? '案件已審核通過' : '案件已退回審核',
+      approved ? '此申請案的狀態已更新為已核准。' : '此申請案的狀態已更新為審核中。',
+      2500,
+    )
+  } catch (approvalError: any) {
+    if (handleCaseClosureLockedError(approvalError)) return
+
+    notificationStore.add(
+      'error',
+      '狀態更新失敗',
+      approvalError?.data?.message || approvalError?.message || '請稍後再試。',
+    )
+  } finally {
+    approvalPendingActivityId.value = ''
+  }
+}
+
+function mailTemplateAccount(activity: AssignedActivity) {
+  return activity.applicant?.account?.trim() ?? ''
+}
+
+function buildMailTemplate(activity: AssignedActivity, accountValue = mailTemplateAccount(activity), passwordValue = '') {
+  const organizationName = activity.organizationName?.trim() || '活動單位'
+  const account = accountValue.trim()
+  const password = passwordValue.trim()
+  const loginUrl = 'https://songshanculturalpark.space/login'
+
+  return [
+    `親愛的 ${organizationName} 您好：`,
+    '',
+    '以下提供您的系統登入資訊，敬請於OO月OO日前登入並填寫完成：',
+    `帳號：${account}`,
+    `密碼：${password}`,
+    `登入網址：${loginUrl}`,
+    '',
+    '此帳號密碼僅供本次活動申請使用，請妥善保管並自負保密責任。',
+    '若登入或填寫過程中有任何問題，請再與維運承辦人。',
+    '技術會議資訊如下：',
+  ].join('\n')
+}
+
+function fallbackCopyText(text: string) {
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.setAttribute('readonly', '')
+  textarea.style.position = 'fixed'
+  textarea.style.left = '-9999px'
+  textarea.style.top = '0'
+  document.body.appendChild(textarea)
+  textarea.select()
+  document.execCommand('copy')
+  document.body.removeChild(textarea)
+}
+
+function openMailTemplateModal(activity: AssignedActivity) {
+  if (import.meta.server) return
+
+  // 既有密碼無法查詢，開啟時只帶入帳號；密碼需按「重置密碼」產生後才會出現在預覽
+  mailTemplateModalActivity.value = activity
+  mailTemplateAccountValue.value = mailTemplateAccount(activity)
+  mailTemplatePasswordValue.value = ''
+  mailTemplateError.value = ''
+  copiedTemplateActivityId.value = ''
+}
+
+function closeMailTemplateModal(force = false) {
+  if (mailTemplateBusy.value && !force) return
+
+  mailTemplateModalActivity.value = null
+  mailTemplateAccountValue.value = ''
+  mailTemplatePasswordValue.value = ''
+  mailTemplateError.value = ''
+}
+
+async function resetApplicantPassword() {
+  if (import.meta.server || !canResetApplicantPassword.value || !mailTemplateModalActivity.value) return
+
+  const activity = mailTemplateModalActivity.value
+  mailTemplateResetting.value = true
+  mailTemplateError.value = ''
+
+  try {
+    const response = await $fetch<ApplicantCredentialsResponse>(
+      `/api/admin/venue-ops/activities/${activity.id}/applicant-password`,
+      {
+        method: 'POST',
+        body: {},
+      },
+    )
+
+    if (mailTemplateModalActivity.value?.id !== activity.id) return
+
+    mailTemplateAccountValue.value = response.credentials.account
+    mailTemplatePasswordValue.value = response.credentials.password ?? ''
+    notificationStore.add('success', '密碼已重置', '信件預覽已更新為新密碼，請立即複製；關閉視窗後無法再次查看。', 4000)
+    await refreshActivities()
+  } catch (error: any) {
+    mailTemplateError.value = inlineApiErrorMessage(error, '目前無法重置活動單位密碼，請稍後再試。')
+    notificationStore.add('error', '重置失敗', mailTemplateError.value)
+  } finally {
+    mailTemplateResetting.value = false
+  }
+}
+
+async function copyMailTemplate() {
+  if (import.meta.server || !canCopyMailTemplate.value || !mailTemplateModalActivity.value) return
+
+  const activity = mailTemplateModalActivity.value
+  mailTemplateCopying.value = true
+  mailTemplateError.value = ''
+
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(mailTemplatePreview.value)
+    } else {
+      fallbackCopyText(mailTemplatePreview.value)
+    }
+
+    copiedTemplateActivityId.value = activity.id
+    notificationStore.add('success', '信件模板已複製', '可直接貼到 email 內文。', 2500)
+    closeMailTemplateModal(true)
+    window.setTimeout(() => {
+      copiedTemplateActivityId.value = ''
+    }, 2500)
+  } catch (error: any) {
+    mailTemplateError.value = error?.data?.message || error?.message || '複製信件模板失敗，請稍後再試。'
+    notificationStore.add('error', '複製失敗', mailTemplateError.value)
+  } finally {
+    mailTemplateCopying.value = false
+  }
+}
+
+</script>
+
+<template>
+  <div class="space-y-6">
+    <div>
+      <div class="flex flex-wrap items-center gap-3">
+        <h1 class="text-2xl font-semibold text-gray-900">被指派活動</h1>
+        <span class="inline-flex items-center gap-1 rounded-full bg-teal-50 px-3 py-1 text-sm font-semibold text-teal-700 ring-1 ring-teal-100">
+          <LucideCalendarCheck class="h-4 w-4" />
+          {{ selectableActivities.length }}
+        </span>
+      </div>
+      <p class="mt-1 text-sm text-gray-500">查看自己所有被指派的活動資料</p>
+    </div>
+
+    <div class="space-y-4 rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-center">
+        <div class="relative flex-1">
+          <LucideSearch aria-hidden="true" class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-gray-400" />
+          <input
+            v-model="keyword"
+            type="search"
+            aria-label="搜尋活動名稱、活動單位、場地或案件編號"
+            placeholder="搜尋活動名稱、活動單位、場地或案件編號"
+            class="w-full rounded-lg border border-gray-200 py-2 pr-3 pl-9 text-sm text-gray-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-100"
+          >
+        </div>
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="inline-flex w-fit cursor-pointer items-center gap-2 text-sm text-gray-700">
+            <input
+              v-model="showClosedActivities"
+              type="checkbox"
+              class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+            >
+            顯示已結案案件
+          </label>
+          <label
+            class="flex w-fit cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors"
+            :class="allActivitiesSelected
+              ? 'border-teal-500 bg-teal-50 text-teal-700'
+              : 'border-gray-200 text-gray-600 hover:border-gray-300'"
+          >
+            <input
+              type="checkbox"
+              :checked="allActivitiesSelected"
+              :indeterminate="someActivitiesSelected"
+              :disabled="selectableActivities.length === 0"
+              class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+              @change="toggleAllActivities"
+            >
+            全選
+          </label>
+        </div>
+      </div>
+
+      <fieldset v-for="group in activityFilters" :key="group.status" class="space-y-2">
+        <legend class="text-sm font-medium text-gray-700">{{ group.label }}</legend>
+
+        <div v-if="group.options.length" class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <label
+            v-for="option in group.options"
+            :key="option.key"
+            class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors"
+            :class="isOptionSelected(group.status, option.key)
+              ? 'border-teal-500 bg-teal-50 text-teal-700'
+              : 'border-gray-200 hover:border-gray-300'"
+          >
+            <input
+              type="checkbox"
+              :value="option.key"
+              :checked="isOptionSelected(group.status, option.key)"
+              class="rounded border-gray-300 text-teal-600 focus:ring-teal-500"
+              @change="toggleActivityOption(group.status, option.key)"
+            >
+            {{ option.label }}
+          </label>
+        </div>
+        <p v-else class="text-sm text-gray-500">目前沒有符合條件的活動</p>
+      </fieldset>
+    </div>
+
+    <div class="flex items-center justify-between">
+      <h2 class="text-lg font-semibold text-gray-900">活動清單</h2>
+      <span class="text-sm text-gray-500">共 {{ activities.length }} 件</span>
+    </div>
+
+    <p v-if="error" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+      活動資料載入失敗
+    </p>
+
+    <div v-if="status === 'pending'" class="flex justify-center py-12">
+      <LucideLoader2 class="h-8 w-8 animate-spin text-teal-700" />
+    </div>
+
+    <div v-else-if="pagedActivities.length" class="space-y-4">
+      <div
+        v-for="activity in pagedActivities"
+        :key="activity.id"
+        class="rounded-lg border border-gray-200 bg-white shadow-sm"
+        :class="activityCardClass(activity)"
+      >
+        <div class="border-b border-gray-100 p-5">
+          <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-start gap-2">
+                <h3 class="font-semibold leading-6 text-gray-900">{{ activity.activityName || '未命名活動' }}</h3>
+                <div class="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-2">
+                  <span
+                    class="inline-flex rounded-md px-2.5 py-1 text-xs font-semibold whitespace-nowrap ring-1"
+                    :class="activityCaseProgressClass(activity.caseProgress)"
+                    :title="activity.caseProgress?.description"
+                  >
+                    {{ activityCaseProgressLabel(activity.caseProgress) }}
+                  </span>
+                  <AssignedActivityHandoverStatus :activity-id="activity.id" :venue-label="venueText(activity)" />
+                </div>
+              </div>
+              <p class="mt-1 text-sm text-gray-500">{{ activity.organizationName || '-' }}</p>
+            </div>
+            <div class="flex flex-col items-start gap-1 sm:items-end">
+              <span class="inline-flex w-fit rounded-md bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
+                #{{ activity.id }}
+              </span>
+              <span v-if="assignerText(activity)" class="text-xs text-gray-500">
+                {{ assignerText(activity) }}
+              </span>
+              <div class="mt-2 flex flex-wrap justify-start gap-2 sm:justify-end">
+                <button
+                  v-if="isActivityAssignee(activity) && (activity.caseProgress?.applicantSubmitted || activity.applicationStatus === 'approved')"
+                  type="button"
+                  class="inline-flex items-center gap-1.5 rounded-md border px-3 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                  :class="activity.applicationStatus === 'approved'
+                    ? 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'
+                    : 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'"
+                  :disabled="approvalPendingActivityId !== '' || (!activity.caseProgress?.applicantSubmitted && activity.applicationStatus !== 'approved')"
+                  @click="toggleActivityApproval(activity)"
+                >
+                  <LucideLoader2 v-if="approvalPendingActivityId === activity.id" class="h-4 w-4 animate-spin" />
+                  <LucideUndo2 v-else-if="activity.applicationStatus === 'approved'" class="h-4 w-4" />
+                  <LucideBadgeCheck v-else class="h-4 w-4" />
+                  {{ activity.applicationStatus === 'approved' ? '退回審核' : '審核通過' }}
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1.5 rounded-md border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:border-teal-300 hover:bg-teal-50 hover:text-teal-700"
+                  @click="openMailTemplateModal(activity)"
+                >
+                  <LucideCheck v-if="copiedTemplateActivityId === activity.id" class="h-4 w-4 text-teal-600" />
+                  <LucideMail v-else class="h-4 w-4" />
+                  信件模板
+                </button>
+                <NuxtLink
+                  :to="`/admin/operations/${activity.id}`"
+                  class="inline-flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white hover:bg-teal-800"
+                >
+                  <LucideExternalLink class="h-4 w-4" />
+                  查看詳情
+                </NuxtLink>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <span class="text-xs text-gray-400">進場日期</span>
+            <p class="text-sm font-medium text-gray-700">{{ activity.moveInStartDate || '-' }} ~ {{ activity.moveInEndDate || '-' }}{{ parkClosureDateSuffix(activity.moveInStartDate, activity.moveInEndDate) }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">活動日期</span>
+            <p class="text-sm font-medium text-gray-700">{{ activity.activityStartDate || '-' }} ~ {{ activity.activityEndDate || '-' }}{{ parkClosureDateSuffix(activity.activityStartDate, activity.activityEndDate) }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">撤場日期</span>
+            <p class="text-sm font-medium text-gray-700">{{ activity.moveOutStartDate || '-' }} ~ {{ activity.moveOutEndDate || '-' }}{{ parkClosureDateSuffix(activity.moveOutStartDate, activity.moveOutEndDate) }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">主要聯絡人</span>
+            <p class="text-sm font-medium text-gray-700">{{ activityContactText(activity, 'name') }}</p>
+          </div>
+          <div>
+            <span class="text-xs text-gray-400">聯絡電話</span>
+            <p class="text-sm font-medium text-gray-700">{{ activityContactText(activity, 'phone') }}</p>
+          </div>
+        </div>
+
+      </div>
+
+      <ActivityUnitsPagination
+        :page="page"
+        :total-pages="totalPages"
+        aria-label="被指派活動分頁"
+        @change="page = $event"
+      />
+    </div>
+
+    <div v-else class="rounded-lg border-2 border-dashed border-gray-200 p-12 text-center">
+      <LucideCalendarX class="mx-auto h-12 w-12 text-gray-300" />
+      <p class="mt-4 text-gray-500">目前沒有符合篩選條件的被指派活動</p>
+    </div>
+
+    <Teleport to="body">
+      <Transition name="modal-fade">
+        <div
+          v-if="mailTemplateModalActivity"
+          class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 py-6"
+          @click.self="closeMailTemplateModal"
+        >
+          <div class="modal-panel max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white shadow-2xl ring-1 ring-black/5">
+            <div class="border-b border-gray-100 px-6 py-5">
+              <div class="flex items-start justify-between gap-4">
+                <div>
+                  <div class="inline-flex items-center gap-2 rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-700 ring-1 ring-teal-100">
+                    <LucideMailCheck class="h-3.5 w-3.5" />
+                    信件模板
+                  </div>
+                  <h2 class="mt-3 text-xl font-semibold text-gray-950">
+                    {{ mailTemplateModalActivity.activityName || '未命名活動' }}
+                  </h2>
+                  <p class="mt-1 text-sm text-gray-500">
+                    {{ mailTemplateModalActivity.organizationName || '活動單位' }}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="rounded-md p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
+                  @click="closeMailTemplateModal"
+                >
+                  <LucideX class="h-5 w-5" />
+                </button>
+              </div>
+            </div>
+
+            <div class="px-6 py-5">
+              <div class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm">
+                <div class="flex items-center justify-between border-b border-gray-100 bg-white px-4 py-3">
+                  <div>
+                    <p class="text-sm font-semibold text-gray-900">信件預覽</p>
+                  </div>
+                </div>
+                <textarea
+                  :value="mailTemplatePreview"
+                  readonly
+                  rows="12"
+                  class="block w-full resize-none border-0 bg-slate-50 px-4 py-4 text-sm leading-7 text-gray-800 focus:outline-none focus:ring-0"
+                />
+              </div>
+
+              <div class="mt-3 space-y-2">
+                <div v-if="!hasMailTemplateCredential && !mailTemplateError" class="flex items-start gap-2 rounded-md border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  <LucideAlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+                  <p>系統不保存可還原的密碼，無法顯示目前密碼。請按「重置密碼」產生新密碼後再複製信件；重置後原密碼立即失效，新密碼只會在此視窗顯示這一次。</p>
+                </div>
+                <div v-else-if="hasMailTemplateCredential" class="flex items-start gap-2 rounded-md border border-teal-100 bg-teal-50 px-3 py-2 text-sm text-teal-800">
+                  <LucideAlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+                  <p>這是剛重置的新密碼，關閉視窗後無法再次查看，請先複製信件。</p>
+                </div>
+                <p v-if="mailTemplateError" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                  {{ mailTemplateError }}
+                </p>
+              </div>
+            </div>
+
+            <div class="flex flex-col-reverse gap-2 border-t border-gray-100 px-6 py-4 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                class="rounded-md border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                :disabled="mailTemplateBusy"
+                @click="closeMailTemplateModal"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center justify-center gap-2 rounded-md border border-amber-300 bg-white px-4 py-2 text-sm font-medium text-amber-800 shadow-sm hover:bg-amber-50 disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="!canResetApplicantPassword"
+                @click="resetApplicantPassword"
+              >
+                <LucideLoader2 v-if="mailTemplateResetting" class="h-4 w-4 animate-spin" />
+                <LucideRefreshCw v-else class="h-4 w-4" />
+                {{ mailTemplateResetting ? '重置中' : '重置密碼' }}
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center justify-center gap-2 rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+                :disabled="!canCopyMailTemplate"
+                @click="copyMailTemplate"
+              >
+                <LucideLoader2 v-if="mailTemplateCopying" class="h-4 w-4 animate-spin" />
+                <LucideCopy v-else class="h-4 w-4" />
+                {{ mailTemplateCopying ? '複製中' : '複製模板' }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
+
+  </div>
+</template>

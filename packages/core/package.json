@@ -1,0 +1,22 @@
+{
+  "name": "@vms/core",
+  "type": "module",
+  "private": true,
+  "description": "Server-side code shared by the API and the scheduler: database, Blob storage, locks. Consumed as TypeScript source.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "db:pull": "drizzle-kit pull && node scripts/move-generated-schema.ts",
+    "test": "node --env-file-if-exists=.env --test \"tests/*.test.ts\""
+  },
+  "dependencies": {
+    "@azure/identity": "^4.14.1",
+    "@azure/storage-blob": "^12.34.0",
+    "drizzle-orm": "^0.45.4",
+    "mysql2": "^3.27.0"
+  },
+  "devDependencies": {
+    "drizzle-kit": "^0.31.11"
+  }
+}

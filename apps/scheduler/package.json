@@ -1,0 +1,14 @@
+{
+  "name": "@vms/scheduler",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --watch src/index.ts",
+    "start": "node src/index.ts",
+    "job": "node --env-file-if-exists=.env src/run-job.ts"
+  },
+  "dependencies": {
+    "@vms/core": "*",
+    "croner": "^11.2.0"
+  }
+}

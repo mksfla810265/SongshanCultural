@@ -1,13 +1,53 @@
 {
-    "script": "./.output/server/index.mjs",
-    "node_args": "--max_old_space_size=1024",
-    "max_memory_restart": "512M",
-    "vizion": true,
-    "watch": [".output"],
-    "watch_options": {
-        "followSymlinks": true
-    },
-    "port": 11000,
-    "exec_mode": "cluster",
-    "name": "vms-nuxt-app"
+    "apps": [
+        {
+            "name": "vms-web",
+            "cwd": "./apps/web",
+            "script": "./.output/server/index.mjs",
+            "node_args": "--max_old_space_size=1024 --env-file-if-exists=.env",
+            "max_memory_restart": "512M",
+            "exec_mode": "cluster",
+            "vizion": true,
+            "watch": [".output"],
+            "watch_options": {
+                "followSymlinks": true
+            },
+            "env": {
+                "PORT": "11000",
+                "NUXT_API_ORIGIN": "http://127.0.0.1:11001"
+            }
+        },
+        {
+            "name": "vms-api",
+            "cwd": "./apps/api",
+            "script": "./.output/server/index.mjs",
+            "node_args": "--max_old_space_size=1024 --env-file-if-exists=.env",
+            "max_memory_restart": "512M",
+            "exec_mode": "cluster",
+            "vizion": true,
+            "watch": [".output"],
+            "watch_options": {
+                "followSymlinks": true
+            },
+            "env": {
+                "PORT": "11001"
+            }
+        },
+        {
+            "name": "vms-scheduler",
+            "cwd": "./apps/scheduler",
+            "script": "./src/index.ts",
+            "interpreter": "node",
+            "node_args": "--env-file-if-exists=.env",
+            "exec_mode": "fork",
+            "instances": 1,
+            "shutdown_with_message": true,
+            "kill_timeout": 30000,
+            "vizion": true,
+            "watch": ["src", "../../packages/core/src"],
+            "watch_options": {
+                "followSymlinks": true
+            }
+        }
+    ]
 }

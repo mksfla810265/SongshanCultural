@@ -22,3 +22,6 @@ logs
 .env
 .env.*
 !.env.example
+
+# Local Blob emulator data (npm run blob:dev)
+.azurite
