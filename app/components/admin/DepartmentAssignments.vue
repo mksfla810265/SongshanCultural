@@ -79,13 +79,7 @@ const staffSearch = ref('')
 const savingId = ref<string | null>(null)
 const errorMessage = ref('')
 const modalPanel = ref<HTMLElement | null>(null)
-const credentialUnlockItem = ref<AssignmentItem | null>(null)
-const personnelPassword = ref('')
-const credentialUnlockingId = ref<string | null>(null)
-const credentialErrorMessage = ref('')
-const credentialPasswordInput = ref<HTMLInputElement | null>(null)
-const revealedApplicantPasswords = reactive<Record<string, string>>({})
-const copiedCredentialKey = ref('')
+const copiedAccountItemId = ref('')
 
 const operationsStaff = computed(() => (staff.value || []).filter((person) => {
   const roles = person.roles?.length ? person.roles : [person.role]
@@ -292,26 +286,6 @@ function keepCurrentAssignment() {
   modalAssigneeId.value = assignedPerson(activeAssignment.value)?.id || ''
 }
 
-function openCredentialUnlockModal(item: AssignmentItem) {
-  credentialUnlockItem.value = item
-  personnelPassword.value = ''
-  credentialErrorMessage.value = ''
-
-  nextTick(() => credentialPasswordInput.value?.focus())
-}
-
-function closeCredentialUnlockModal(force = false) {
-  if (credentialUnlockingId.value && !force) return
-
-  credentialUnlockItem.value = null
-  personnelPassword.value = ''
-  credentialErrorMessage.value = ''
-}
-
-function hideApplicantPassword(applicationId: string) {
-  delete revealedApplicantPasswords[applicationId]
-}
-
 function fallbackCopyCredential(text: string) {
   const textarea = document.createElement('textarea')
   textarea.value = text
@@ -325,56 +299,27 @@ function fallbackCopyCredential(text: string) {
   document.body.removeChild(textarea)
 }
 
-async function copyApplicantCredential(item: AssignmentItem, field: 'account' | 'password') {
+// 活動單位密碼在後端只以雜湊保存，無法查詢或顯示；這裡只提供帳號複製。
+async function copyApplicantAccount(item: AssignmentItem) {
   if (import.meta.server) return
 
-  const value = field === 'account'
-    ? item.applicant?.account
-    : revealedApplicantPasswords[item.id]
-  if (!value) return
-
-  const key = `${item.id}:${field}`
-  const label = field === 'account' ? '帳號' : '密碼'
+  const account = item.applicant?.account
+  if (!account) return
 
   try {
     if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(value)
+      await navigator.clipboard.writeText(account)
     } else {
-      fallbackCopyCredential(value)
+      fallbackCopyCredential(account)
     }
 
-    copiedCredentialKey.value = key
-    notificationStore.add('success', `${label}已複製`, `活動單位${label}已複製到剪貼簿。`, 2000)
+    copiedAccountItemId.value = item.id
+    notificationStore.add('success', '帳號已複製', '活動單位帳號已複製到剪貼簿。', 2000)
     window.setTimeout(() => {
-      if (copiedCredentialKey.value === key) copiedCredentialKey.value = ''
+      if (copiedAccountItemId.value === item.id) copiedAccountItemId.value = ''
     }, 2000)
   } catch {
-    notificationStore.add('error', '複製失敗', `無法複製活動單位${label}，請稍後再試。`)
-  }
-}
-
-async function unlockApplicantCredentials() {
-  const item = credentialUnlockItem.value
-  if (!item || !personnelPassword.value) return
-
-  credentialUnlockingId.value = item.id
-  credentialErrorMessage.value = ''
-
-  try {
-    const response = await $fetch<{ credentials: { account: string, password: string } }>(
-      `/api/admin/assignments/${item.id}/applicant-credentials`,
-      {
-        method: 'POST',
-        body: { password: personnelPassword.value },
-      },
-    )
-
-    revealedApplicantPasswords[item.id] = response.credentials.password
-    closeCredentialUnlockModal(true)
-  } catch (error: any) {
-    credentialErrorMessage.value = inlineApiErrorMessage(error, '密碼解鎖失敗')
-  } finally {
-    credentialUnlockingId.value = null
+    notificationStore.add('error', '複製失敗', '無法複製活動單位帳號，請稍後再試。')
   }
 }
 
@@ -573,50 +518,24 @@ async function saveAssignment() {
                     v-if="item.applicant.account"
                     type="button"
                     class="shrink-0 rounded p-1 transition"
-                    :class="copiedCredentialKey === `${item.id}:account` ? 'bg-teal-50 text-teal-700' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700'"
-                    :aria-label="copiedCredentialKey === `${item.id}:account` ? '活動單位帳號已複製' : '複製活動單位帳號'"
-                    :title="copiedCredentialKey === `${item.id}:account` ? '已複製' : '複製帳號'"
-                    @click="copyApplicantCredential(item, 'account')"
+                    :class="copiedAccountItemId === item.id ? 'bg-teal-50 text-teal-700' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700'"
+                    :aria-label="copiedAccountItemId === item.id ? '活動單位帳號已複製' : '複製活動單位帳號'"
+                    :title="copiedAccountItemId === item.id ? '已複製' : '複製帳號'"
+                    @click="copyApplicantAccount(item)"
                   >
-                    <LucideCheck v-if="copiedCredentialKey === `${item.id}:account`" class="h-3.5 w-3.5" />
+                    <LucideCheck v-if="copiedAccountItemId === item.id" class="h-3.5 w-3.5" />
                     <LucideCopy v-else class="h-3.5 w-3.5" />
                   </button>
                 </p>
                 <div class="flex min-w-0 items-center gap-1.5">
                   <span class="shrink-0 text-gray-400">密碼</span>
-                  <template v-if="revealedApplicantPasswords[item.id]">
-                    <span class="min-w-0 break-all font-mono text-gray-700">{{ revealedApplicantPasswords[item.id] }}</span>
-                    <button
-                      type="button"
-                      class="shrink-0 rounded p-1 transition"
-                      :class="copiedCredentialKey === `${item.id}:password` ? 'bg-teal-50 text-teal-700' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700'"
-                      :aria-label="copiedCredentialKey === `${item.id}:password` ? '活動單位密碼已複製' : '複製活動單位密碼'"
-                      :title="copiedCredentialKey === `${item.id}:password` ? '已複製' : '複製密碼'"
-                      @click="copyApplicantCredential(item, 'password')"
-                    >
-                      <LucideCheck v-if="copiedCredentialKey === `${item.id}:password`" class="h-3.5 w-3.5" />
-                      <LucideCopy v-else class="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      class="shrink-0 rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                      :aria-label="`隱藏 ${item.organizationName || '活動單位'}的密碼`"
-                      title="隱藏密碼"
-                      @click="hideApplicantPassword(item.id)"
-                    >
-                      <LucideEyeOff class="h-3.5 w-3.5" />
-                    </button>
-                  </template>
-                  <template v-else-if="item.applicant.passwordConfigured">
-                    <span class="font-mono tracking-wider text-gray-400">••••••••</span>
-                    <button
-                      type="button"
-                      class="shrink-0 rounded px-1.5 py-1 font-medium text-teal-700 hover:bg-teal-50 hover:text-teal-800"
-                      @click="openCredentialUnlockModal(item)"
-                    >
-                      解鎖
-                    </button>
-                  </template>
+                  <span
+                    v-if="item.applicant.passwordConfigured"
+                    class="text-gray-500"
+                    title="密碼以雜湊保存，無法顯示。需要提供給活動單位時，請由承辦人在「信件模板」重置密碼。"
+                  >
+                    已設定（無法顯示）
+                  </span>
                   <span v-else class="text-amber-600">尚未設定</span>
                 </div>
               </div>
@@ -773,88 +692,6 @@ async function saveAssignment() {
               </div>
             </div>
           </section>
-        </div>
-      </Transition>
-
-      <Transition name="modal-fade">
-        <div
-          v-if="credentialUnlockItem"
-          class="fixed inset-0 z-[70] flex items-center justify-center bg-gray-950/60 p-4 sm:p-6"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="credential-unlock-modal-title"
-          @click.self="closeCredentialUnlockModal()"
-          @keydown.esc="closeCredentialUnlockModal()"
-        >
-          <form
-            class="modal-panel w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-black/5"
-            tabindex="-1"
-            @submit.prevent="unlockApplicantCredentials"
-          >
-            <div class="flex items-start justify-between gap-4 border-b border-gray-100 px-5 py-4 sm:px-6">
-              <div class="flex min-w-0 items-start gap-3">
-                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
-                  <LucideLockKeyhole class="h-5 w-5" />
-                </span>
-                <div class="min-w-0">
-                  <h2 id="credential-unlock-modal-title" class="text-lg font-semibold text-gray-900">解鎖活動單位密碼</h2>
-                  <p class="mt-0.5 truncate text-sm text-gray-500">
-                    {{ credentialUnlockItem.organizationName || credentialUnlockItem.activityName || '活動單位' }}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                :disabled="!!credentialUnlockingId"
-                class="shrink-0 rounded-lg p-2 text-gray-400 hover:bg-gray-100 hover:text-gray-600 disabled:opacity-50"
-                aria-label="關閉密碼解鎖視窗"
-                @click="closeCredentialUnlockModal()"
-              >
-                <LucideX class="h-5 w-5" />
-              </button>
-            </div>
-
-            <div class="px-5 py-5 sm:px-6">
-              <p class="text-sm leading-6 text-gray-600">
-                請輸入您目前登入的管理員或維運管理人員密碼，以查看活動單位密碼。
-              </p>
-              <label class="mt-4 block">
-                <span class="mb-1.5 block text-sm font-medium text-gray-700">人員密碼</span>
-                <input
-                  ref="credentialPasswordInput"
-                  v-model="personnelPassword"
-                  required
-                  type="password"
-                  autocomplete="current-password"
-                  class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-700 outline-none transition focus:border-teal-600 focus:ring-2 focus:ring-teal-100"
-                  placeholder="請輸入目前登入帳號的密碼"
-                >
-              </label>
-              <p v-if="credentialErrorMessage" class="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-                {{ credentialErrorMessage }}
-              </p>
-            </div>
-
-            <div class="flex flex-col-reverse gap-2 border-t border-gray-100 bg-gray-50 px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
-              <button
-                type="button"
-                :disabled="!!credentialUnlockingId"
-                class="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-                @click="closeCredentialUnlockModal()"
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                :disabled="!personnelPassword || !!credentialUnlockingId"
-                class="inline-flex min-w-[104px] items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
-              >
-                <LucideLoader2 v-if="credentialUnlockingId" class="h-4 w-4 animate-spin" />
-                <LucideKeyRound v-else class="h-4 w-4" />
-                {{ credentialUnlockingId ? '驗證中' : '解鎖' }}
-              </button>
-            </div>
-          </form>
         </div>
       </Transition>
 

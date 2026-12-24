@@ -3,8 +3,8 @@ import { requireEventRoles } from '~~/server/utils/authorization'
 import { proxyToBackend } from '~~/server/utils/proxy'
 import { PERMISSION_MAP } from '~~/shared/constants/roles'
 
-export default defineEventHandler((event) => {
-  requireEventRoles(event, PERMISSION_MAP['operations:approve'])
+export default defineEventHandler(async (event) => {
+  await requireEventRoles(event, PERMISSION_MAP['operations:approve'])
   const activityId = getRouterParam(event, 'activityId') || ''
   if (!/^\d+$/.test(activityId)) throw createError({ statusCode: 404 })
 

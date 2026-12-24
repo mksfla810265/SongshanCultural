@@ -9,6 +9,40 @@ const activitySearchPaths = [
   ['/admin/activity-search', ACTIVITY_SEARCH_PATHS.admin],
 ] as const
 
+// Sent with every response. /api/** overrides the framing rule below.
+const baseSecurityHeaders = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+}
+
+// Page policy, production builds only (the dev server relies on inline module
+// scripts and a websocket on another port). Nuxt's own bootstrap script is
+// inline, so 'unsafe-inline' stays in script-src; script-src-attr closes the
+// part of it that injected markup would use (onerror=, onclick=, ...).
+// 'wasm-unsafe-eval' permits WebAssembly only (zip.js ships a wasm codec for
+// the case-closure archive); JavaScript eval stays blocked.
+// img-src / frame-src allow any http(s) origin because uploaded files are
+// still opened straight from the backend's storage URL.
+const pageContentSecurityPolicy = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+  "script-src-attr 'none'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https: http:",
+  "font-src 'self' data:",
+  "connect-src 'self' blob: data:",
+  "frame-src 'self' blob: https: http:",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join('; ')
+
+// API responses are data, never documents.
+const apiContentSecurityPolicy = "default-src 'none'; frame-ancestors 'none'"
+
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
@@ -53,7 +87,6 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     apiBaseUrl: process.env.API_BASE_URL || 'http://127.0.0.1:8000/api',
-    sessionSecret: process.env.SESSION_SECRET || 'dev-secret-change-in-production',
     public: {
       appName: '松山文創園區場地管理系統',
       idleTimeoutMs: 3600000, // 1 hour
@@ -67,11 +100,26 @@ export default defineNuxtConfig({
 
   nitro: {
     routeRules: {
+      '/**': {
+        headers: baseSecurityHeaders,
+      },
       '/api/**': {
         headers: {
-          'X-Content-Type-Options': 'nosniff',
+          ...baseSecurityHeaders,
           'X-Frame-Options': 'DENY',
-          'Referrer-Policy': 'strict-origin-when-cross-origin',
+        },
+      },
+    },
+  },
+
+  $production: {
+    nitro: {
+      routeRules: {
+        '/**': {
+          headers: { 'Content-Security-Policy': pageContentSecurityPolicy },
+        },
+        '/api/**': {
+          headers: { 'Content-Security-Policy': apiContentSecurityPolicy },
         },
       },
     },

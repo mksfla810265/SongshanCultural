@@ -7,6 +7,7 @@ import {
 } from 'h3'
 import { useRuntimeConfig } from '#imports'
 import { getVmsSession } from './session'
+import { resolveBackendUrl, resolveClientIp, sanitizeBackendError } from './requestGuards'
 
 interface ProxyOptions {
   /** Override the HTTP method */
@@ -22,73 +23,85 @@ interface ProxyOptions {
 }
 
 /**
- * Proxy a request to the backend API.
- * Forwards method, headers, body, and attaches auth + tracing headers.
+ * The only browser headers passed on to the backend. Everything else is either
+ * rebuilt here (authorization, tracing, client address) or dropped, so a caller
+ * cannot hand the backend headers it would treat as coming from this server
+ * (X-User-Id, X-Forwarded-*, X-HTTP-Method-Override, Authorization, ...).
  */
-export async function proxyToBackend(
-  event: H3Event,
-  path: string,
-  options: ProxyOptions = {},
-) {
-  const config = useRuntimeConfig()
-  const apiBaseUrl = (config.apiBaseUrl as string).replace(/\/+$/, '')
-  const url = `${apiBaseUrl}${path}`
+const FORWARDED_REQUEST_HEADERS = ['accept', 'accept-language', 'user-agent'] as const
 
-  // Determine HTTP method
-  const method = options.method ?? event.method
-
-  // Build forwarded headers (strip hop-by-hop headers)
+function buildBackendHeaders(event: H3Event, options: ProxyOptions) {
   const incomingHeaders = getRequestHeaders(event)
-  const forwardedHeaders: Record<string, string> = {}
-  const skipHeaders = new Set([
-    'host',
-    'connection',
-    'keep-alive',
-    'transfer-encoding',
-    'te',
-    'upgrade',
-    'proxy-authorization',
-    'proxy-connection',
-    'cookie',
-    // The body is re-serialized by ofetch/undici below, so content-type
-    // (boundary) and content-length must NOT be copied from the incoming
-    // request — otherwise multipart uploads arrive with a boundary that
-    // no longer matches the actual body and PHP sees an empty $_FILES.
-    'content-type',
-    'content-length',
-    // Undici rejects forwarded Expect headers. The backend request body is
-    // already buffered and re-serialized here, so the original expectation
-    // no longer applies to the proxied request.
-    'expect',
-  ])
-  for (const [key, value] of Object.entries(incomingHeaders)) {
-    if (!skipHeaders.has(key.toLowerCase()) && value) {
-      forwardedHeaders[key] = Array.isArray(value) ? value.join(', ') : value
-    }
+  const headers: Record<string, string> = {}
+
+  for (const name of FORWARDED_REQUEST_HEADERS) {
+    const value = incomingHeaders[name]
+    if (value) headers[name] = value
   }
 
   // Attach authorization from session
   if (!options.skipAuth) {
     const token = getVmsSession(event)
     if (token) {
-      forwardedHeaders['Authorization'] = `Bearer ${token}`
+      headers['Authorization'] = `Bearer ${token}`
     }
   }
 
-  // Tracing headers
-  forwardedHeaders['X-Request-Id'] = crypto.randomUUID()
-  if (event.context.user?.id) {
-    forwardedHeaders['X-User-Id'] = String(event.context.user.id)
+  // Tracing headers. X-User-Id is the subject claimed by the session token and
+  // is only meaningful to the backend once it has verified that same token.
+  headers['X-Request-Id'] = crypto.randomUUID()
+  if (event.context.claimedUserId) {
+    headers['X-User-Id'] = String(event.context.claimedUserId)
+  }
+
+  const clientIp = resolveClientIp(
+    event.node.req.socket?.remoteAddress,
+    incomingHeaders['x-forwarded-for'],
+  )
+  if (clientIp) {
+    headers['X-Forwarded-For'] = clientIp
   }
 
   // Merge caller-supplied headers
   if (options.headers) {
-    Object.assign(forwardedHeaders, options.headers)
+    Object.assign(headers, options.headers)
   }
+
+  return headers
+}
+
+/** Builds the H3 error returned to the browser for a backend error response. */
+export function toBackendError(status: number, payload: unknown) {
+  const { message, data } = sanitizeBackendError(status, payload)
+  return createError({ statusCode: status, message, data })
+}
+
+/**
+ * Send a request to the backend API and return the raw response, whatever its
+ * status. Attaches auth + tracing headers; throws only when the path is not a
+ * valid backend path (400) or the backend cannot be reached (502).
+ */
+export async function sendToBackend(
+  event: H3Event,
+  path: string,
+  options: ProxyOptions = {},
+) {
+  const config = useRuntimeConfig()
+  const url = resolveBackendUrl(config.apiBaseUrl as string, path)
+  if (!url) {
+    throw createError({ statusCode: 400, message: 'Bad request path.' })
+  }
+
+  // Determine HTTP method
+  const method = options.method ?? event.method
+  const headers = buildBackendHeaders(event, options)
 
   // Read a request body only when the incoming request actually has one.
   // Calling readBody() for a truly empty POST can yield a null-prototype
   // sentinel that Undici cannot serialize, masking the backend 423 as 502.
+  // The body is re-serialized by ofetch/undici, which also sets the matching
+  // content-type (multipart boundary included) and content-length.
+  const incomingHeaders = getRequestHeaders(event)
   let body: unknown = options.body
   const incomingContentLength = Number(incomingHeaders['content-length'] ?? 0)
   const incomingHasBody = incomingContentLength > 0 || Boolean(incomingHeaders['transfer-encoding'])
@@ -108,51 +121,15 @@ export async function proxyToBackend(
   const query = options.query ?? (method.toUpperCase() === 'GET' ? getQuery(event) : undefined)
 
   try {
-    const response = await $fetch.raw(url, {
+    return await $fetch.raw(url, {
       method: method as any,
-      headers: forwardedHeaders,
+      headers,
       body: body ?? undefined,
       query,
-      // Do not throw on non-2xx so we can forward the status
+      // Do not throw on non-2xx so the caller can forward the status
       ignoreResponseError: true,
     })
-
-    const status = response.status
-
-    // Forward relevant response headers
-    const responseHeaders = response.headers
-    const headersToForward = [
-      'content-type',
-      'cache-control',
-      'x-total-count',
-      'x-page',
-      'x-per-page',
-      'x-request-id',
-    ]
-    for (const name of headersToForward) {
-      const val = responseHeaders.get(name)
-      if (val) {
-        event.node.res.setHeader(name, val)
-      }
-    }
-
-    // If the backend returned an error status, throw a Nitro error
-    if (status >= 400) {
-      const data = response._data
-      throw createError({
-        statusCode: status,
-        message: (data as any)?.message || `Backend responded with ${status}`,
-        data,
-      })
-    }
-
-    return response._data
   } catch (err: any) {
-    // Re-throw H3 errors as-is
-    if (err.statusCode) {
-      throw err
-    }
-
     // Network / unexpected errors
     const cause = err?.cause instanceof Error
       ? `${err.cause.name}: ${err.cause.message}${err.cause.cause instanceof Error ? ` (${err.cause.cause.name}: ${err.cause.cause.message})` : ''}`
@@ -163,4 +140,49 @@ export async function proxyToBackend(
       message: 'Backend service unavailable',
     })
   }
+}
+
+/**
+ * Proxy a request to the backend API.
+ * Forwards method and body, attaches auth + tracing headers, and relays the
+ * backend's status. Error bodies are reduced to message / code / errors.
+ */
+export async function proxyToBackend(
+  event: H3Event,
+  path: string,
+  options: ProxyOptions = {},
+) {
+  const response = await sendToBackend(event, path, options)
+  const status = response.status
+
+  // Forward relevant response headers
+  const headersToForward = [
+    'content-type',
+    'cache-control',
+    'x-total-count',
+    'x-page',
+    'x-per-page',
+    'x-request-id',
+  ]
+  for (const name of headersToForward) {
+    const val = response.headers.get(name)
+    if (val) {
+      event.node.res.setHeader(name, val)
+    }
+  }
+
+  // If the backend returned an error status, throw a Nitro error
+  if (status >= 400) {
+    if (status >= 500) {
+      // The detail is withheld from the browser, so keep a trace of it here.
+      const detail = (response._data as any)?.message
+      console.error(
+        `[proxy] Backend ${status} for ${options.method ?? event.method} ${path}`,
+        typeof detail === 'string' ? detail.slice(0, 500) : '',
+      )
+    }
+    throw toBackendError(status, response._data)
+  }
+
+  return response._data
 }

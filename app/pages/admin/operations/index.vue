@@ -71,8 +71,8 @@ const selectedClosedActivityIds = reactive(new Set<string>())
 const copiedTemplateActivityId = ref('')
 const mailTemplateModalActivity = ref<AssignedActivity | null>(null)
 const mailTemplateAccountValue = ref('')
+// 後端只保存密碼雜湊，無法查詢既有密碼；這裡只會有「本次重置」剛產生的新密碼
 const mailTemplatePasswordValue = ref('')
-const mailTemplateCredentialsLoading = ref(false)
 const mailTemplateResetting = ref(false)
 const mailTemplateCopying = ref(false)
 const mailTemplateError = ref('')
@@ -96,12 +96,10 @@ const hasMailTemplateCredential = computed(() =>
 const mailTemplateBusy = computed(() => mailTemplateResetting.value || mailTemplateCopying.value)
 const canResetApplicantPassword = computed(() =>
   Boolean(mailTemplateModalActivity.value)
-  && !mailTemplateCredentialsLoading.value
   && !mailTemplateBusy.value,
 )
 const canCopyMailTemplate = computed(() =>
   hasMailTemplateCredential.value
-  && !mailTemplateCredentialsLoading.value
   && !mailTemplateBusy.value,
 )
 
@@ -340,34 +338,15 @@ function fallbackCopyText(text: string) {
   document.body.removeChild(textarea)
 }
 
-async function openMailTemplateModal(activity: AssignedActivity) {
+function openMailTemplateModal(activity: AssignedActivity) {
   if (import.meta.server) return
 
+  // 既有密碼無法查詢，開啟時只帶入帳號；密碼需按「重置密碼」產生後才會出現在預覽
   mailTemplateModalActivity.value = activity
   mailTemplateAccountValue.value = mailTemplateAccount(activity)
   mailTemplatePasswordValue.value = ''
   mailTemplateError.value = ''
   copiedTemplateActivityId.value = ''
-  mailTemplateCredentialsLoading.value = true
-
-  try {
-    const response = await $fetch<ApplicantCredentialsResponse>(
-      `/api/admin/venue-ops/activities/${activity.id}/applicant-password`,
-    )
-
-    if (mailTemplateModalActivity.value?.id !== activity.id) return
-
-    mailTemplateAccountValue.value = response.credentials.account
-    mailTemplatePasswordValue.value = response.credentials.password
-  } catch {
-    if (mailTemplateModalActivity.value?.id !== activity.id) return
-
-    mailTemplateError.value = '目前無法載入活動單位帳密，請稍後再試。'
-  } finally {
-    if (mailTemplateModalActivity.value?.id === activity.id) {
-      mailTemplateCredentialsLoading.value = false
-    }
-  }
 }
 
 function closeMailTemplateModal(force = false) {
@@ -376,7 +355,6 @@ function closeMailTemplateModal(force = false) {
   mailTemplateModalActivity.value = null
   mailTemplateAccountValue.value = ''
   mailTemplatePasswordValue.value = ''
-  mailTemplateCredentialsLoading.value = false
   mailTemplateError.value = ''
 }
 
@@ -399,8 +377,8 @@ async function resetApplicantPassword() {
     if (mailTemplateModalActivity.value?.id !== activity.id) return
 
     mailTemplateAccountValue.value = response.credentials.account
-    mailTemplatePasswordValue.value = response.credentials.password
-    notificationStore.add('success', '密碼已重置', '信件預覽已更新為最新密碼。', 2500)
+    mailTemplatePasswordValue.value = response.credentials.password ?? ''
+    notificationStore.add('success', '密碼已重置', '信件預覽已更新為新密碼，請立即複製；關閉視窗後無法再次查看。', 4000)
     await refreshActivities()
   } catch (error: any) {
     mailTemplateError.value = inlineApiErrorMessage(error, '目前無法重置活動單位密碼，請稍後再試。')
@@ -680,7 +658,6 @@ async function copyMailTemplate() {
                 </div>
                 <textarea
                   :value="mailTemplatePreview"
-                  :aria-busy="mailTemplateCredentialsLoading"
                   readonly
                   rows="12"
                   class="block w-full resize-none border-0 bg-slate-50 px-4 py-4 text-sm leading-7 text-gray-800 focus:outline-none focus:ring-0"
@@ -688,13 +665,13 @@ async function copyMailTemplate() {
               </div>
 
               <div class="mt-3 space-y-2">
-                <div v-if="mailTemplateCredentialsLoading" class="flex items-center gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
-                  <LucideLoader2 class="h-4 w-4 animate-spin" />
-                  正在載入帳號密碼
-                </div>
-                <div v-else-if="!hasMailTemplateCredential && !mailTemplateError" class="flex items-start gap-2 rounded-md border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                <div v-if="!hasMailTemplateCredential && !mailTemplateError" class="flex items-start gap-2 rounded-md border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-800">
                   <LucideAlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
-                  <p>目前沒有可顯示的帳號密碼，請先重置密碼。</p>
+                  <p>系統不保存可還原的密碼，無法顯示目前密碼。請按「重置密碼」產生新密碼後再複製信件；重置後原密碼立即失效，新密碼只會在此視窗顯示這一次。</p>
+                </div>
+                <div v-else-if="hasMailTemplateCredential" class="flex items-start gap-2 rounded-md border border-teal-100 bg-teal-50 px-3 py-2 text-sm text-teal-800">
+                  <LucideAlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+                  <p>這是剛重置的新密碼，關閉視窗後無法再次查看，請先複製信件。</p>
                 </div>
                 <p v-if="mailTemplateError" class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                   {{ mailTemplateError }}

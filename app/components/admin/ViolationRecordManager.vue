@@ -867,7 +867,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                         </div>
                         <div class="sm:col-span-4">
                           <dt class="text-gray-500">違規事由</dt>
-                          <dd class="contract-rich-content mt-1 leading-6 text-gray-900" v-html="record.reason" />
+                          <dd class="contract-rich-content mt-1 leading-6 text-gray-900" v-html="sanitizeRichText(record.reason)" />
                         </div>
                       </dl>
                     </section>
@@ -1316,7 +1316,7 @@ onBeforeUnmount(() => window.removeEventListener('afterprint', clearPrintSelecti
                     </span>
                   </th>
                   <td colspan="4" class="contract-reason">
-                    <div class="contract-rich-content" v-html="record.reason" />
+                    <div class="contract-rich-content" v-html="sanitizeRichText(record.reason)" />
                   </td>
                 </tr>
                 <tr class="contract-note-heading-row">
