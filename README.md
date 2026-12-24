@@ -32,6 +32,7 @@ cp packages/core/.env.example packages/core/.env   # db:* 指令與 core 測試�
 npm run blob:dev                        # 本機 Azurite（另開終端機，上傳檔案需要）
 npm run blob:init -w @vms/core          # 第一次：建立 Blob 容器
 npm run db:migrate -w @vms/core         # 套用 migration（見「資料庫 schema」）
+npm run db:seed -w @vms/core            # 第一次：管理員帳號、場地設備與電源資料
 npm run dev                             # web :3000、api :3001、scheduler，一起啟動
 ```
 
@@ -88,8 +89,20 @@ Schema 定義在 `packages/core/src/db/schema.ts`，依 Laravel migrations 手�
 | `npm run db:generate -w @vms/core -- --name <名稱>` | 改完 `schema.ts` 後產生 migration SQL，檢查後連同 `drizzle/` 一起 commit |
 | `npm run db:baseline -w @vms/core` | Laravel 已建好的資料庫：先執行一次，把 baseline 標記為已套用，之後才能 `db:migrate` |
 | `npm run db:compare -w @vms/core -- <A> <B>` | 比較同一台伺服器上兩個資料庫的結構，有差異時列出並回傳 1 |
+| `npm run db:seed -w @vms/core [-- <名稱>...]` | 寫入基本資料（同 `php artisan db:seed`，見下方「Seeder」） |
 | `npm run blob:init -w @vms/core` | 建立 Blob 容器（已存在的會略過） |
 | `npm run files:import -w @vms/core -- <路徑>` | 把 Laravel 本機的上傳檔案搬到 Blob（見「登入與檔案」） |
+
+**Seeder**（`packages/core/seeds/`，由 Laravel 的 seeders 搬來；`-- --list` 列出全部）
+
+| 名稱 | 內容 | 重複執行 |
+|---|---|---|
+| `users`（預設） | 系統管理員 `admin` / `31841680` | 帳號已存在就略過，不會重設密碼 |
+| `venue-equipment`（預設） | 場地設備清單 `venue_equipment_items` | 清空後重寫，id 從 1 開始所以不變 |
+| `venue-power-supplies`（預設） | 場地電源規格 `venue_power_supplies` | 清空後重寫 |
+| `business-verify` | 業務審核測試資料：5 個已核准申請（申請者密碼 `8080`）與一份附件 PDF，需要 Blob | 每次多 5 個申請者 |
+
+不指定名稱時執行標「預設」的三個。測試資料只在本機用：`npm run db:seed -w @vms/core -- business-verify`。
 
 **規則**
 

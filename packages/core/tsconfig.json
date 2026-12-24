@@ -11,5 +11,5 @@
     "erasableSyntaxOnly": true,
     "types": ["node"]
   },
-  "include": ["src", "scripts", "tests", "drizzle.config.ts"]
+  "include": ["src", "scripts", "seeds", "tests", "drizzle.config.ts"]
 }

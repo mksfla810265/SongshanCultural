@@ -1,4 +1,5 @@
-import type { Venue } from '../types'
+// With the extension so it also resolves under NodeNext (@vms/core imports this file).
+import type { Venue } from '../types/index.js'
 
 export const VENUES: Venue[] = [
   // ── Indoor Venues ──────────────────────────────────────────────
@@ -305,8 +306,8 @@ export const VENUE_ID_ALIASES: Record<string, string> = {
   art_thought: 'art-thought-space',
   'art-thought': 'art-thought-space',
   art_realm_space: 'art-realm-space',
-  art_realm: 'art-realm-space',
   'art-realm': 'art-realm-space',
+  art_realm: 'art-realm-space',
   藝境空間: 'art-realm-space',
   cultural_exchange_center: 'cultural-exchange-center',
   文創交流中心: 'cultural-exchange-center',
@@ -336,6 +337,26 @@ export function normalizeVenueId(id: string): string {
 
   const hyphenatedId = value.replaceAll('_', '-')
   return VENUES.some(venue => venue.id === hyphenatedId) ? hyphenatedId : value
+}
+
+/**
+ * Every ID a venue may be stored under: the canonical ID, its underscore
+ * form and its legacy aliases. Records written by earlier versions still
+ * carry those, so lookups by venue match any of them. Same result as
+ * VenueCatalog::aliasesFor() in the Laravel backend.
+ */
+export function venueIdAliases(id: string): string[] {
+  const value = id.trim()
+  // Also accepts a legacy underscore alias written with hyphens
+  // (cultural-street-full), as the Laravel backend does.
+  const canonical = [value, value.replaceAll('-', '_')]
+    .map(normalizeVenueId)
+    .find(candidate => VENUES.some(venue => venue.id === candidate)) ?? value
+  const aliases = [value, canonical, canonical.replaceAll('-', '_')]
+  for (const [alias, target] of Object.entries(VENUE_ID_ALIASES)) {
+    if (target === canonical) aliases.push(alias, alias.replaceAll('_', '-'))
+  }
+  return [...new Set(aliases.filter(Boolean))]
 }
 
 /** Lookup venue by ID */
