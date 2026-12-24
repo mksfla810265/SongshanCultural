@@ -255,7 +255,13 @@ async function updateUserRoles() {
   }
 }
 
+function isSelf(user: StaffUser): boolean {
+  return user.id === authStore.userId
+}
+
 async function toggleActive(user: StaffUser, checked: boolean) {
+  if (isSelf(user)) return
+
   const previous = user.isActive
   user.isActive = checked
   updatingUserId.value = user.id
@@ -322,12 +328,16 @@ async function toggleActive(user: StaffUser, checked: boolean) {
               {{ ROLE_LABELS[role] }}
             </span>
           </div>
-          <label class="inline-flex w-fit items-center gap-2 text-sm text-gray-700">
+          <label
+            class="inline-flex w-fit items-center gap-2 text-sm text-gray-700"
+            :class="{ 'cursor-not-allowed': isSelf(staffUser) }"
+            :title="isSelf(staffUser) ? '無法停用自己的帳號' : undefined"
+          >
             <input
               type="checkbox"
               class="peer sr-only"
               :checked="staffUser.isActive"
-              :disabled="updatingUserId === staffUser.id"
+              :disabled="isSelf(staffUser) || updatingUserId === staffUser.id"
               @change="toggleActive(staffUser, ($event.target as HTMLInputElement).checked)"
             >
             <span class="h-6 w-11 rounded-full bg-gray-200 p-0.5 transition peer-checked:bg-teal-700 peer-disabled:opacity-60">
