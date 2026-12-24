@@ -1,10 +1,11 @@
-import { setHeader } from 'h3'
-import { requireEventRoles } from '~~/server/utils/authorization'
-import { proxyToBackend } from '~~/server/utils/proxy'
-import { PERMISSION_MAP } from '#shared/constants/roles'
+import { defineEventHandler, setHeader } from 'h3'
+import { requireEventRoles } from '../../../../utils/authorization'
+import { requireSessionUser } from '../../../../utils/session'
+import { archiveList } from '../../../../services/caseClosures'
 
-export default defineEventHandler(async (event) => {
-  await requireEventRoles(event, PERMISSION_MAP['operations:approve'])
+/** GET /api/admin/operations/file-download: the closed cases. */
+export default defineEventHandler((event) => {
+  requireEventRoles(event, ['operations_manager'])
   setHeader(event, 'Cache-Control', 'private, no-store')
-  return proxyToBackend(event, '/admin/operations/file-download', { query: {} })
+  return archiveList(requireSessionUser(event))
 })

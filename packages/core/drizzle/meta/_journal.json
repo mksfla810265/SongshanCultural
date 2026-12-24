@@ -15,6 +15,13 @@
       "when": 1798107761490,
       "tag": "0001_sessions_and_file_purge",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1798128011504,
+      "tag": "0002_retention_and_no_mail",
+      "breakpoints": true
     }
   ]
 }

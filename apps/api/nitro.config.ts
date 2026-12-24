@@ -31,15 +31,9 @@ export default defineNitroConfig({
   },
 
   // Each value can be set at runtime with NITRO_<NAME>, e.g.
-  // NITRO_LARAVEL_JWT_SECRET, NITRO_AUTH_SESSION_TTL_MINUTES.
+  // NITRO_AUTH_SESSION_TTL_MINUTES.
   runtimeConfig: {
-    // Laravel backend, until each route is reimplemented here.
-    apiBaseUrl: 'http://127.0.0.1:8000/api',
-    // The backend's JWT_SECRET: requests passed on to it carry a short-lived
-    // token signed with it (server/utils/laravelToken.ts).
-    laravelJwtSecret: '',
     auth: {
-      // Same defaults as the Laravel backend (JWT_TTL, LOGIN_*, BCRYPT_ROUNDS).
       sessionTtlMinutes: 480,
       loginMaxAttempts: 5,
       loginLockoutMinutes: 15,

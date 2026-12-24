@@ -1,7 +1,6 @@
 /**
  * Settings read from the environment of whichever process loads @vms/core
- * (apps/api, apps/scheduler, drizzle-kit). Names follow the Laravel backend's
- * .env so one set of values serves both while the backend is being replaced.
+ * (apps/api, apps/scheduler, drizzle-kit).
  */
 
 export class MissingSettingError extends Error {

@@ -1,7 +1,8 @@
-import { proxyToBackend } from '~~/server/utils/proxy'
+import { defineEventHandler, getRouterParam } from 'h3'
+import { requireSessionUser } from '../../../utils/session'
+import { requireReadableApplication } from '../../../services/applications'
+import { historyPayload } from '../../../services/workflow'
 
-export default defineEventHandler(async (event) => {
-  const id = getRouterParam(event, 'id')
-
-  return proxyToBackend(event, `/applications/${id}/history`)
-})
+/** GET /api/applications/{id}/history: the review timeline. */
+export default defineEventHandler(async (event) =>
+  historyPayload(await requireReadableApplication(getRouterParam(event, 'id'), requireSessionUser(event))))

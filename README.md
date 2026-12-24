@@ -5,7 +5,7 @@ npm workspaces monorepo，正式環境跑三個 process。
 ```
 apps/
   web/        Nuxt 頁面（含 /api/** 轉發到 API，供開發與 SSR 使用）
-  api/        API（獨立 Nitro）。尚未改寫的路由仍轉送 Laravel 後端
+  api/        API（獨立 Nitro）。api/ 是薄的路由檔，邏輯在 services/，共用工具在 utils/
   scheduler/  排程（單一實例），Node 直接執行 TypeScript
 packages/
   shared/     前後端共用：常數、zod schema、型別、無框架的工具函式（#shared）
@@ -16,7 +16,6 @@ packages/
 
 - Node.js >= 22.18（排程與 `packages/core` 直接以 Node 執行 `.ts`，不經編譯）
 - MySQL / MariaDB
-- 改寫完成前：Laravel 後端（`VMS-API`）在 `http://127.0.0.1:8000`
 
 ## 開發
 
@@ -27,7 +26,6 @@ cp apps/web/.env.example apps/web/.env
 cp apps/api/.env.example apps/api/.env
 cp apps/scheduler/.env.example apps/scheduler/.env
 cp packages/core/.env.example packages/core/.env   # db:* 指令與 core 測試用
-# apps/api/.env 的 NITRO_LARAVEL_JWT_SECRET 填入 VMS-API/.env 的 JWT_SECRET
 
 npm run blob:dev                        # 本機 Azurite（另開終端機，上傳檔案需要）
 npm run blob:init -w @vms/core          # 第一次：建立 Blob 容器
@@ -40,10 +38,31 @@ npm run dev                             # web :3000、api :3001、scheduler，�
 
 ## 登入與檔案
 
-- **登入**：由 API 處理（`/api/auth/*`）。session 存在 `user_sessions`，cookie `vms-session` 只放隨機 token，資料庫只存它的 SHA-256。登出、停用帳號、修改密碼（會登出該帳號其他 session）都會立即生效。密碼雜湊與 Laravel 相容（bcrypt `$2y$`）。
-- **尚未改寫的路由**：API 轉送給 Laravel 時，每次以 `NITRO_LARAVEL_JWT_SECRET` 簽一張 5 分鐘的 JWT，Laravel 照常驗證使用者與權限。Laravel 移除後這段一併刪除。
-- **檔案**：上傳以串流寫入 Azure Blob 的 `attachments` 容器（私有），中繼資料在 `uploaded_files`。瀏覽器只能經由 `/api/files/{id}/view`、`/download` 取得內容，API 會檢查權限並設定安全標頭。檔案內容被清除時設定 `uploaded_files.purged_at`，Laravel 也改以此欄位判斷附件是否已清除。
-- **既有 Laravel 檔案**：`npm run files:import -w @vms/core -- <VMS-API/storage/app/public> [--dry-run]` 把本機檔案上傳到 Blob。兩邊都找不到的檔案會標記為已清除。重複執行是安全的。
+- **登入**：由 API 處理（`/api/auth/*`）。session 存在 `user_sessions`，cookie `vms-session` 只放隨機 token，資料庫只存它的 SHA-256。登出、停用帳號、修改密碼（會登出該帳號其他 session）都會立即生效。密碼雜湊為 bcrypt（`$2y$`）。
+- **檔案**：上傳以串流寫入 Azure Blob 的 `attachments` 容器（私有），中繼資料在 `uploaded_files`。瀏覽器只能經由 `/api/files/{id}/view`、`/download` 取得內容，API 會檢查權限並設定安全標頭。檔案內容被清除時設定 `uploaded_files.purged_at`，紀錄上仍看得到檔名。
+
+## API 的寫入規則
+
+- 修改案件內容一律經過 `changeCase()`（`services/caseWrites.ts`）；場務與維運的現場紀錄用包了權限檢查的 `changeScopedCase()`（`services/caseAccess.ts`）。它在鎖住該申請案的交易裡執行，並處理三件事：案件不存在回 404、結案審核中或已結案回 423、引用的附件已清除回 422。
+- 交易內的查詢都要用傳入的 `tx`，不要用 `getDb()`，否則讀不到交易內的變更，也會多佔一條連線。
+- 需要跨案件互斥的動作（場地安排、違規單編號）用 `withLock()`（`utils/lock.ts`），而且要在交易開始前取得鎖。
+
+## 排程工作
+
+程式在 `apps/scheduler/src/jobs/`，時間都是台北時間：
+
+| 工作 | 時間 | 內容 |
+|---|---|---|
+| `backup-database` | 每 2 小時 | 資料庫備份到 Blob 的 `backups` 容器：`<資料庫>/<YYYYMMDD_HHMMSS>.sql.gz`，保留最新 14 份（28 小時），更早的每天留最後一份、保存 30 天 |
+| `purge-attachments` | 03:15 | 刪除超過保存期限（2 年）的檔案：結案案件的附件從結案日起算、場務交接的照片從交接項目建立日起算、沒有任何紀錄引用的檔案從發現當天起算。還有其他未到期的紀錄在使用時不刪 |
+| `delete-stray-blobs` | 03:45 | 刪除資料庫沒有紀錄的 Blob（上傳中斷、刪除失敗）；有紀錄但 Blob 不見的只寫進 log。沒有紀錄的 Blob 過多時整批不刪並報錯，避免接錯資料庫 |
+| `purge-audit-logs` | 04:10 | 刪除超過 6 個月的稽核紀錄；結案歷程（`case-closure.*`）永久保留 |
+| `purge-expired-sessions` | 04:30 | 刪除過期的登入 session |
+
+- `npm run job -- <工作名稱>` 立即執行一次，`npm run job -- --list` 列出下次執行時間。執行失敗會寫進 log，下次排程再試。
+- 備份需要 `mariadb-dump`。不在 PATH 時，在 `apps/scheduler/.env` 以 `MYSQLDUMP_PATH` 指定完整路徑。
+- 還原：從 `backups` 容器下載後執行 `gunzip -c <檔案>.sql.gz | mariadb -u <帳號> -p <資料庫>`。
+- 新增存放檔案編號的欄位時，欄位名稱以 `_file_id` 或 `_file_ids` 結尾，並把資料表加進 `packages/core/src/fileReferences.ts`，否則檔案會被當成沒有人使用而刪除（有測試檢查）。
 
 ## 測試
 
@@ -51,7 +70,7 @@ npm run dev                             # web :3000、api :3001、scheduler，�
 npm test
 ```
 
-`packages/core` 的資料庫與 Blob 測試需要設定 `DB_*` 與 `AZURE_STORAGE_CONNECTION_STRING`（見 `packages/core/.env.example`），未設定時會略過。
+`packages/core` 與 `apps/scheduler` 的資料庫與 Blob 測試需要設定 `DB_*` 與 `AZURE_STORAGE_CONNECTION_STRING`（見各自的 `.env.example`），未設定時會略過。排程的測試會在同一台伺服器另建 `vms_test_*` 資料庫與容器，結束後刪除，不會動到開發資料；備份測試另需 `MYSQLDUMP_PATH`。
 
 ## 正式環境
 
@@ -69,11 +88,11 @@ pm2 start process.server.json
 
 - 每個 app 的 `.env` 放在各自資料夾（`apps/*/.env`），由 pm2 以 `--env-file-if-exists` 載入。
 - 反向代理（IIS / nginx）在同一個網域下：`/api/*` → `127.0.0.1:11001`，其餘 → `127.0.0.1:11000`。沒有拆分時 web 也會把 `/api` 轉給 API，功能相同，只是多一層轉送。
-- 執行時設定：web 用 `NUXT_*`（例如 `NUXT_API_ORIGIN`），API 用 `NITRO_*`（例如 `NITRO_API_BASE_URL`）。
+- 執行時設定：web 用 `NUXT_*`（例如 `NUXT_API_ORIGIN`），API 用 `NITRO_*`（例如 `NITRO_AUTH_SESSION_TTL_MINUTES`）。
 
 ## 資料庫 schema
 
-Schema 定義在 `packages/core/src/db/schema.ts`，依 Laravel migrations 手寫，並已和 Laravel 建出的資料庫逐欄比對過（欄位、索引、外鍵、CHECK 全部相同）。索引與外鍵名稱沿用 Laravel 的命名，既有資料庫可以直接使用。
+Schema 定義在 `packages/core/src/db/schema.ts`。索引與外鍵名稱沿用 Laravel 的命名，因為既有資料庫是這樣建的。
 
 **資料庫需求**
 
@@ -87,13 +106,11 @@ Schema 定義在 `packages/core/src/db/schema.ts`，依 Laravel migrations 手�
 |---|---|
 | `npm run db:migrate -w @vms/core` | 套用 `packages/core/drizzle/` 裡尚未套用的 migration（空資料庫會從 baseline 建起） |
 | `npm run db:generate -w @vms/core -- --name <名稱>` | 改完 `schema.ts` 後產生 migration SQL，檢查後連同 `drizzle/` 一起 commit |
-| `npm run db:baseline -w @vms/core` | Laravel 已建好的資料庫：先執行一次，把 baseline 標記為已套用，之後才能 `db:migrate` |
 | `npm run db:compare -w @vms/core -- <A> <B>` | 比較同一台伺服器上兩個資料庫的結構，有差異時列出並回傳 1 |
-| `npm run db:seed -w @vms/core [-- <名稱>...]` | 寫入基本資料（同 `php artisan db:seed`，見下方「Seeder」） |
+| `npm run db:seed -w @vms/core [-- <名稱>...]` | 寫入基本資料（見下方「Seeder」） |
 | `npm run blob:init -w @vms/core` | 建立 Blob 容器（已存在的會略過） |
-| `npm run files:import -w @vms/core -- <路徑>` | 把 Laravel 本機的上傳檔案搬到 Blob（見「登入與檔案」） |
 
-**Seeder**（`packages/core/seeds/`，由 Laravel 的 seeders 搬來；`-- --list` 列出全部）
+**Seeder**（`packages/core/seeds/`；`-- --list` 列出全部）
 
 | 名稱 | 內容 | 重複執行 |
 |---|---|---|
@@ -106,6 +123,18 @@ Schema 定義在 `packages/core/src/db/schema.ts`，依 Laravel migrations 手�
 
 **規則**
 
-- Laravel 的 migrations 從此凍結，schema 變更只改 `schema.ts`。改寫期間 Laravel 仍在讀寫同一個資料庫，所以在對應模組搬完之前，不要刪除或改名 Laravel 還在用的欄位；新增欄位沒有影響。
+- schema 變更只改 `schema.ts`，再用 `db:generate` 產生 migration。
 - `drizzle-kit pull` / `push` 不支援 MariaDB（會讀錯主鍵、預設值與 unsigned），不要執行。
-- 時間欄位存台北時間（和 Laravel 相同），讀出為 `Date`；`decimal` 讀出為字串；JSON 欄位讀出為已解析的值。
+- 時間欄位存台北時間，讀出為 `Date`；`decimal` 讀出為字串；JSON 欄位讀出為已解析的值。
+
+## 從 Laravel 版（VMS-API）轉換
+
+系統已不使用 Laravel。以前由 Laravel 建立的資料庫轉換一次即可，重複執行也是安全的：
+
+```bash
+npm run db:baseline -w @vms/core        # 把既有的資料表標記為已套用 baseline
+npm run db:migrate -w @vms/core         # 套用之後的 migration
+npm run files:import -w @vms/core -- <VMS-API/storage/app/public> [--dry-run]   # 上傳檔案與簽名圖片搬到 Blob
+```
+
+`files:import` 在 Blob 和本機都找不到的上傳檔案會標記為已清除，所以路徑要指對，建議先用 `--dry-run` 看結果。所有資料庫都轉換完後，`packages/core/scripts/` 的 `mark-baseline.ts` 與 `import-laravel-files.ts` 可以刪除。

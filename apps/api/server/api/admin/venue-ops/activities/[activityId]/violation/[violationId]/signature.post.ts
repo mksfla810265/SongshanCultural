@@ -1,12 +1,12 @@
-export default defineEventHandler(async (event) => {
-  const activityId = getRouterParam(event, 'activityId')
-  const violationId = getRouterParam(event, 'violationId')
-  const body = await readBody(event)
-  const { proxyToBackend } = await import('~~/server/utils/proxy')
+import { defineEventHandler, getRouterParam } from 'h3'
+import { requireEventRoles } from '../../../../../../../utils/authorization'
+import { requireSessionUser } from '../../../../../../../utils/session'
+import { changeScopedCase } from '../../../../../../../services/caseAccess'
+import { signViolation } from '../../../../../../../services/violations'
 
-  return proxyToBackend(
-    event,
-    `/admin/venue-ops/${activityId}/violation/${violationId}/signature`,
-    { method: 'POST', body },
-  )
+/** POST /api/admin/venue-ops/activities/{id}/violation/{violationId}/signature. Operations cannot sign. */
+export default defineEventHandler((event) => {
+  requireEventRoles(event, ['venue_ops'])
+  return changeScopedCase(event, (tx, application, input) =>
+    signViolation(tx, application, input, getRouterParam(event, 'violationId'), requireSessionUser(event)))
 })

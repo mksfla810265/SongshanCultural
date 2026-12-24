@@ -1,7 +1,14 @@
 import { defineEventHandler, getRouterParam } from 'h3'
-import { proxyToBackend } from '../../../utils/proxy'
+import { isoOrNull } from '../../../utils/taipeiTime'
+import { changeOwnApplication, submitApplication } from '../../../services/applicationWrites'
 
-export default defineEventHandler(async (event) => {
-  const id = getRouterParam(event, 'id')
-  return await proxyToBackend(event, `/applications/${id}/submit`)
-})
+/** POST /api/applications/{id}/submit: sends the form in for review and locks it. */
+export default defineEventHandler((event) =>
+  changeOwnApplication(event, getRouterParam(event, 'id'), async (tx, application, _input, user) => {
+    const submitted = await submitApplication(tx, application, user)
+    return {
+      id: String(submitted.id),
+      status: submitted.status,
+      submittedAt: isoOrNull(submitted.submittedAt),
+    }
+  }))

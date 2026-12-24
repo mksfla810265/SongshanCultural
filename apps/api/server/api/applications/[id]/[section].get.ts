@@ -1,6 +1,10 @@
+import { defineEventHandler, getRouterParam } from 'h3'
+import { requireSessionUser } from '../../../utils/session'
+import { requireReadableApplication } from '../../../services/applications'
+import { sectionResponse } from '../../../services/applicationSections'
+
+/** GET /api/applications/{id}/{section}: one section, or {} when it was never saved. */
 export default defineEventHandler(async (event) => {
-  const id = getRouterParam(event, 'id')
-  const section = getRouterParam(event, 'section')
-  const { proxyToBackend } = await import('~~/server/utils/proxy')
-  return proxyToBackend(event, `/applications/${id}/${section}`)
+  const application = await requireReadableApplication(getRouterParam(event, 'id'), requireSessionUser(event))
+  return sectionResponse(application, getRouterParam(event, 'section') ?? '')
 })

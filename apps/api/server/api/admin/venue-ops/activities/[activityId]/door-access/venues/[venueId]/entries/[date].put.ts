@@ -1,12 +1,18 @@
-export default defineEventHandler(async (event) => {
-  const activityId = getRouterParam(event, 'activityId')
-  const venueId = getRouterParam(event, 'venueId')
-  const date = getRouterParam(event, 'date')
-  const body = await readBody(event)
-  const { proxyToBackend } = await import('~~/server/utils/proxy')
+import { defineEventHandler, getRouterParam } from 'h3'
+import { requireEventRoles } from '../../../../../../../../../utils/authorization'
+import { requireSessionUser } from '../../../../../../../../../utils/session'
+import { changeCase } from '../../../../../../../../../services/caseWrites'
+import { requireDoorAccess, saveEntry } from '../../../../../../../../../services/doorAccess'
 
-  return proxyToBackend(event, `/admin/venue-ops/activities/${activityId}/door-access/venues/${venueId}/entries/${date}`, {
-    method: 'PUT',
-    body,
+/** PUT .../door-access/venues/{venueId}/entries/{date}: the times of a day, or that nobody entered. */
+export default defineEventHandler((event) => {
+  requireEventRoles(event, ['venue_ops'])
+  const user = requireSessionUser(event)
+  return changeCase(event, getRouterParam(event, 'activityId'), async (tx, application, input) => {
+    await requireDoorAccess(user, application.id, tx)
+    return saveEntry(tx, application, input, user.id, {
+      venueId: getRouterParam(event, 'venueId'),
+      date: getRouterParam(event, 'date'),
+    })
   })
 })

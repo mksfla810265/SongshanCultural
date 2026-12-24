@@ -1,7 +1,6 @@
 /**
  * Equipment that comes with each venue, from the park's equipment documents.
- * Ported from the Laravel VenueEquipmentSeeder; the order is the display order
- * (sort_order), so keep new rows next to their venue.
+ * The order is the display order (sort_order), so keep new rows next to their venue.
  */
 
 export interface EquipmentRow {

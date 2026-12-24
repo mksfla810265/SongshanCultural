@@ -1,7 +1,8 @@
 import { defineEventHandler, getRouterParam } from 'h3'
-import { proxyToBackend } from '../../utils/proxy'
+import { requireSessionUser } from '../../utils/session'
+import { requireReadableApplication } from '../../services/applications'
+import { applicationPayload } from '../../services/applicationSections'
 
-export default defineEventHandler(async (event) => {
-  const id = getRouterParam(event, 'id')
-  return await proxyToBackend(event, `/applications/${id}`)
-})
+/** GET /api/applications/{id}: the application with all its sections. */
+export default defineEventHandler(async (event) =>
+  applicationPayload(await requireReadableApplication(getRouterParam(event, 'id'), requireSessionUser(event))))

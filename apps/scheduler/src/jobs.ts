@@ -1,3 +1,7 @@
+import { backupDatabase } from './jobs/backup-database.ts'
+import { deleteStrayBlobs } from './jobs/delete-stray-blobs.ts'
+import { purgeAttachments } from './jobs/purge-attachments.ts'
+import { purgeAuditLogs } from './jobs/purge-audit-logs.ts'
 import { purgeExpiredSessions } from './jobs/purge-expired-sessions.ts'
 
 export interface Job {
@@ -7,12 +11,10 @@ export interface Job {
   run: () => Promise<void>
 }
 
-/**
- * Registered jobs. Step 4 of the migration moves the Laravel schedule
- * (VMS-API routes/console.php) here: database backup every 2 hours, audit log
- * purge daily, attachment purge (unscheduled in Laravel since files moved to
- * Blob), plus Blob reconciliation.
- */
 export const jobs: Job[] = [
+  backupDatabase,
+  purgeAttachments,
+  deleteStrayBlobs,
+  purgeAuditLogs,
   purgeExpiredSessions,
 ]

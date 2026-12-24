@@ -1,7 +1,9 @@
-export default defineEventHandler(async (event) => {
-  const activityId = getRouterParam(event, 'activityId')
-  const section = getRouterParam(event, 'section')
-  const body = await readBody(event)
-  const { proxyToBackend } = await import('~~/server/utils/proxy')
-  return proxyToBackend(event, `/admin/venue-ops/${activityId}/${section}`, { method: 'POST', body })
+import { defineEventHandler, getRouterParam } from 'h3'
+import { requireEventRoles } from '../../../../../utils/authorization'
+import { saveSectionOf } from '../../../../../services/caseSections'
+
+/** POST /api/admin/venue-ops/activities/{id}/{section} */
+export default defineEventHandler((event) => {
+  requireEventRoles(event, ['venue_ops'])
+  return saveSectionOf(event, getRouterParam(event, 'section'))
 })

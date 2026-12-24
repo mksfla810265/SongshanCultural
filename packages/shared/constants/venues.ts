@@ -342,13 +342,12 @@ export function normalizeVenueId(id: string): string {
 /**
  * Every ID a venue may be stored under: the canonical ID, its underscore
  * form and its legacy aliases. Records written by earlier versions still
- * carry those, so lookups by venue match any of them. Same result as
- * VenueCatalog::aliasesFor() in the Laravel backend.
+ * carry those, so lookups by venue match any of them.
  */
 export function venueIdAliases(id: string): string[] {
   const value = id.trim()
   // Also accepts a legacy underscore alias written with hyphens
-  // (cultural-street-full), as the Laravel backend does.
+  // (cultural-street-full).
   const canonical = [value, value.replaceAll('-', '_')]
     .map(normalizeVenueId)
     .find(candidate => VENUES.some(venue => venue.id === candidate)) ?? value

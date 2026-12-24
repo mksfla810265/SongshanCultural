@@ -1,5 +1,5 @@
 /**
- * Password hashes, compatible with the Laravel backend (bcrypt, `$2y$`).
+ * Password hashes (bcrypt, `$2y$`: the prefix existing accounts have).
  * Used by the API (login, change password) and the seeders.
  */
 import bcrypt from 'bcryptjs'
@@ -12,7 +12,7 @@ export function bcryptCost(hash: string): number | undefined {
   return match ? Number(match[1]) : undefined
 }
 
-/** Laravel's passwordMatches(): a stored bcrypt hash that matches. */
+/** Whether the stored value is a bcrypt hash of this password. */
 export async function passwordMatches(plain: string, stored: string | null | undefined): Promise<boolean> {
   if (!stored || bcryptCost(stored) === undefined) return false
   return bcrypt.compare(plain, stored)
@@ -24,9 +24,8 @@ export function needsRehash(stored: string, rounds: number): boolean {
 }
 
 /**
- * Hash::make(). bcryptjs writes the `$2b$` prefix; `$2y$` is the same
- * algorithm and the only one PHP's password_get_info() calls bcrypt, so the
- * Laravel backend keeps recognising hashes written here.
+ * bcryptjs writes the `$2b$` prefix; `$2y$` is the same algorithm and what
+ * the existing accounts have, so every stored hash looks alike.
  */
 export async function hashPassword(plain: string, rounds: number): Promise<string> {
   const hash = await bcrypt.hash(plain, rounds)

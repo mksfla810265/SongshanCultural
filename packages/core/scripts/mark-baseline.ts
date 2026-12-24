@@ -8,18 +8,15 @@
  * Uses DB_* from packages/core/.env. Run it once per such database. A database
  * created empty does not need it: db:migrate applies the baseline itself.
  *
- * It only checks that every table of src/db/schema.ts exists. To prove the
+ * It only checks that every table of the baseline exists. To prove the
  * columns, indexes and keys match too, apply the migrations to an empty
  * database and run db:compare against this one first.
  */
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { is } from 'drizzle-orm'
-import { getTableConfig, MySqlTable } from 'drizzle-orm/mysql-core'
 import mysql from 'mysql2/promise'
 import type { RowDataPacket } from 'mysql2/promise'
 import { databaseSettings } from '../src/env.ts'
-import * as schema from '../src/db/schema.ts'
 
 // Must match drizzle-orm's migrator (drizzle-orm/mysql-core/dialect.js).
 const MIGRATIONS_TABLE = '__drizzle_migrations'
@@ -34,12 +31,15 @@ const hash = createHash('sha256')
   .update(readFileSync(new URL(`../drizzle/${baseline.tag}.sql`, import.meta.url)).toString())
   .digest('hex')
 
+// The baseline's own tables: later migrations add and drop some.
+const snapshot = JSON.parse(readFileSync(new URL('../drizzle/meta/0000_snapshot.json', import.meta.url), 'utf8')) as {
+  tables: Record<string, { name: string }>
+}
+const expectedTables = Object.values(snapshot.tables).map((table) => table.name)
+
 const settings = databaseSettings()
 const connection = await mysql.createConnection(settings)
 try {
-  const expectedTables = Object.values(schema)
-    .filter((value) => is(value, MySqlTable))
-    .map((table) => getTableConfig(table).name)
   const [rows] = await connection.query<RowDataPacket[]>(
     'SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?',
     [settings.database],

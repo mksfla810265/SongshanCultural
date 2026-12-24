@@ -11,7 +11,7 @@ const PUBLIC_PATHS = new Set(['/api/auth/login', '/api/auth/logout'])
 /**
  * Runs after the audit middleware (see the note there on file-name order).
  * Every other /api request needs a live session whose user passes the
- * account rules (authUser.ts refuseAccess, Laravel's EnsureActiveUser).
+ * account rules (authUser.ts refuseAccess).
  */
 export default defineEventHandler(async (event) => {
   // Routes are matched against the raw request path, so every check below has

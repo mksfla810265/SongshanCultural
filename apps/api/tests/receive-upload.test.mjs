@@ -90,7 +90,7 @@ describe('receiveUpload', () => {
     assert.equal(result.mimeType, 'image/png')
   })
 
-  test('accepts the files field the Laravel backend accepted', async () => {
+  test('accepts the files field as well', async () => {
     const memory = memoryStore()
     await receiveUpload(request([{ name: 'files[]', filename: 'a.png', type: 'image/png', data: PNG }]), memory.store, memory.discard)
     assert.equal(memory.stored.length, 1)

@@ -1,10 +1,12 @@
-export default defineEventHandler(async (event) => {
-  const activityId = getRouterParam(event, 'activityId')
-  const inspectionType = getRouterParam(event, 'inspectionType')
-  const { proxyToBackend } = await import('~~/server/utils/proxy')
+import { defineEventHandler, getRouterParam } from 'h3'
+import { requireEventRoles } from '../../../../../../utils/authorization'
+import { queryInput } from '../../../../../../utils/input'
+import { changeScopedCase } from '../../../../../../services/caseAccess'
+import { reopenInspection } from '../../../../../../services/safetyInspectionWrites'
 
-  return proxyToBackend(event, `/admin/venue-ops/${activityId}/safety/${inspectionType}`, {
-    method: 'DELETE',
-    query: getQuery(event) as Record<string, string>,
-  })
+/** DELETE /api/admin/venue-ops/activities/{id}/safety/{initial|reinspection}: opens the latest inspection for changes. */
+export default defineEventHandler((event) => {
+  requireEventRoles(event, ['venue_ops'])
+  return changeScopedCase(event, (tx, application, input) =>
+    reopenInspection(tx, application, getRouterParam(event, 'inspectionType'), { ...queryInput(event), ...input }))
 })

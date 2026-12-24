@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "node --env-file-if-exists=.env --watch src/index.ts",
     "start": "node src/index.ts",
-    "job": "node --env-file-if-exists=.env src/run-job.ts"
+    "job": "node --env-file-if-exists=.env src/run-job.ts",
+    "test": "node --env-file-if-exists=.env --test \"tests/*.test.ts\""
   },
   "dependencies": {
     "@vms/core": "*",

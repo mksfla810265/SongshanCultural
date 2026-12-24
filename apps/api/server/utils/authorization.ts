@@ -13,3 +13,6 @@ export function requireEventRoles(event: H3Event, allowedRoles: readonly (Role |
     message: '您無權限執行此操作。',
   })
 }
+
+/** Every department, for the pages all staff share. */
+export const ALL_DEPARTMENTS = ['operations', 'venue_ops', 'security', 'electrical', 'business'] as const

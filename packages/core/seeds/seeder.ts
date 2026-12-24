@@ -8,5 +8,5 @@ export interface Seeder {
   run(db: Database): Promise<string>
 }
 
-/** Laravel's default cost (BCRYPT_ROUNDS); login rehashes if the API uses another. */
+/** The API's default cost; login rehashes if it uses another. */
 export const BCRYPT_ROUNDS = 12

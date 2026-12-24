@@ -13,5 +13,5 @@ export const SEEDERS: Seeder[] = [
   businessVerifySeeder,
 ]
 
-/** What runs when no name is given; the Laravel DatabaseSeeder's list. */
+/** What runs when no name is given. */
 export const DEFAULT_SEEDERS = ['users', 'venue-equipment', 'venue-power-supplies']

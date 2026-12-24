@@ -34,7 +34,7 @@ export interface AcceptedUpload {
   size(): number
 }
 
-/** Form fields that may carry the file (the Laravel backend accepted file or files[]). */
+/** Form fields that may carry the file. */
 const FILE_FIELDS = new Set(['file', 'files', 'files[]'])
 
 /** Enough for every content check in uploadValidation.ts. */

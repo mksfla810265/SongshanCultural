@@ -4,7 +4,7 @@ import { users } from '../src/db/schema.ts'
 import { hashPassword } from '../src/password.ts'
 import { BCRYPT_ROUNDS, type Seeder } from './seeder.ts'
 
-/** Accounts every installation starts with. Ported from the Laravel UserSeeder. */
+/** Accounts every installation starts with. */
 const USERS = [
   { name: '系統管理員', account: 'admin', password: '31841680', role: 'admin', phone: '0900000000' },
 ] as const

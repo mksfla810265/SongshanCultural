@@ -3,8 +3,7 @@ import { venuePowerSupplies } from '../src/db/schema.ts'
 import type { Seeder } from './seeder.ts'
 
 /**
- * Power supplies of each venue, from the park's equipment documents. Ported
- * from the Laravel VenuePowerSupplySeeder.
+ * Power supplies of each venue, from the park's equipment documents.
  */
 
 const STANDARD_POWER_NOTES = '場地租用外接電力來源，請依電工法規配電及由合格電氣執照人員施作。電源供應盤位置請參照圖面資料。'

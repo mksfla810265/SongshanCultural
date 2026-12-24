@@ -3,8 +3,8 @@ import { customType } from 'drizzle-orm/mysql-core'
 /**
  * Column types the database needs beyond Drizzle's built-ins.
  *
- * Times: the Laravel backend stores every DATETIME and TIMESTAMP as Taipei
- * wall-clock time (session time zone +08:00, see client.ts). Drizzle's own
+ * Times: every DATETIME and TIMESTAMP is stored as Taipei wall-clock time
+ * (session time zone +08:00, see client.ts). Drizzle's own
  * timestamp()/datetime() read and write those values as UTC, which would
  * shift every time by 8 hours, so time columns use the types below.
  */
@@ -22,7 +22,7 @@ export function toTaipeiDateTime(date: Date): string {
   return new Date(date.getTime() + TAIPEI_OFFSET_MS).toISOString().slice(0, 19).replace('T', ' ')
 }
 
-/** Date -> ISO 8601 in Taipei time, as Laravel's toIso8601String(): 2026-12-24T17:06:48+08:00. */
+/** Date -> ISO 8601 in Taipei time: 2026-12-24T17:06:48+08:00. */
 export function toTaipeiIsoString(date: Date): string {
   return `${toTaipeiDateTime(date).replace(' ', 'T')}+08:00`
 }
@@ -46,8 +46,8 @@ export const taipeiDatetime = customType<{ data: Date; driverData: string }>({
  * shape as the type argument.
  *
  * Needs the connection's jsonStrings option (client.ts sets it), so the value
- * always arrives as JSON text and is parsed exactly once, like Laravel's
- * json_decode. If the driver had parsed it already, a stored JSON string
+ * always arrives as JSON text and is parsed exactly once.
+ * If the driver had parsed it already, a stored JSON string
  * could not be told apart from JSON text, so that is refused.
  */
 export function json<TData = unknown>(name: string) {

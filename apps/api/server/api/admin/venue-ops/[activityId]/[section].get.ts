@@ -1,6 +1,10 @@
+import { defineEventHandler, getRouterParam } from 'h3'
+import { requireEventRoles } from '../../../../utils/authorization'
+import { scopedCase } from '../../../../services/caseAccess'
+import { readSection } from '../../../../services/caseSections'
+
+/** GET /api/admin/venue-ops/{id}/{section} */
 export default defineEventHandler(async (event) => {
-  const activityId = getRouterParam(event, 'activityId')
-  const section = getRouterParam(event, 'section')
-  const { proxyToBackend } = await import('~~/server/utils/proxy')
-  return proxyToBackend(event, `/admin/venue-ops/${activityId}/${section}`)
+  requireEventRoles(event, ['venue_ops', 'operations', 'business'])
+  return readSection(await scopedCase(event), getRouterParam(event, 'section'))
 })

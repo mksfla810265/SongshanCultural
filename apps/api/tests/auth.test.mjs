@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict'
-import { createHmac } from 'node:crypto'
 import { describe, test } from 'node:test'
 import { checkPasswordChange } from '../server/utils/password.ts'
 import { hasAnyRole, refuseAccess, roleList, userPayload } from '../server/utils/authUser.ts'
-import { mintLaravelToken } from '../server/utils/laravelToken.ts'
 
 // Hashing itself is tested in packages/core/tests/password.test.ts.
 
@@ -51,7 +49,7 @@ describe('account rules', () => {
     assert.deepEqual(roleList('admin', null), ['admin'])
   })
 
-  test('userPayload matches the Laravel response (id as a string)', () => {
+  test('userPayload gives the id as a string', () => {
     assert.deepEqual(userPayload(user), {
       id: '7', account: 'a', email: null, name: 'A', role: 'venue_ops',
       roles: ['venue_ops'], phone: null, mustChangePassword: false,
@@ -81,37 +79,5 @@ describe('account rules', () => {
     assert.equal(hasAnyRole({ roles: ['admin'] }, ['security']), true)
     assert.equal(hasAnyRole({ roles: ['operations_staff'] }, ['operations']), true)
     assert.equal(hasAnyRole({ roles: ['business_staff'] }, ['operations']), false)
-  })
-})
-
-describe('Laravel token', () => {
-  const secret = 's'.repeat(64)
-  const now = Date.UTC(2026, 11, 24, 9, 0, 0)
-
-  test('is an HS256 JWT signed with the backend secret', () => {
-    const token = mintLaravelToken(42, secret, now)
-    const [header, payload, signature] = token.split('.')
-    assert.deepEqual(JSON.parse(Buffer.from(header, 'base64url')), { typ: 'JWT', alg: 'HS256' })
-    assert.equal(signature, createHmac('sha256', secret).update(`${header}.${payload}`).digest('base64url'))
-  })
-
-  test('carries every claim jwt-auth requires, valid now and for five minutes', () => {
-    const payload = JSON.parse(Buffer.from(mintLaravelToken(42, secret, now).split('.')[1], 'base64url'))
-    const seconds = now / 1000
-    assert.equal(payload.sub, '42')
-    // sha1('App\\Models\\User'): jwt-auth's lock_subject check
-    assert.equal(payload.prv, '23bd5c8949f600adb39e701c400872db7a5976f7')
-    assert.ok(payload.iat <= seconds && payload.nbf <= seconds)
-    assert.equal(payload.exp, seconds + 300)
-    assert.match(payload.jti, /^[0-9a-f]{32}$/)
-    assert.ok(payload.iss)
-  })
-
-  test('every token is unique', () => {
-    assert.notEqual(mintLaravelToken(1, secret, now), mintLaravelToken(1, secret, now))
-  })
-
-  test('refuses to sign without a secret', () => {
-    assert.throws(() => mintLaravelToken(1, ''), /LARAVEL_JWT_SECRET/)
   })
 })

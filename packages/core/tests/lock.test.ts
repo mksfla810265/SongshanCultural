@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, describe, test } from 'node:test'
-import { closeDb } from '../src/db/client.ts'
+import { closeDb, getPool } from '../src/db/client.ts'
 import { LockTimeoutError, withNamedLock } from '../src/lock.ts'
 
 // Needs a MySQL/MariaDB server: set DB_* (see .env.example) to run.
@@ -51,5 +51,14 @@ describe('withNamedLock', { skip }, () => {
       running--
     })))
     assert.equal(maxRunning, 1)
+  })
+
+  test('more waiting callers than pool connections do not starve the holder', async () => {
+    // Each task needs a connection of its own; the pool has 10.
+    const results = await Promise.all(Array.from({ length: 25 }, () => withNamedLock(name, 5, async () => {
+      const [rows] = await getPool().query('SELECT 1 AS one')
+      return (rows as { one: number }[])[0]!.one
+    })))
+    assert.equal(results.length, 25)
   })
 })

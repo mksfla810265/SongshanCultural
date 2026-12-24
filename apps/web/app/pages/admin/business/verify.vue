@@ -9,7 +9,7 @@ import { resolveFileInfo } from '~/utils/fileInfo'
 import DateRangePicker from '~/components/form/DateRangePicker.vue'
 import { useBusinessActivityUnits, type BusinessActivityFilters } from '~/composables/useBusinessActivityUnits'
 import { handleCaseClosureLockedError } from '~/utils/apiError'
-import { isParkClosureDate } from '~/utils/parkClosure'
+import { isParkClosureDate } from '#shared/utils/park-closure'
 
 definePageMeta({ layout: 'admin' })
 

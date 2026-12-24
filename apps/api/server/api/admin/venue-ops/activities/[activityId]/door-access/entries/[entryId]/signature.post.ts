@@ -1,11 +1,15 @@
-export default defineEventHandler(async (event) => {
-  const activityId = getRouterParam(event, 'activityId')
-  const entryId = getRouterParam(event, 'entryId')
-  const body = await readBody(event)
-  const { proxyToBackend } = await import('~~/server/utils/proxy')
+import { defineEventHandler, getRouterParam } from 'h3'
+import { requireEventRoles } from '../../../../../../../../utils/authorization'
+import { requireSessionUser } from '../../../../../../../../utils/session'
+import { changeCase } from '../../../../../../../../services/caseWrites'
+import { requireDoorAccess, signEntry } from '../../../../../../../../services/doorAccess'
 
-  return proxyToBackend(event, `/admin/venue-ops/activities/${activityId}/door-access/entries/${entryId}/signature`, {
-    method: 'POST',
-    body,
+/** POST .../door-access/entries/{entryId}/signature */
+export default defineEventHandler((event) => {
+  requireEventRoles(event, ['venue_ops'])
+  const user = requireSessionUser(event)
+  return changeCase(event, getRouterParam(event, 'activityId'), async (tx, application, input) => {
+    await requireDoorAccess(user, application.id, tx)
+    return signEntry(tx, application, input, user.id, getRouterParam(event, 'entryId'))
   })
 })

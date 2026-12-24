@@ -1,8 +1,8 @@
-import { getRouterParam } from 'h3'
+import { defineEventHandler, getRouterParam } from 'h3'
+import { requireSessionUser } from '../../../utils/session'
+import { requireReadableApplication } from '../../../services/applications'
+import { coordinationMeetingPayload } from '../../../services/coordinationMeetings'
 
-export default defineEventHandler(async (event) => {
-  const id = getRouterParam(event, 'id')
-  const { proxyToBackend } = await import('~~/server/utils/proxy')
-
-  return proxyToBackend(event, `/applications/${id}/coordination-meeting`)
-})
+/** GET /api/applications/{id}/coordination-meeting: the appointment and the meeting records. */
+export default defineEventHandler(async (event) =>
+  coordinationMeetingPayload(await requireReadableApplication(getRouterParam(event, 'id'), requireSessionUser(event))))

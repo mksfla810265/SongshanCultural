@@ -7,9 +7,7 @@ import { clientIp } from '../utils/session'
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 /**
- * audit_logs entry for every successful write this API handles itself, in the
- * Laravel backend's format (AuditWriteMiddleware: "記錄管理者執行的所有功能").
- * Requests passed on to the backend are skipped: it records those itself.
+ * audit_logs entry for every successful write ("記錄管理者執行的所有功能").
  *
  * A handler can set event.context.auditUserId (the user the action concerned,
  * e.g. logout, which ends the session) or event.context.skipAudit.
@@ -22,13 +20,12 @@ export default defineNitroPlugin((nitroApp) => {
       !WRITE_METHODS.has(event.method)
       || !path.startsWith('/api/')
       || status < 200 || status >= 300
-      || event.context.handledByBackend
       || event.context.skipAudit
     ) {
       return
     }
 
-    const resource = path.slice(1) // Laravel's $request->path(): "api/..."
+    const resource = path.slice(1)
     const session = event.context.session as Session | null | undefined
     const now = new Date()
     try {

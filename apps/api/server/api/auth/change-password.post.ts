@@ -3,10 +3,9 @@ import { eq } from 'drizzle-orm'
 import { getDb, schema } from '@vms/core'
 import { useRuntimeConfig } from '#imports'
 import { userPayload } from '../../utils/authUser'
-import { checkPasswordChange, hashPassword, passwordMatches, type ValidationErrors } from '../../utils/password'
+import { checkPasswordChange, hashPassword, passwordMatches } from '../../utils/password'
+import type { ValidationErrors } from '../../utils/errors'
 import { destroyOtherSessions, requireSessionUser, resolveSession } from '../../utils/session'
-
-/** Ported from the Laravel backend's AuthController::changePassword. */
 
 function invalid(errors: ValidationErrors): never {
   const message = Object.values(errors)[0]![0]!

@@ -11,7 +11,7 @@ const CONCURRENCY = 4
 
 /**
  * POST /api/upload: one file, streamed into the attachments container, then
- * recorded in uploaded_files (UploadController::store).
+ * recorded in uploaded_files.
  */
 export default defineEventHandler(async (event) => {
   const user = requireSessionUser(event)
@@ -23,7 +23,7 @@ export default defineEventHandler(async (event) => {
       async (upload) => {
         const now = new Date()
         const id = newFileId()
-        // uploads/YYYY/MM in Taipei time, as the Laravel backend laid them out.
+        // uploads/YYYY/MM in Taipei time.
         const month = toTaipeiDateTime(now).slice(0, 7).replace('-', '/')
         const path = `uploads/${month}/${id}.${upload.extension}`
         const blob = container.getBlockBlobClient(path)
@@ -43,6 +43,7 @@ export default defineEventHandler(async (event) => {
           createdAt: now,
           updatedAt: now,
           purgedAt: null,
+          unreferencedSince: null,
         }
         try {
           await getDb().insert(schema.uploadedFiles).values(row)

@@ -1,9 +1,11 @@
-import { summarizeVenueHandovers, type VenueHandoverRecord } from '#shared/utils/venue-handover'
+import { defineEventHandler } from 'h3'
+import { summarizeVenueHandovers } from '#shared/utils/venue-handover'
+import { requireEventRoles } from '../../../../utils/authorization'
+import { scopedCase } from '../../../../services/caseAccess'
+import { venueHandoversPayload } from '../../../../services/venueHandovers'
 
+/** GET /api/admin/operations/{id}/handover-status */
 export default defineEventHandler(async (event) => {
-  const activityId = getRouterParam(event, 'activityId')
-  const { proxyToBackend } = await import('~~/server/utils/proxy')
-  const payload: { venues: VenueHandoverRecord[] } = await proxyToBackend(event, `/admin/operations/${activityId}/handover`)
-
-  return summarizeVenueHandovers(payload.venues)
+  requireEventRoles(event, ['operations'])
+  return summarizeVenueHandovers((await venueHandoversPayload(await scopedCase(event))).venues)
 })

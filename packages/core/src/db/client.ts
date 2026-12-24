@@ -4,8 +4,7 @@ import { databaseSettings } from '../env.ts'
 import * as schema from './schema.ts'
 
 /**
- * Session settings applied to every connection, matching the Laravel backend's
- * mysql connection (config/database.php: timezone +08:00, strict mode). The
+ * Session settings applied to every connection: Taipei time and strict mode. The
  * time zone matters for TIMESTAMP columns, which MySQL converts using the
  * session time zone: without it a server running in UTC would shift them.
  */
@@ -15,6 +14,12 @@ const SESSION_SQL = [
 ]
 
 export type Database = MySql2Database<typeof schema>
+
+/** A transaction, as passed to the callback of `getDb().transaction()`. */
+export type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
+
+/** What a query runs on: the pool, or the transaction the caller is in. */
+export type Db = Database | Tx
 
 let pool: Pool | undefined
 let db: Database | undefined

@@ -1,8 +1,6 @@
 /**
- * The signed-in user and the account rules applied to every request, ported
- * from the Laravel backend (User::roleList, AuthController::userPayload,
- * EnsureActiveUser). No Nitro imports on purpose, so the rules can be
- * unit-tested alone.
+ * The signed-in user and the account rules applied to every request. No Nitro
+ * imports on purpose, so the rules can be unit-tested alone.
  */
 
 export interface SessionUser {
@@ -23,7 +21,7 @@ export function roleList(role: string | null | undefined, roles: unknown): strin
   return [...new Set([role, ...extra].filter((item): item is string => Boolean(item)))]
 }
 
-/** AuthController::userPayload(): what the browser gets about the signed-in user. */
+/** What the browser gets about the signed-in user. */
 export function userPayload(user: SessionUser) {
   return {
     id: String(user.id),

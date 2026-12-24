@@ -17,7 +17,7 @@ import { ALLOWED_UPLOAD_MIME_TYPES } from './uploadValidation'
 
 export type StoredFile = typeof schema.uploadedFiles.$inferSelect
 
-/** file_ + 16 lowercase letters/digits, as the Laravel backend made them. */
+/** file_ + 16 lowercase letters/digits. */
 export const FILE_ID_PATTERN = /^file_[a-z0-9]{16}$/
 
 const ID_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
@@ -31,7 +31,7 @@ export function newFileId(): string {
 
 type Disposition = 'inline' | 'attachment'
 
-/** What the browser gets about a file (UploadController::payload, plus name/downloadUrl). */
+/** What the browser gets about a file. */
 export function filePayload(file: StoredFile) {
   const missing = file.purgedAt !== null
   return {
@@ -48,7 +48,7 @@ export function filePayload(file: StoredFile) {
   }
 }
 
-/** Applicant-owned records that may point at a file (UploadController::canView). */
+/** Applicant-owned records that may point at a file. */
 const APPLICANT_REFERENCES: { table: MySqlTable; applicationId: MySqlColumn; columns: MySqlColumn[] }[] = [
   {
     table: schema.applicationVenueLayouts,
@@ -99,7 +99,7 @@ const APPLICANT_REFERENCES: { table: MySqlTable; applicationId: MySqlColumn; col
 
 /**
  * Staff see every file; applicants see what they uploaded and what their own
- * applications refer to. Same rule as the Laravel backend.
+ * applications refer to.
  */
 export async function canViewFile(user: SessionUser, file: StoredFile): Promise<boolean> {
   if (user.roles.includes('admin') || file.uploadedBy === user.id) return true
@@ -190,7 +190,7 @@ export async function streamStoredFile(event: H3Event, requested: Disposition) {
     length = download.contentLength
   } catch (error: any) {
     if (error?.statusCode === 404) {
-      // The row says the bytes exist; record the mismatch for the retention job to settle.
+      // The row says the bytes exist; the nightly delete-stray-blobs job reports these too.
       console.warn(`[files] ${file.id}: blob ${file.path} not found`)
       throw createError({ statusCode: 404, message: '檔案已無法取得' })
     }

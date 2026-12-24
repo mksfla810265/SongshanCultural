@@ -1,7 +1,15 @@
 import { defineEventHandler, getRouterParam } from 'h3'
-import { proxyToBackend } from '../../../utils/proxy'
+import { desc, eq } from 'drizzle-orm'
+import { getDb, schema } from '@vms/core'
+import { requireSessionUser } from '../../../utils/session'
+import { requireReadableApplication } from '../../../services/applications'
+import { violationPayload } from '../../../services/violations'
 
+/** GET /api/applications/{id}/violations: the violation records of the activity, newest first. */
 export default defineEventHandler(async (event) => {
-  const id = getRouterParam(event, 'id')
-  return await proxyToBackend(event, `/applications/${id}/violations`)
+  const application = await requireReadableApplication(getRouterParam(event, 'id'), requireSessionUser(event))
+  const rows = await getDb().select().from(schema.venueOpsViolations)
+    .where(eq(schema.venueOpsViolations.applicationId, application.id))
+    .orderBy(desc(schema.venueOpsViolations.id))
+  return rows.map(violationPayload)
 })

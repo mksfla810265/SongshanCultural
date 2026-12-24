@@ -53,8 +53,8 @@ export function equipmentRows() {
 }
 
 /**
- * Replaces venue_equipment_items. TRUNCATE rather than DELETE, like the
- * Laravel seeder: ids restart at 1, so seeding the same data again gives the
+ * Replaces venue_equipment_items. TRUNCATE rather than DELETE:
+ * ids restart at 1, so seeding the same data again gives the
  * same ids (the venue screens send them to the browser).
  */
 export const venueEquipmentSeeder: Seeder = {

@@ -1,10 +1,15 @@
 export { blobSettings, databaseSettings, MissingSettingError } from './env.ts'
 export type { BlobSettings, DatabaseSettings } from './env.ts'
 export { closeDb, getDb, getPool } from './db/client.ts'
-export type { Database } from './db/client.ts'
+export type { Database, Db, Tx } from './db/client.ts'
 export * as schema from './db/schema.ts'
 export { fromTaipeiDateTime, toTaipeiDateTime, toTaipeiIsoString } from './db/columns.ts'
+export { ATTACHMENT_LOCK, fileIdsByCase, handoverFileIds } from './fileReferences.ts'
+export {
+  addMonths, attachmentsPurgedAt, AUDIT_LOG_MONTHS, CASE_HISTORY_PREFIX, closedAt, retentionEnd, retentionEnded,
+} from './retention.ts'
 export { LockTimeoutError, withNamedLock } from './lock.ts'
 export { CONTAINERS, createContainers, getBlobService, getContainer } from './blob.ts'
 export { bcryptCost, hashPassword, needsRehash, passwordMatches } from './password.ts'
 export type { ContainerName } from './blob.ts'
+export type { ContainerClient } from '@azure/storage-blob'

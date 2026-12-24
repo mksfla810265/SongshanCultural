@@ -7,7 +7,7 @@
     "build": "nitro build",
     "preview": "node .output/server/index.mjs",
     "prepare": "nitro prepare",
-    "test": "node --test \"tests/*.test.mjs\""
+    "test": "node --import ./tests/resolve.mjs --test \"tests/*.test.mjs\""
   },
   "dependencies": {
     "@vms/core": "*",

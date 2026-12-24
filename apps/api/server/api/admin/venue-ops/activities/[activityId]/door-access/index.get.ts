@@ -1,6 +1,14 @@
-export default defineEventHandler(async (event) => {
-  const activityId = getRouterParam(event, 'activityId')
-  const { proxyToBackend } = await import('~~/server/utils/proxy')
+import { defineEventHandler, getRouterParam } from 'h3'
+import { getDb } from '@vms/core'
+import { requireEventRoles } from '../../../../../../utils/authorization'
+import { requireSessionUser } from '../../../../../../utils/session'
+import { requireApplication } from '../../../../../../services/applications'
+import { doorAccessPayload, requireDoorAccess } from '../../../../../../services/doorAccess'
 
-  return proxyToBackend(event, `/admin/venue-ops/activities/${activityId}/door-access`)
+/** GET /api/admin/venue-ops/activities/{id}/door-access */
+export default defineEventHandler(async (event) => {
+  requireEventRoles(event, ['venue_ops', 'operations', 'business'])
+  const application = await requireApplication(getRouterParam(event, 'activityId'))
+  await requireDoorAccess(requireSessionUser(event), application.id, getDb())
+  return doorAccessPayload(application)
 })

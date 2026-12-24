@@ -1,5 +1,5 @@
 import { formatCalendarDateRange } from '#shared/utils/date'
-import { getParkClosureDates } from './parkClosure'
+import { getParkClosureDates } from '#shared/utils/park-closure'
 
 export function parkClosureDateSuffix(start?: string | null, end?: string | null): string {
   const first = (start || end)?.trim().slice(0, 10)

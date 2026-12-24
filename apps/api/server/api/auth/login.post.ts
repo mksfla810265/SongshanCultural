@@ -7,8 +7,6 @@ import { userPayload } from '../../utils/authUser'
 import { hashPassword, needsRehash, passwordMatches } from '../../utils/password'
 import { createSession, toSessionUser } from '../../utils/session'
 
-/** Ported from the Laravel backend's AuthController::login. */
-
 const taipeiTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
 function fail(statusCode: number, message: string, code?: string): never {

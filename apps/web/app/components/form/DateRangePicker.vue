@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import dayjs, { type Dayjs } from 'dayjs'
 import { onKeyStroke } from '@vueuse/core'
-import { isParkClosureDate } from '~/utils/parkClosure'
+import { isParkClosureDate } from '#shared/utils/park-closure'
 import { parkClosureDateSuffix } from '~/utils/activityDateRange'
 
 defineOptions({ inheritAttrs: false })

@@ -28,7 +28,7 @@ import { BCRYPT_ROUNDS, type Seeder } from './seeder.ts'
 /**
  * Test data for the business verification screens: five approved
  * applications, each with a new applicant account, filled-in basic info and
- * one PDF attachment. Ported from the Laravel BusinessVerifyScenarioSeeder.
+ * one PDF attachment.
  * Not part of the default run; every run adds five more applicants.
  */
 

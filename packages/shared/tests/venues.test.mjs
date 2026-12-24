@@ -7,8 +7,8 @@ const source = await readFile(new URL('../constants/venues.ts', import.meta.url)
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } })
 const { venueIdAliases } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
 
-// Expected values are VenueCatalog::aliasesFor() output from the Laravel backend.
-test('venue aliases match the Laravel backend', () => {
+// Expected values were taken from the former Laravel backend, which wrote those records.
+test('venue aliases match every id older records carry', () => {
   assert.deepEqual(venueIdAliases('warehouse-1'), ['warehouse-1', 'warehouse_1'])
   assert.deepEqual(venueIdAliases('mens-bathhouse'), ['mens-bathhouse', 'mens_bathhouse', 'male_bathhouse', 'male-bathhouse'])
   assert.deepEqual(venueIdAliases('creative-street-full'), ['creative-street-full', 'creative_street_full', 'cultural_street_full', 'cultural-street-full'])

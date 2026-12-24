@@ -1,7 +1,13 @@
-export default defineEventHandler(async (event) => {
-  const activityId = getRouterParam(event, 'activityId')
-  const body = await readBody(event)
-  const { proxyToBackend } = await import('~~/server/utils/proxy')
+import { defineEventHandler } from 'h3'
+import { requireEventRoles } from '../../../../../utils/authorization'
+import { changeScopedCase } from '../../../../../services/caseAccess'
+import { saveHandovers, venueHandoversPayload } from '../../../../../services/venueHandovers'
 
-  return proxyToBackend(event, `/admin/venue-ops/activities/${activityId}/handover-detail`, { method: 'POST', body })
+/** POST /api/admin/venue-ops/activities/{id}/handover-detail: saves the venues sent in `venues`. */
+export default defineEventHandler((event) => {
+  requireEventRoles(event, ['venue_ops'])
+  return changeScopedCase(event, async (tx, application, { venues }) => {
+    await saveHandovers(tx, application, venues)
+    return venueHandoversPayload(application, tx)
+  })
 })

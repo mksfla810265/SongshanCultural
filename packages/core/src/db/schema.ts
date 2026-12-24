@@ -1,18 +1,14 @@
 /**
- * Database schema, written from the Laravel migrations (VMS-API
- * database/migrations) and checked against a database those migrations built:
- * `npm run db:compare -w @vms/core` (scripts/compare-schema.ts).
+ * Database schema. drizzle-kit pull/push cannot read MariaDB correctly, so this
+ * file is the source of truth. Change it, then `npm run db:generate -w @vms/core`.
  *
- * drizzle-kit pull/push cannot read MariaDB correctly, so this file is the
- * source of truth. Change it, then `npm run db:generate -w @vms/core`.
- *
- * Names follow Laravel's conventions on purpose ({table}_{columns}_index /
+ * The first version was written from the migrations of the former Laravel
+ * backend. Names follow Laravel's conventions on purpose ({table}_{columns}_index /
  * _unique / _foreign): later migrations drop or alter keys by name, and the
  * existing database carries these names.
  *
- * Laravel-only tables (migrations, cache, cache_locks, jobs, job_batches,
- * failed_jobs, sessions) are not part of the application and are left out.
- * The Laravel migrations are frozen: schema changes are made here only.
+ * A database Laravel built also has tables of its own (migrations, cache,
+ * cache_locks, jobs, job_batches, failed_jobs, sessions). Nothing uses them.
  */
 import {
   bigint,
@@ -97,7 +93,7 @@ export const users = mysqlTable('users', {
 ])
 
 /**
- * Login sessions (Node only; Laravel never reads this table). The cookie holds
+ * Login sessions. The cookie holds
  * a random token and only its SHA-256 is stored, so a leaked table does not
  * hand out live sessions.
  */
@@ -646,7 +642,6 @@ export const securityHandoverSchedules = mysqlTable('security_handover_schedules
 export const electricalPonds = mysqlTable('electrical_ponds', {
   id: id(),
   date: date('date', { mode: 'string' }).notNull().unique('electrical_ponds_date_unique'),
-  // Laravel casts 'decimal:2' and returns a string; so does Drizzle's decimal.
   waterLevel: decimal('water_level', { precision: 6, scale: 2 }).notNull(),
   replenished: boolean('replenished').notNull().default(false),
   notes: text('notes'),
@@ -722,7 +717,7 @@ export const caseClosureApprovals = mysqlTable('case_closure_approvals', {
 ])
 
 // ---------------------------------------------------------------------------
-// Files, signatures, mail, audit
+// Files, signatures, audit
 // ---------------------------------------------------------------------------
 
 export const uploadedFiles = mysqlTable('uploaded_files', {
@@ -735,9 +730,11 @@ export const uploadedFiles = mysqlTable('uploaded_files', {
   uploadedAt: taipeiTimestamp('uploaded_at').notNull().default(sql`CURRENT_TIMESTAMP`),
   ...timestamps(),
   // Set when the stored bytes are deleted (retention); the row is kept so
-  // records can still show which attachment was there. Replaces Laravel's
-  // "file missing on disk" check.
+  // records can still show which attachment was there.
   purgedAt: taipeiTimestamp('purged_at'),
+  // Set by the nightly cleanup while no record refers to the file; the row and
+  // its bytes are deleted once that has lasted the retention period.
+  unreferencedSince: taipeiTimestamp('unreferenced_since'),
 }, (t) => [
   foreign({ name: 'uploaded_files_uploaded_by_foreign', columns: [t.uploadedBy], foreignColumns: [users.id] }).onDelete('set null'),
 ])
@@ -752,19 +749,6 @@ export const signatures = mysqlTable('signatures', {
 }, (t) => [
   foreign({ name: 'signatures_application_id_foreign', columns: [t.applicationId], foreignColumns: [applications.id] }).onDelete('set null'),
   foreign({ name: 'signatures_signed_by_foreign', columns: [t.signedBy], foreignColumns: [users.id] }).onDelete('set null'),
-])
-
-export const emailLogs = mysqlTable('email_logs', {
-  id: id(),
-  to: json<string[]>('to').notNull(),
-  subject: string('subject').notNull(),
-  body: longtext('body').notNull(),
-  attachments: json<string[]>('attachments'),
-  sentBy: unsignedBigint('sent_by'),
-  sentAt: taipeiDatetime('sent_at').notNull(),
-  ...timestamps(),
-}, (t) => [
-  foreign({ name: 'email_logs_sent_by_foreign', columns: [t.sentBy], foreignColumns: [users.id] }).onDelete('set null'),
 ])
 
 export const auditLogs = mysqlTable('audit_logs', {

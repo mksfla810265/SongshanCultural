@@ -5,10 +5,10 @@
  */
 export { bcryptCost, hashPassword, needsRehash, passwordMatches } from '@vms/core'
 
-export type ValidationErrors = Record<string, string[]>
+import type { ValidationErrors } from './errors'
 
 /**
- * AuthController::changePassword's rules: current_password required;
+ * The rules for changing one's password: current_password required;
  * password required, 8-128 characters, confirmed, different from the current
  * one. Returns the errors by field, or the two passwords when valid.
  */
