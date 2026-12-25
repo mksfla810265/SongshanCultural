@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "node --env-file-if-exists=.env --watch src/index.ts",
+    "build": "node build.mjs",
     "start": "node src/index.ts",
     "job": "node --env-file-if-exists=.env src/run-job.ts",
     "test": "node --env-file-if-exists=.env --test \"tests/*.test.ts\""
@@ -11,5 +12,8 @@
   "dependencies": {
     "@vms/core": "*",
     "croner": "^11.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.27.7"
   }
 }

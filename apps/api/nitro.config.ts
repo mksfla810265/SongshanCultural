@@ -33,6 +33,8 @@ export default defineNitroConfig({
   // Each value can be set at runtime with NITRO_<NAME>, e.g.
   // NITRO_AUTH_SESSION_TTL_MINUTES.
   runtimeConfig: {
+    // Set by deploy.sh while building, reported by /healthz.
+    release: process.env.DEPLOY_RELEASE || 'dev',
     auth: {
       sessionTtlMinutes: 480,
       loginMaxAttempts: 5,

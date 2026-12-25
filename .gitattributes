@@ -1,0 +1,3 @@
+# 被 bash 讀的檔案一律 LF：Windows 的 core.autocrlf 會轉成 CRLF，bash 讀到 \r 會壞
+*.sh text eol=lf
+.env.deploy.example text eol=lf

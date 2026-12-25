@@ -14,7 +14,7 @@
     "dev:web": "npm run dev -w @vms/web",
     "dev:api": "npm run dev -w @vms/api",
     "dev:scheduler": "npm run dev -w @vms/scheduler",
-    "build": "npm run build -w @vms/web && npm run build -w @vms/api",
+    "build": "npm run build -w @vms/web && npm run build -w @vms/api && npm run build -w @vms/scheduler",
     "test": "npm test --workspaces --if-present",
     "blob:dev": "azurite-blob --silent --location .azurite --skipApiVersionCheck",
     "job": "npm run job -w @vms/scheduler --"

@@ -6,7 +6,7 @@ npm workspaces monorepo，正式環境跑三個 process。
 apps/
   web/        Nuxt 頁面（含 /api/** 轉發到 API，供開發與 SSR 使用）
   api/        API（獨立 Nitro）。api/ 是薄的路由檔，邏輯在 services/，共用工具在 utils/
-  scheduler/  排程（單一實例），Node 直接執行 TypeScript
+  scheduler/  排程（單一實例）
 packages/
   shared/     前後端共用：常數、zod schema、型別、無框架的工具函式（#shared）
   core/       API 與排程共用：資料庫（Drizzle + mysql2）、Azure Blob、MySQL 鎖
@@ -14,7 +14,7 @@ packages/
 
 ## 環境需求
 
-- Node.js >= 22.18（排程與 `packages/core` 直接以 Node 執行 `.ts`，不經編譯）
+- Node.js >= 22.18（開發時排程與 `packages/core` 直接以 Node 執行 `.ts`；佈署時排程會打包成 JS）
 - MySQL / MariaDB
 
 ## 開發
@@ -74,10 +74,12 @@ npm test
 
 ## 正式環境
 
+在開發機 build，正式機只接收檔案、重開 pm2（第一次設定、nginx、回滾見 [docs/deploy.md](docs/deploy.md)）：
+
 ```bash
-npm ci
-npm run build
-pm2 start process.server.json
+cp .env.deploy.example .env.deploy   # 第一次：填正式機的資訊
+./deploy.sh --check                  # 只檢查，不改任何東西
+./deploy.sh
 ```
 
 | process | port | 模式 |
@@ -86,7 +88,8 @@ pm2 start process.server.json
 | vms-api | 11001 | cluster |
 | vms-scheduler | – | fork，固定 1 個 |
 
-- 每個 app 的 `.env` 放在各自資料夾（`apps/*/.env`），由 pm2 以 `--env-file-if-exists` 載入。
+- api 與排程共用正式機上的一份 `.env`；web 只需要 API 的位址，由 `deploy.sh` 產生的 pm2 設定提供。
+- `process.server.json` 是在同一台機器上 build 完直接跑用的（讀各 app 資料夾的 `.env`），`deploy.sh` 不會用到它。
 - 反向代理（IIS / nginx）在同一個網域下：`/api/*` → `127.0.0.1:11001`，其餘 → `127.0.0.1:11000`。沒有拆分時 web 也會把 `/api` 轉給 API，功能相同，只是多一層轉送。
 - 執行時設定：web 用 `NUXT_*`（例如 `NUXT_API_ORIGIN`），API 用 `NITRO_*`（例如 `NITRO_AUTH_SESSION_TTL_MINUTES`）。
 
@@ -105,6 +108,7 @@ Schema 定義在 `packages/core/src/db/schema.ts`。索引與外鍵名稱沿用 
 | 指令 | 用途 |
 |---|---|
 | `npm run db:migrate -w @vms/core` | 套用 `packages/core/drizzle/` 裡尚未套用的 migration（空資料庫會從 baseline 建起） |
+| `npm run db:pending -w @vms/core` | 列出尚未套用的 migration，不執行 |
 | `npm run db:generate -w @vms/core -- --name <名稱>` | 改完 `schema.ts` 後產生 migration SQL，檢查後連同 `drizzle/` 一起 commit |
 | `npm run db:compare -w @vms/core -- <A> <B>` | 比較同一台伺服器上兩個資料庫的結構，有差異時列出並回傳 1 |
 | `npm run db:seed -w @vms/core [-- <名稱>...]` | 寫入基本資料（見下方「Seeder」） |
