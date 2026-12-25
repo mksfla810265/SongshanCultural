@@ -145,7 +145,7 @@ function signatureSavedAt(value: string) {
                 <div class="mt-1 space-y-2">
                   <div v-for="signature in row.savedSignatures" :key="signature.label" class="text-xs">
                     <p>{{ signature.label }}</p>
-                    <img :src="signature.signature || undefined" :alt="`${signature.label}簽章`" class="h-10 w-24 object-contain" loading="lazy">
+                    <SignaturePreview v-if="signature.signature" :signature="signature.signature" :alt="`${signature.label}簽章`" class="h-16" />
                     <time v-if="signature.savedAt" :datetime="signature.savedAt" class="break-words text-gray-500">{{ signatureSavedAt(signature.savedAt) }}</time>
                   </div>
                 </div>

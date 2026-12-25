@@ -1,6 +1,6 @@
 import { and, desc, eq, like } from 'drizzle-orm'
-import { schema } from '@vms/core'
-import type { Db, Tx } from '../utils/db'
+import { loadSignatureImages, schema } from '@vms/core'
+import type { Db, SignatureTx, Tx } from '../utils/db'
 import { forbidden, httpError, notFound, validationError } from '../utils/errors'
 import { isRecord, toId, type Input } from '../utils/input'
 import { sanitizeRichText } from '../utils/richText'
@@ -146,15 +146,18 @@ export async function updateViolation(tx: Tx, application: Application, input: I
   if (violation.documentType !== input.documentType) throw httpError(422, '不可變更單據類型')
   const { values } = await violationInput(input)
   await tx.update(table).set({ ...values, updatedAt: new Date() }).where(eq(table.id, violation.id))
-  return violationRecordPayload(await requireViolation(application, violation.id, tx))
+  const saved = await requireViolation(application, violation.id, tx)
+  await loadSignatureImages(tx, 'violation', [saved])
+  return violationRecordPayload(saved)
 }
 
-export async function deleteViolation(tx: Tx, application: Application, id: unknown) {
+export async function deleteViolation(tx: SignatureTx, application: Application, id: unknown) {
   const violation = await requireViolation(application, id, tx)
+  await tx.signatureFiles.remove('violation', violation)
   await tx.delete(table).where(and(eq(table.id, violation.id), eq(table.applicationId, application.id)))
 }
 
-export async function signViolation(tx: Tx, application: Application, input: Input, id: unknown, user: SessionUser) {
+export async function signViolation(tx: SignatureTx, application: Application, input: Input, id: unknown, user: SessionUser) {
   const violation = await requireViolation(application, id, tx)
   const payload = await validate(input, { key: `required|in:${SIGNERS.join(',')}`, signature: ['required', ...SIGNATURE_RULES] })
   const key = payload.key as Signer
@@ -163,11 +166,15 @@ export async function signViolation(tx: Tx, application: Application, input: Inp
   const current = violationRecordPayload(violation)
   if (current.signatureSaved[key]) throw httpError(409, '此簽名已儲存，不可覆寫')
   const now = new Date()
+  const signatures = { [key]: payload.signature }
+  await tx.signatureFiles.save('violation', application.id, { signatures })
   await tx.update(table).set({
-    signatures: { ...current.signatures, [key]: payload.signature },
+    signatures: { ...current.signatures, ...signatures },
     signatureSaved: { ...current.signatureSaved, [key]: true },
     signatureSavedAt: { ...current.signatureSavedAt, [key]: isoOrNull(now) },
     updatedAt: now,
   }).where(eq(table.id, violation.id))
-  return violationRecordPayload(await requireViolation(application, violation.id, tx))
+  const saved = await requireViolation(application, violation.id, tx)
+  await loadSignatureImages(tx, 'violation', [saved])
+  return violationRecordPayload(saved)
 }

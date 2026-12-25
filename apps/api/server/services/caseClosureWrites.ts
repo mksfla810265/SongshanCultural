@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
-import { schema } from '@vms/core'
-import type { Db, Tx } from '../utils/db'
+import { sameSignature, schema } from '@vms/core'
+import type { Db, SignatureTx, Tx } from '../utils/db'
 import type { SessionUser } from '../utils/authUser'
 import { forbidden, httpError } from '../utils/errors'
 import type { Input } from '../utils/input'
@@ -32,7 +32,7 @@ async function upsertClosure(tx: Tx, applicationId: number, values: Partial<type
     .onDuplicateKeyUpdate({ set: { ...values, updatedAt: now } })
 }
 
-export async function saveClosureForm(tx: Tx, application: Application, input: Input) {
+export async function saveClosureForm(tx: SignatureTx, application: Application, input: Input) {
   const payload = await validate(input, {
     actualUsageTime: 'nullable|array',
     additionalACTime: 'nullable|array',
@@ -45,16 +45,18 @@ export async function saveClosureForm(tx: Tx, application: Application, input: I
   const existing = await caseClosureOf(application.id, tx)
   const signature: string | null = payload.applicantSignature ?? null
   const now = new Date()
-  await upsertClosure(tx, application.id, {
+  const values = {
     actualUsageTime: payload.actualUsageTime ?? null,
     additionalAcTime: payload.additionalACTime ?? null,
     extraGarbageBags: payload.extraGarbageBags ?? null,
     violations: payload.violations ?? null,
     evaluationNotes: payload.evaluationNotes ?? null,
     applicantSignature: signature,
-    applicantSignedAt: isBlank(signature) ? null : existing?.applicantSignature === signature ? existing!.applicantSignedAt : now,
+    applicantSignedAt: isBlank(signature) ? null : existing && sameSignature(existing.applicantSignature, signature) ? existing.applicantSignedAt : now,
     timestamp: parseTaipei(payload.timestamp) ?? now,
-  })
+  }
+  await tx.signatureFiles.save('closure', application.id, values, existing)
+  await upsertClosure(tx, application.id, values)
 }
 
 const overriddenBy = (user: SessionUser) => ({ statusOverriddenAt: new Date(), statusOverriddenBy: user.id })

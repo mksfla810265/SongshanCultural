@@ -1,6 +1,6 @@
 import { and, asc, eq } from 'drizzle-orm'
-import { getDb, schema } from '@vms/core'
-import type { Db, Tx } from '../utils/db'
+import { getDb, loadSignatureImages, schema } from '@vms/core'
+import type { Db, SignatureTx, Tx } from '../utils/db'
 import { hasAnyRole, type SessionUser } from '../utils/authUser'
 import { forbidden, httpError, notFound, validationError } from '../utils/errors'
 import { isRecord, toId, type Input } from '../utils/input'
@@ -107,6 +107,7 @@ async function contactsOf(application: Application, basicInfo: BasicInfo | null,
 export async function doorAccessPayload(application: Application, db: Db = getDb()) {
   const basicInfo = await basicInfoOf(application.id, db)
   const entries = await db.select().from(table).where(eq(table.applicationId, application.id)).orderBy(asc(table.usageDate))
+  await loadSignatureImages(db, 'door', entries)
   return {
     activity: {
       id: String(application.id),
@@ -148,10 +149,12 @@ async function requireEntry(tx: Tx, application: Application, id: unknown): Prom
   return entry
 }
 
-async function updateEntry(tx: Tx, application: Application, entry: DoorAccessEntry, changes: Partial<DoorAccessEntry>) {
+async function updateEntry(tx: SignatureTx, application: Application, entry: DoorAccessEntry, changes: Partial<DoorAccessEntry>) {
+  await tx.signatureFiles.save('door', application.id, changes, entry)
   await tx.update(table).set({ ...changes, updatedAt: new Date() }).where(eq(table.id, entry.id))
   const [updated] = await tx.select().from(table).where(eq(table.id, entry.id))
   const scheduled = scheduledDates(await basicInfoOf(application.id, tx), entry.venueId)
+  await loadSignatureImages(tx, 'door', [updated!])
   return rowPayload(updated, entry.usageDate, scheduled.get(entry.usageDate))
 }
 
@@ -188,7 +191,7 @@ async function timesInput(input: Input, date: string, entry: DoorAccessEntry): P
 
 /** Saves a day's times, or that nobody entered. */
 export async function saveEntry(
-  tx: Tx, application: Application, input: Input, userId: number, params: { venueId: unknown; date: unknown },
+  tx: SignatureTx, application: Application, input: Input, userId: number, params: { venueId: unknown; date: unknown },
 ) {
   const { venueId, scheduled } = await requireVenue(tx, application, params.venueId)
   const date = String(params.date)
@@ -241,7 +244,7 @@ export async function addExtraEntry(tx: Tx, application: Application, input: Inp
   return rowPayload(await requireEntry(tx, application, result.insertId), date, undefined)
 }
 
-export async function signEntry(tx: Tx, application: Application, input: Input, userId: number, id: unknown) {
+export async function signEntry(tx: SignatureTx, application: Application, input: Input, userId: number, id: unknown) {
   const entry = await requireEntry(tx, application, id)
   const payload = await validate(input, {
     key: 'required|in:applicant,venueAcceptance',
@@ -261,7 +264,7 @@ export async function signEntry(tx: Tx, application: Application, input: Input, 
 }
 
 /** Clears a finished record so it can be filled in and signed again. */
-export async function resetEntry(tx: Tx, application: Application, userId: number, id: unknown) {
+export async function resetEntry(tx: SignatureTx, application: Application, userId: number, id: unknown) {
   const entry = await requireEntry(tx, application, id)
   if (!bothSigned(entry)) throw httpError(409, '只有已完成雙方簽名的紀錄可以重置')
   const signatures = Object.values(SIGNATURE_COLUMNS).flatMap((signers) => Object.values(signers).flat())
@@ -277,9 +280,10 @@ export async function resetEntry(tx: Tx, application: Application, userId: numbe
   })
 }
 
-export async function deleteExtraEntry(tx: Tx, application: Application, id: unknown) {
+export async function deleteExtraEntry(tx: SignatureTx, application: Application, id: unknown) {
   const entry = await requireEntry(tx, application, id)
   const scheduled = scheduledDates(await basicInfoOf(application.id, tx), entry.venueId)
   if (!entry.isExtra || scheduled.has(entry.usageDate)) throw httpError(422, '原申請日期不可刪除')
+  await tx.signatureFiles.remove('door', entry)
   await tx.delete(table).where(eq(table.id, entry.id))
 }

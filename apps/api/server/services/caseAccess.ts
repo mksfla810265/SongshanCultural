@@ -1,7 +1,7 @@
 import { getRouterParam, type H3Event } from 'h3'
 import type { SQL } from 'drizzle-orm'
 import { getDb } from '@vms/core'
-import type { Db, Tx } from '../utils/db'
+import type { Db, SignatureTx } from '../utils/db'
 import { hasAnyRole, type SessionUser } from '../utils/authUser'
 import { forbidden } from '../utils/errors'
 import type { Input } from '../utils/input'
@@ -55,7 +55,7 @@ export async function scopedCase(event: H3Event): Promise<Application> {
 /** changeCase() on the case in the URL (`activityId`). */
 export function changeScopedCase<T>(
   event: H3Event,
-  task: (tx: Tx, application: Application, input: Input) => Promise<T>,
+  task: (tx: SignatureTx, application: Application, input: Input) => Promise<T>,
 ): Promise<T> {
   const user = requireSessionUser(event)
   return changeCase(event, getRouterParam(event, 'activityId'), async (tx, application, input) => {

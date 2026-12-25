@@ -1,7 +1,8 @@
 import type { H3Event } from 'h3'
 import { eq } from 'drizzle-orm'
 import { getDb, schema } from '@vms/core'
-import { transaction, type Db, type Tx } from '../utils/db'
+import { withSignatures, type Db, type SignatureTx, type Tx } from '../utils/db'
+import { requireSessionUser } from '../utils/session'
 import { httpError, notFound } from '../utils/errors'
 import { bodyInput, type Input } from '../utils/input'
 import { isBlank } from '../utils/values'
@@ -53,7 +54,7 @@ export async function requireCaseUnlocked(application: Application, db: Db) {
 export async function changeCase<T>(
   event: H3Event,
   applicationId: unknown,
-  task: (tx: Tx, application: Application, input: Input) => Promise<T>,
+  task: (tx: SignatureTx, application: Application, input: Input) => Promise<T>,
   { evenIfLocked = false } = {},
 ): Promise<T> {
   const input = await bodyInput(event)
@@ -61,7 +62,7 @@ export async function changeCase<T>(
     const application = await findApplication(applicationId)
     return application ? caseFileIds(application.id, getDb()) : []
   }
-  return withAttachments(input, existingFileIds, () => transaction(async (tx) => {
+  return withAttachments(input, existingFileIds, () => withSignatures(requireSessionUser(event).id, async (tx) => {
     const application = await findApplication(applicationId, tx, { lock: true })
     if (!application) throw notFound()
     if (!evenIfLocked) await requireCaseUnlocked(application, tx)

@@ -867,7 +867,7 @@ onBeforeUnmount(() => {
                         <div v-if="row.signatureSaved[unit.key] && row.signatures[unit.key]" class="min-w-0 rounded-md bg-gray-50 p-3">
                           <p class="text-xs font-semibold text-gray-700">{{ unit.label }}</p>
                           <p class="mt-1 text-xs text-gray-500">{{ formatDateTime(row.signatureSavedAt[unit.key]) }}</p>
-                          <img :src="row.signatures[unit.key]" :alt="`${unit.label}簽名紀錄`" loading="lazy" class="mt-2 max-h-24 max-w-full object-contain" />
+                          <SignaturePreview :signature="row.signatures[unit.key]" :alt="`${unit.label}簽名紀錄`" class="mt-2 h-24" />
                         </div>
                       </template>
                     </div>
@@ -1244,9 +1244,11 @@ onBeforeUnmount(() => {
 
               <div class="rounded-xl border border-gray-200 bg-white p-4">
                 <p class="mb-3 text-xs font-semibold text-gray-500">簽名圖檔</p>
-                <div class="flex min-h-36 items-center justify-center rounded-lg bg-slate-50 p-4">
-                  <img :src="signatureRecord.signature" :alt="`${signatureRecord.label}簽名紀錄`" class="max-h-48 max-w-full object-contain" />
-                </div>
+                <SignaturePreview
+                  :signature="signatureRecord.signature"
+                  :alt="`${signatureRecord.label}簽名紀錄`"
+                  class="h-48 rounded-lg bg-slate-50"
+                />
               </div>
             </div>
 

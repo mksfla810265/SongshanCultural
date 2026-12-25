@@ -1,3 +1,4 @@
+import { sameSignature } from '@vms/core'
 import { isRecord } from '../utils/input'
 import { isoOrNull, parseTaipei } from '../utils/taipeiTime'
 import { validate } from '../utils/validation'
@@ -25,7 +26,7 @@ export async function signatureTimesFor(sent: unknown, signatures: Signatures, p
   return Object.fromEntries(Object.entries(signatures).map(([key, signature]) => {
     if (signature.trim() === '') return [key, null]
     const time = isoOrNull(parseTaipei(signatureSavedAt?.[key]))
-    return before.signatures?.[key] === signature
+    return sameSignature(before.signatures?.[key], signature)
       ? [key, before.signatureSavedAt?.[key] ?? time]
       : [key, time ?? isoOrNull(new Date())]
   }))

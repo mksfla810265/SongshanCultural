@@ -1,5 +1,5 @@
 import { asc, eq } from 'drizzle-orm'
-import { schema } from '@vms/core'
+import { loadSignatureImages, schema } from '@vms/core'
 import type { Db } from '../utils/db'
 import { isRecord } from '../utils/input'
 import { isBlank } from '../utils/values'
@@ -37,6 +37,7 @@ export function isHandoverConfirmed(record: Handover): boolean {
 async function handoverIssues(applicationId: number, venueIds: readonly string[], db: Db): Promise<string[]> {
   const table = schema.venueOpsHandovers
   const rows = await db.select().from(table).where(eq(table.applicationId, applicationId)).orderBy(asc(table.id))
+  await loadSignatureImages(db, 'handover', rows)
   const records = new Map(rows.map((row) => [`${canonicalVenueId(row.venueId)}:${row.mode}`, row]))
   const equipment = await equipmentByVenue(venueIds, db)
   return venueIds.filter((venueId) => equipment.get(venueId)!.length > 0).flatMap((venueId) =>
@@ -63,6 +64,7 @@ async function powerIssues(applicationId: number, sections: Sections, db: Db): P
 async function doorAccessIssues(applicationId: number, sections: Sections, venueIds: readonly string[], db: Db): Promise<string[]> {
   const table = schema.venueOpsDoorAccessEntries
   const entries = await db.select().from(table).where(eq(table.applicationId, applicationId)).orderBy(asc(table.id))
+  await loadSignatureImages(db, 'door', entries)
   return venueIds.flatMap((venueId) => {
     const stored = new Map<string, DoorAccessEntry>()
     for (const entry of entries) {
@@ -85,6 +87,7 @@ async function doorAccessIssues(applicationId: number, sections: Sections, venue
 
 async function safetyIssues(applicationId: number, sections: Sections, venueIds: readonly string[], db: Db): Promise<string[]> {
   const inspections = latestInspections(await inspectionRows(applicationId, db))
+  await loadSignatureImages(db, 'safety', inspections)
   const numbers = new Set(inspections.map(inspectionNumber))
   const isExpected = venueIds.length > 0 || inspections.length > 0 || sections.inspection?.safetyInspectionTime
   return [
@@ -102,6 +105,7 @@ async function safetyIssues(applicationId: number, sections: Sections, venueIds:
 async function equipmentIssues(applicationId: number, db: Db): Promise<string[]> {
   const record = await borrowSheetOf(applicationId, db)
   if (!record) return []
+  await loadSignatureImages(db, 'equipment', [record])
   const sheet = isRecord(record.equipmentBorrowSheet) ? record.equipmentBorrowSheet : {}
   const signatures = isRecord(sheet.signatures) ? sheet.signatures : {}
   const isOutstanding = !isBlank(record.items)
@@ -115,6 +119,7 @@ async function equipmentIssues(applicationId: number, db: Db): Promise<string[]>
 async function violationIssues(applicationId: number, db: Db): Promise<string[]> {
   const table = schema.venueOpsViolations
   const rows = await db.select().from(table).where(eq(table.applicationId, applicationId)).orderBy(asc(table.id))
+  await loadSignatureImages(db, 'violation', rows)
   return rows.flatMap((row) => {
     const isContract = row.documentType === 'contract'
     const number = (isContract ? row.contractNumber : row.advisoryNumber) || `#${row.id}`
