@@ -6,9 +6,10 @@
 #   cp .env.deploy.example .env.deploy     # 第一次：填正式機的資訊（.env.deploy 不進版控）
 #   ./deploy.sh --check                    # 只檢查正式機、.env 與資料庫（列出還沒跑的 migration），不 build、不改任何東西
 #   ./deploy.sh                            # 佈署
+#   ./deploy.sh --pull                     # 先 git pull 再佈署（可以跟其他參數一起用）
 #   ./deploy.sh -c .env.deploy.test        # 指定別的設定檔（多台目標就各一份）
 #
-# 佈署的是這個目錄「目前的程式碼」（含還沒 commit 的修改），腳本不會自己 git pull。
+# 佈署的是這個目錄「目前的程式碼」（含還沒 commit 的修改）。要先更新就加 --pull；沒加的話會問要不要 git pull（預設 N）。
 # 正式機第一次要準備的東西、nginx 設定、回滾，見 docs/deploy.md。
 #
 # 正式機需要：Linux、Node（版本符合 package.json 的 engines）、pm2、curl、tar，以及備份用的 mariadb-dump。
@@ -49,16 +50,19 @@ warn() {
 
 usage() {
     cat <<'EOF'
-Usage: ./deploy.sh [-c <config>] [--check]
+Usage: ./deploy.sh [-c <config>] [--check] [--pull]
   -c, --config <file>  deploy config (default: .env.deploy)
+  --pull               run git pull first (without it you are asked; default: no)
   --check              only check the target, its .env and the database (lists pending migrations);
                        no build, nothing changed on the target or in the database
 EOF
 }
 
 # ===== 參數與設定 =====
+ARGS=("$@")
 CONFIG_FILE=.env.deploy
 CHECK_ONLY=false
+GIT_PULL=false
 while (($# > 0)); do
     case "$1" in
         -c | --config)
@@ -70,6 +74,10 @@ while (($# > 0)); do
             CHECK_ONLY=true
             shift
             ;;
+        --pull)
+            GIT_PULL=true
+            shift
+            ;;
         -h | --help)
             usage
             exit 0
@@ -77,6 +85,32 @@ while (($# > 0)); do
         *) die "unknown argument '$1' (see ./deploy.sh --help)" ;;
     esac
 done
+
+# ===== git pull =====
+# 有 --pull 就直接執行，沒有就問（預設 N）；沒有終端機可以問的時候（cron、CI）當作 N。
+#   - 放在讀設定檔之前：後面的檢查都用更新後的程式碼
+#   - --ff-only：跟遠端分岔、或會蓋掉還沒 commit 的修改時 git 會拒絕，腳本就停下來，不會拿舊的程式碼去佈署
+#   - 另一個佈署正在跑時不 pull：它 build 到一半，原始碼會被換掉
+#   - pull 完用新的 deploy.sh 從頭跑：bash 是邊讀邊跑，這支腳本自己可能剛被換掉。DEPLOY_PULLED 讓它不再問、不再 pull
+if [[ -n "${DEPLOY_PULLED:-}" ]]; then
+    unset DEPLOY_PULLED
+else
+    if ! $GIT_PULL && [[ -t 0 ]]; then
+        read -r -p "Run git pull first? [y/N] " answer || answer=""
+        if [[ "$answer" =~ ^[Yy]([Ee][Ss])?$ ]]; then
+            GIT_PULL=true
+        fi
+    fi
+    if $GIT_PULL; then
+        other="$(cat "$SCRIPT_DIR/.deploy.lock/pid" 2>/dev/null || true)"
+        if [[ -n "$other" ]] && kill -0 "$other" 2>/dev/null; then
+            die "another deploy.sh (pid $other) is already running in $SCRIPT_DIR"
+        fi
+        echo "==> git pull"
+        git pull --ff-only || die "git pull failed (see above); nothing was deployed"
+        DEPLOY_PULLED=1 exec "$BASH" "$SCRIPT_DIR/deploy.sh" ${ARGS[@]+"${ARGS[@]}"}
+    fi
+fi
 
 [[ -f "$CONFIG_FILE" ]] || die "config file '$CONFIG_FILE' not found (copy .env.deploy.example to .env.deploy and fill it in)"
 # 設定檔就是 bash 變數。先去掉 \r：在 Windows 上編輯過的檔案也能讀。

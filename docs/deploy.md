@@ -7,6 +7,7 @@
 cp .env.deploy.example .env.deploy   # 第一次：填正式機的 host 與目錄
 ./deploy.sh --check                  # 只檢查（正式機、.env、資料庫，列出還沒跑的 migration），不 build、不改任何東西
 ./deploy.sh                          # 佈署
+./deploy.sh --pull                   # 先 git pull 再佈署；沒加 --pull 會先問要不要 pull（預設 N）
 ```
 
 佈署的是目前目錄的程式碼，包含還沒 commit 的修改（版本名稱會帶 `-dirty`）。

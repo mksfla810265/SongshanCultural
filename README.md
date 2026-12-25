@@ -80,6 +80,7 @@ npm test
 cp .env.deploy.example .env.deploy   # 第一次：填正式機的資訊
 ./deploy.sh --check                  # 只檢查，不改任何東西
 ./deploy.sh
+./deploy.sh --pull                   # 先 git pull 再佈署；沒加 --pull 會先問要不要 pull（預設 N）
 ```
 
 | process | port | 模式 |
