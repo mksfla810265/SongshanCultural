@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
-import { schema } from '@vms/core'
-import type { Db, Tx } from '../utils/db'
+import { loadSignatureImages, schema } from '@vms/core'
+import type { Db, SignatureTx } from '../utils/db'
 import { httpError } from '../utils/errors'
 import { isRecord, type Input } from '../utils/input'
 import { recordPayload, toColumnValues } from '../utils/rows'
@@ -98,7 +98,7 @@ async function sheetValues(input: Input, previous: unknown) {
   }
 }
 
-export async function saveBorrowSheet(tx: Tx, application: Application, input: Input): Promise<BorrowSheet> {
+export async function saveBorrowSheet(tx: SignatureTx, application: Application, input: Input): Promise<BorrowSheet> {
   const existing = await borrowSheetOf(application.id, tx)
   const fields = pick(input, [
     'items', 'otherItems', 'trackLightCount', 'trackLightUnitPrice', 'trackLightTotal', 'applicantSignature',
@@ -110,10 +110,13 @@ export async function saveBorrowSheet(tx: Tx, application: Application, input: I
   }
 
   const values = toColumnValues(table, fields)
+  await tx.signatureFiles.save('equipment', application.id, values, existing)
   const now = new Date()
   await tx.insert(table).values({ ...values, applicationId: application.id, createdAt: now, updatedAt: now })
     .onDuplicateKeyUpdate({ set: { ...values, updatedAt: now } })
-  return (await borrowSheetOf(application.id, tx))!
+  const saved = (await borrowSheetOf(application.id, tx))!
+  await loadSignatureImages(tx, 'equipment', [saved])
+  return saved
 }
 
 export function borrowSheetPayload(row: BorrowSheet) {

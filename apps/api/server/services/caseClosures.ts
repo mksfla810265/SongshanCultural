@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, getTableColumns, inArray, type SQL } from 'drizzle-orm'
-import { CASE_HISTORY_PREFIX, closedAt, getDb, schema } from '@vms/core'
+import { CASE_HISTORY_PREFIX, closedAt, getDb, loadSignatureImages, schema } from '@vms/core'
 import type { SessionUser } from '../utils/authUser'
 import { addDays, isoOrNull, taipeiDate } from '../utils/taipeiTime'
 import type { Db } from '../utils/db'
@@ -261,6 +261,7 @@ async function historyPayload({ application, closure, assignments }: ClosureReco
 export async function closureDetail(application: Application, user: SessionUser) {
   const [record] = await loadRecords([application])
   const { closure } = record!
+  if (closure) await loadSignatureImages(getDb(), 'closure', [closure])
   return {
     ...summaryPayload(record!, user),
     actualUsageTime: closure?.actualUsageTime ?? null,

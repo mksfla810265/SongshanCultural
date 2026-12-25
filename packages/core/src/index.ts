@@ -10,6 +10,7 @@ export {
 } from './retention.ts'
 export { LockTimeoutError, withNamedLock } from './lock.ts'
 export { CONTAINERS, createContainers, getBlobService, getContainer } from './blob.ts'
+export { InvalidSignatureError, loadSignatureImages, sameSignature, signatureTransaction, type SignatureTx } from './signatureFiles.ts'
 export { bcryptCost, hashPassword, needsRehash, passwordMatches } from './password.ts'
 export type { ContainerName } from './blob.ts'
 export type { ContainerClient } from '@azure/storage-blob'

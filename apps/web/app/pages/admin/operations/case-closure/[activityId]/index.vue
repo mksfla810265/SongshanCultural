@@ -347,10 +347,11 @@ async function printClosureRecord() {
 
                   <div v-if="section.key === 'power' && !item.signatures?.length" class="mt-4 max-w-64">
                     <template v-if="item.signature">
-                      <PowerSignaturePreview
+                      <SignaturePreview
+                        rotate-portrait
                         :signature="item.signature"
                         :alt="`${item.title}的簽名`"
-                        class="h-24 rounded-lg border-gray-200"
+                        class="h-24 rounded-lg border border-gray-200 bg-white"
                       />
                       <p class="mt-1.5 flex flex-wrap gap-x-1 text-xs text-gray-500">
                         <span>簽名儲存時間</span>
@@ -385,18 +386,14 @@ async function printClosureRecord() {
                   >
                     <div v-for="signature in item.signatures" :key="signature.label" class="flex min-w-0 flex-col">
                       <p class="mb-2 flex-1 text-sm text-gray-500">{{ signature.label }}</p>
-                      <PowerSignaturePreview
-                        v-if="section.key === 'power' && signature.signature"
+                      <SignaturePreview
+                        v-if="signature.signature"
                         :signature="signature.signature"
+                        :rotate-portrait="section.key === 'power'"
                         :alt="`${item.title}的${signature.label}簽名`"
-                        class="aspect-[2/1] rounded-lg border-gray-200"
+                        class="rounded-lg border border-gray-200 bg-white"
+                        :class="section.key === 'power' ? 'aspect-[2/1]' : 'h-24'"
                       />
-                      <img
-                        v-else-if="signature.signature"
-                        :src="signature.signature"
-                        :alt="`${item.title}的${signature.label}簽名`"
-                        class="h-24 w-full rounded-lg border border-gray-200 bg-white object-contain"
-                      >
                       <div
                         v-else
                         class="flex items-center justify-center rounded-lg border border-gray-200 bg-gray-100 text-sm text-gray-400"

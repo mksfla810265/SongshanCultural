@@ -1,7 +1,7 @@
 import { setResponseStatus, type H3Event } from 'h3'
 import { desc, eq } from 'drizzle-orm'
-import { getDb, schema } from '@vms/core'
-import type { Db, Tx } from '../utils/db'
+import { getDb, loadSignatureImages, schema } from '@vms/core'
+import type { Db, SignatureTx } from '../utils/db'
 import { httpError } from '../utils/errors'
 import type { Input } from '../utils/input'
 import { withLock } from '../utils/lock'
@@ -18,15 +18,19 @@ import { createViolation, VIOLATION_NUMBER_LOCK, violationRecordPayload } from '
 
 interface Section {
   read: (applicationId: number, db: Db) => Promise<unknown>
-  save: (tx: Tx, application: Application, input: Input) => Promise<unknown>
+  save: (tx: SignatureTx, application: Application, input: Input) => Promise<unknown>
 }
 
 const { venueOpsCharges, venueOpsHandovers, venueOpsViolations } = schema
 
 const SECTIONS: Record<string, Section> = {
   handover: {
-    read: async (id, db) => (await db.select().from(venueOpsHandovers)
-      .where(eq(venueOpsHandovers.applicationId, id)).orderBy(desc(venueOpsHandovers.id))).map(handoverRecordPayload),
+    read: async (id, db) => {
+      const rows = await db.select().from(venueOpsHandovers)
+        .where(eq(venueOpsHandovers.applicationId, id)).orderBy(desc(venueOpsHandovers.id))
+      await loadSignatureImages(db, 'handover', rows)
+      return rows.map(handoverRecordPayload)
+    },
     save: saveHandoverRecord,
   },
   power: { read: powerRecordsPayload, save: savePowerRecord },
@@ -34,7 +38,9 @@ const SECTIONS: Record<string, Section> = {
   equipment: {
     read: async (id, db) => {
       const sheet = await borrowSheetOf(id, db)
-      return sheet ? borrowSheetPayload(sheet) : {}
+      if (!sheet) return {}
+      await loadSignatureImages(db, 'equipment', [sheet])
+      return borrowSheetPayload(sheet)
     },
     save: async (tx, application, input) => borrowSheetPayload(await saveBorrowSheet(tx, application, input)),
   },
@@ -44,8 +50,12 @@ const SECTIONS: Record<string, Section> = {
     save: addCharge,
   },
   violation: {
-    read: async (id, db) => (await db.select().from(venueOpsViolations)
-      .where(eq(venueOpsViolations.applicationId, id)).orderBy(desc(venueOpsViolations.id))).map(violationRecordPayload),
+    read: async (id, db) => {
+      const rows = await db.select().from(venueOpsViolations)
+        .where(eq(venueOpsViolations.applicationId, id)).orderBy(desc(venueOpsViolations.id))
+      await loadSignatureImages(db, 'violation', rows)
+      return rows.map(violationRecordPayload)
+    },
     save: async (tx, application, input) => violationRecordPayload(await createViolation(tx, application, input)),
   },
 }

@@ -40,10 +40,11 @@ const signedCount = computed(() => slots.value.filter(entry => entry.signature).
       >
         <p class="text-xs font-semibold leading-4 text-slate-700" :class="{ 'flex-1': signature || disabled }">{{ slot.label }}</p>
         <template v-if="signature">
-          <PowerSignaturePreview
+          <SignaturePreview
+            rotate-portrait
             :signature="signature"
             :alt="`${slot.label}簽名檔`"
-            class="aspect-[2/1] rounded-md border-emerald-100"
+            class="aspect-[2/1] rounded-md border border-emerald-100 bg-white"
           />
           <time v-if="savedAt" :datetime="savedAt" class="text-xs text-emerald-700">{{ formatPowerSignedAt(savedAt) }}</time>
           <span v-else class="text-xs text-emerald-700">已簽名，無時間紀錄</span>

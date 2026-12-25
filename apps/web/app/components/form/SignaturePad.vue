@@ -70,13 +70,11 @@ function saveSignature(value: string) {
         </span>
         <span class="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">已完成</span>
       </div>
-      <div class="flex items-center justify-center bg-white px-4 py-3" :style="{ minHeight: `${Math.min(height, 136)}px` }">
-        <img
-          :src="modelValue"
-          :alt="`${label}簽名檔`"
-          class="max-h-28 max-w-full object-contain"
-        />
-      </div>
+      <SignaturePreview
+        :signature="modelValue"
+        :alt="`${label}簽名檔`"
+        :style="{ height: `${height}px` }"
+      />
     </div>
 
     <div

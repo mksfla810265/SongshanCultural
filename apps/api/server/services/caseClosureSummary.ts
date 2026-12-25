@@ -1,5 +1,5 @@
 import { and, asc, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
-import { getDb, schema } from '@vms/core'
+import { getDb, loadSignatureImages, schema } from '@vms/core'
 import { isRecord } from '../utils/input'
 import { plainTextOf } from '../utils/richText'
 import { isoOrNull, taipeiDate } from '../utils/taipeiTime'
@@ -64,9 +64,11 @@ function equipmentText(items: unknown): string {
 const signatureOrNull = (value: unknown) => (typeof value === 'string' && value.trim() !== '' ? value : null)
 
 async function handoverSection(applicationId: number) {
+  const db = getDb()
   const table = schema.venueOpsHandovers
-  const rows = await getDb().select().from(table).where(eq(table.applicationId, applicationId))
+  const rows = await db.select().from(table).where(eq(table.applicationId, applicationId))
     .orderBy(asc(table.timestamp), asc(table.id))
+  await loadSignatureImages(db, 'handover', rows)
   return section('handover', '點交點回', rows.map((row) => {
     const isReturn = row.mode === 'return'
     const sheet = isRecord(row.equipmentHandoverSheet) ? row.equipmentHandoverSheet : {}
@@ -210,6 +212,7 @@ async function powerSection(applicationId: number, { basicInfo, electricity }: S
   const db = getDb()
   const table = schema.venueOpsPowers
   const rows = await db.select().from(table).where(eq(table.applicationId, applicationId))
+  await loadSignatureImages(db, 'power', rows)
   const signed = groupBy(await powerSignatureRecords(applicationId, db), (record) => `${record.venueId}:${record.sourceKey}`)
   const devices = await signableDevices(basicInfo, electricity, db)
   const estimates = list(electricity?.powerEstimates).filter(isRecord)
@@ -244,9 +247,11 @@ async function powerSection(applicationId: number, { basicInfo, electricity }: S
 }
 
 async function doorAccessSection(applicationId: number, basicInfo: BasicInfo | null) {
+  const db = getDb()
   const table = schema.venueOpsDoorAccessEntries
-  const rows = await getDb().select().from(table).where(eq(table.applicationId, applicationId))
+  const rows = await db.select().from(table).where(eq(table.applicationId, applicationId))
     .orderBy(asc(table.usageDate), asc(table.venueId), asc(table.id))
+  await loadSignatureImages(db, 'door', rows)
   const scheduled = new Map([...new Set(rows.map((row) => canonicalVenueId(row.venueId)))]
     .map((venueId) => [venueId, scheduledDates(basicInfo, venueId)]))
   return section('doorAccess', '開關門紀錄', rows.map((row) => {
@@ -290,6 +295,7 @@ async function doorAccessSection(applicationId: number, basicInfo: BasicInfo | n
 async function safetySection(applicationId: number) {
   const db = getDb()
   const rows = latestInspections(await inspectionRows(applicationId, db))
+  await loadSignatureImages(db, 'safety', rows)
   const files = await filesById(rows.flatMap(photoFileIds), db)
   return section('safety', '安全檢查', rows.map((row) => {
     const photos = photoFileIds(row)
@@ -319,8 +325,10 @@ async function safetySection(applicationId: number) {
 }
 
 async function equipmentSection(applicationId: number) {
-  const row = await borrowSheetOf(applicationId, getDb())
+  const db = getDb()
+  const row = await borrowSheetOf(applicationId, db)
   if (!row) return section('equipment', '借用單', [])
+  await loadSignatureImages(db, 'equipment', [row])
   const sheet = isRecord(row.equipmentBorrowSheet) ? row.equipmentBorrowSheet : null
   const operations = list(sheet?.operations)
   const signatures: Signature[] = [
@@ -384,9 +392,11 @@ async function chargesSection(applicationId: number) {
 }
 
 async function violationSection(applicationId: number) {
+  const db = getDb()
   const table = schema.venueOpsViolations
-  const rows = await getDb().select().from(table).where(eq(table.applicationId, applicationId))
+  const rows = await db.select().from(table).where(eq(table.applicationId, applicationId))
     .orderBy(asc(table.issuedOn), asc(table.id))
+  await loadSignatureImages(db, 'violation', rows)
   return section('violations', '違規紀錄', rows.map((row) => {
     const isContract = row.documentType === 'contract'
     const number = isContract ? row.contractNumber : row.advisoryNumber

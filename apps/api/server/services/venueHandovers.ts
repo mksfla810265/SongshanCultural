@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, sql, or } from 'drizzle-orm'
-import { getDb, schema } from '@vms/core'
-import type { Db, Tx } from '../utils/db'
+import { getDb, loadSignatureImages, schema } from '@vms/core'
+import type { Db, SignatureTx } from '../utils/db'
 import { httpError, validationError } from '../utils/errors'
 import { isRecord, type Input } from '../utils/input'
 import { recordPayload } from '../utils/rows'
@@ -65,6 +65,7 @@ export async function venueHandoversPayload(application: Application, db: Db = g
   const venueIds = normalizeVenueIds(venueIdsOf(basicInfo))
   const equipment = await equipmentByVenue(venueIds, db)
   const records = await db.select().from(table).where(eq(table.applicationId, application.id)).orderBy(desc(table.id))
+  await loadSignatureImages(db, 'handover', records)
   return {
     id: String(application.id),
     activityName: basicInfo?.activityName ?? null,
@@ -103,7 +104,7 @@ export async function venueHandoversPayload(application: Application, db: Db = g
 }
 
 /** Saves the record of one venue; one the application does not have is ignored. */
-async function saveHandover(tx: Tx, application: Application, input: Input, equipment: Awaited<ReturnType<typeof equipmentByVenue>>) {
+async function saveHandover(tx: SignatureTx, application: Application, input: Input, equipment: Awaited<ReturnType<typeof equipmentByVenue>>) {
   const venueId = canonicalVenueId(input.venueId)
   const items = equipment.get(venueId)
   if (!items) return
@@ -138,6 +139,7 @@ async function saveHandover(tx: Tx, application: Application, input: Input, equi
     timestamp: parseTaipei(timestamp) ?? now,
     updatedAt: now,
   }
+  await tx.signatureFiles.save('handover', application.id, values, existing)
   let id = existing?.id
   if (id !== undefined) await tx.update(table).set(values).where(eq(table.id, id))
   else [{ insertId: id }] = await tx.insert(table).values({ ...values, applicationId: application.id, venueId, mode, createdAt: now })
@@ -149,16 +151,17 @@ async function equipmentOf(application: Application, db: Db) {
 }
 
 /** Saves the venues sent in `venues`. */
-export async function saveHandovers(tx: Tx, application: Application, venues: unknown) {
+export async function saveHandovers(tx: SignatureTx, application: Application, venues: unknown) {
   const equipment = await equipmentOf(application, tx)
   for (const venue of list(venues).filter(isRecord)) await saveHandover(tx, application, venue, equipment)
 }
 
 /** Saves a single venue and returns its record. */
-export async function saveHandoverRecord(tx: Tx, application: Application, input: Input) {
+export async function saveHandoverRecord(tx: SignatureTx, application: Application, input: Input) {
   const id = await saveHandover(tx, application, input, await equipmentOf(application, tx))
   if (id === undefined) throw validationError({ venueId: ['指定場地不在此活動的申請場地內。'] })
   const [row] = await tx.select().from(table).where(eq(table.id, id))
+  await loadSignatureImages(tx, 'handover', [row!])
   return handoverRecordPayload(row!)
 }
 

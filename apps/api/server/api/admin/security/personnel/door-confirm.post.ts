@@ -1,5 +1,7 @@
 import { defineEventHandler, setResponseStatus } from 'h3'
-import { getDb, schema } from '@vms/core'
+import { schema } from '@vms/core'
+import { withSignatures } from '../../../../utils/db'
+import { requireSessionUser } from '../../../../utils/session'
 import { requireEventRoles } from '../../../../utils/authorization'
 import { bodyInput } from '../../../../utils/input'
 import { isoOrNull, parseTaipei } from '../../../../utils/taipeiTime'
@@ -20,7 +22,7 @@ export default defineEventHandler(async (event) => {
   const now = new Date()
   const timestamp = parseTaipei(input.timestamp) ?? now
   const signature = input.applicantSignature ?? null
-  const [result] = await getDb().insert(schema.securityDoorConfirms).values({
+  const values = {
     venueId: input.venueId,
     personnelName: input.personnelName,
     action: input.action,
@@ -29,6 +31,10 @@ export default defineEventHandler(async (event) => {
     applicantSignature: signature,
     createdAt: now,
     updatedAt: now,
+  }
+  const [result] = await withSignatures(requireSessionUser(event).id, async (tx) => {
+    await tx.signatureFiles.save('security', null, values)
+    return tx.insert(schema.securityDoorConfirms).values(values)
   })
   setResponseStatus(event, 201)
   return {

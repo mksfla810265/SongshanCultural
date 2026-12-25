@@ -40,6 +40,18 @@ npm run dev                             # web :3000、api :3001、scheduler，�
 
 - **登入**：由 API 處理（`/api/auth/*`）。session 存在 `user_sessions`，cookie `vms-session` 只放隨機 token，資料庫只存它的 SHA-256。登出、停用帳號、修改密碼（會登出該帳號其他 session）都會立即生效。密碼雜湊為 bcrypt（`$2y$`）。
 - **檔案**：上傳以串流寫入 Azure Blob 的 `attachments` 容器（私有），中繼資料在 `uploaded_files`。瀏覽器只能經由 `/api/files/{id}/view`、`/download` 取得內容，API 會檢查權限並設定安全標頭。檔案內容被清除時設定 `uploaded_files.purged_at`，紀錄上仍看得到檔名。
+- **手寫簽名**：PNG 圖片放在私有的 `signatures` 容器。MySQL 的 `signatures` 表記錄路徑、用途、案件及操作帳號。大美規設備維持原本逐台簽署的方式，其他表單在原簽名欄位存 `sig_form_…` 識別碼。API 依案件與簽名欄位讀取圖片，回傳原有的 PNG Data URL 格式。資料庫備份不含圖片，請另外備份 Blob 容器。
+
+### 搬移既有表單簽名
+
+先部署支援讀取識別碼的 API，確認 `packages/core/.env` 與 API 指向相同的資料庫和 Blob 帳戶，且已建立 `signatures` 容器。
+
+```bash
+npm run signatures:backfill -w @vms/core            # 唯讀盤點
+npm run signatures:backfill -w @vms/core -- --apply # 搬移內嵌 PNG
+```
+
+工具逐筆鎖定原紀錄，上傳並讀回比對後才更新簽名欄位。重跑會略過已搬移的圖片。統計以欄位計算，同一筆紀錄中同一簽署人重複儲存的相同圖片只上傳一次。搬移後再盤點一次，確認 `embedded`、`unexpected` 和 `failedRows` 都是 0。無法辨識的舊值會保留在原欄位。
 
 ## API 的寫入規則
 

@@ -34,7 +34,8 @@ async function waitForImage(image: HTMLImageElement): Promise<boolean> {
   return true
 }
 
-function prepareSignature(image: HTMLImageElement, source: string, rotatePortrait: boolean): string {
+/** Trim blank canvas for screen previews and print without changing the original signature. */
+export function prepareSignature(image: HTMLImageElement, source: string, rotatePortrait: boolean): string {
   if (!image.complete || !image.naturalWidth || !image.naturalHeight) return source
   try {
     const canvas = document.createElement('canvas')

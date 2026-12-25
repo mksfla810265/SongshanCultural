@@ -1,6 +1,6 @@
 import { eq, inArray } from 'drizzle-orm'
-import { schema } from '@vms/core'
-import type { Db, Tx } from '../utils/db'
+import { loadSignatureImages, schema } from '@vms/core'
+import type { Db, SignatureTx } from '../utils/db'
 import { notFound, validationError, type ValidationErrors } from '../utils/errors'
 import type { Input } from '../utils/input'
 import { isoOrNull, parseTaipei } from '../utils/taipeiTime'
@@ -24,6 +24,7 @@ const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp
 const refuse = (field: string, message: string) => validationError({ [field]: [message] })
 
 async function inspectionPayloads(rows: readonly SafetyInspection[], db: Db) {
+  await loadSignatureImages(db, 'safety', rows)
   const files = await filesById(rows.flatMap(photoFileIds), db)
   return rows.map((row) => ({
     id: String(row.id),
@@ -91,7 +92,7 @@ function readChecklist(checklist: Record<string, any>, expected: readonly string
   return items
 }
 
-export async function saveInspection(tx: Tx, application: Application, input: Input) {
+export async function saveInspection(tx: SignatureTx, application: Application, input: Input) {
   const photos = await filesById(list(input.photoFileIds).filter((id): id is string => typeof id === 'string'), tx)
   const payload = await validate(input, {
     inspectionType: 'required|in:initial,reinspection',
@@ -122,7 +123,7 @@ export async function saveInspection(tx: Tx, application: Application, input: In
 
   const signatures = { applicant: payload.signatures.applicant, venueOps: payload.signatures.venueOps }
   const now = new Date()
-  const [result] = await tx.insert(table).values({
+  const values = {
     applicationId: application.id,
     passed: failed.length === 0,
     failureReasons: {
@@ -141,13 +142,15 @@ export async function saveInspection(tx: Tx, application: Application, input: In
     timestamp: now,
     createdAt: now,
     updatedAt: now,
-  })
+  }
+  await tx.signatureFiles.save('safety', application.id, values)
+  const [result] = await tx.insert(table).values(values)
   const rows = await tx.select().from(table).where(eq(table.id, result.insertId))
   return (await inspectionPayloads(rows, tx))[0]!
 }
 
 /** Removes the latest inspection so that it can be done and signed again; earlier ones stay. */
-export async function reopenInspection(tx: Tx, application: Application, type: unknown, input: Input) {
+export async function reopenInspection(tx: SignatureTx, application: Application, type: unknown, input: Input) {
   if (type !== 'initial' && type !== 'reinspection') throw refuse('inspectionType', '檢查階段不正確。')
   const payload = await validate(input, { inspectionNumber: 'sometimes|integer|min:0', recordId: 'sometimes|integer' })
   const number = type === 'initial' ? 0 : Number(payload.inspectionNumber ?? 1)
@@ -162,6 +165,7 @@ export async function reopenInspection(tx: Tx, application: Application, type: u
   if (payload.recordId !== undefined && Number(payload.recordId) !== selected[0]!.id) {
     throw refuse('inspectionType', '紀錄已更新，請重新載入。')
   }
+  for (const row of selected) await tx.signatureFiles.remove('safety', row)
   await tx.delete(table).where(inArray(table.id, selected.map((row) => row.id)))
   return {
     message: `${type === 'initial' ? '初檢' : '複檢'}已開放修改，雙方簽名需重新簽署。`,

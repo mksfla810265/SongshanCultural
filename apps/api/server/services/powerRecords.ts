@@ -1,6 +1,6 @@
 import { and, desc, eq } from 'drizzle-orm'
-import { schema } from '@vms/core'
-import type { Db, Tx } from '../utils/db'
+import { loadSignatureImages, sameSignature, schema } from '@vms/core'
+import type { Db, SignatureTx, Tx } from '../utils/db'
 import { validationError } from '../utils/errors'
 import { isRecord, type Input } from '../utils/input'
 import { recordPayload } from '../utils/rows'
@@ -45,6 +45,7 @@ async function powerRecordOf(applicationId: number, mode: Mode, db: Db): Promise
 
 export async function powerRecordsPayload(applicationId: number, db: Db) {
   const rows = await db.select().from(table).where(eq(table.applicationId, applicationId)).orderBy(desc(table.id))
+  await loadSignatureImages(db, 'power', rows)
   return [...rows.map(powerRecordPayload), ...await powerSignatureRecords(applicationId, db)]
 }
 
@@ -55,23 +56,26 @@ async function requireNoDevices(application: Application, db: Db) {
 }
 
 /** Creates or updates the record of a stage, noting when each signature changed. */
-async function saveStage(tx: Tx, applicationId: number, mode: Mode, values: Partial<PowerRecord>): Promise<PowerRecord> {
+async function saveStage(tx: SignatureTx, applicationId: number, mode: Mode, values: Partial<PowerRecord>): Promise<PowerRecord> {
   const existing = await powerRecordOf(applicationId, mode, tx)
   const now = new Date()
   const signatureSavedAt = { ...(existing?.signatureSavedAt as Record<string, string | null> | null) }
   for (const key of SIGNATURES) {
-    if (values[key] !== undefined && values[key] !== (existing?.[key] ?? null)) {
+    if (values[key] !== undefined && !sameSignature(existing?.[key] ?? null, values[key])) {
       signatureSavedAt[key] = values[key] ? isoOrNull(now) : null
     }
   }
   const changes = { ...values, signatureSavedAt, timestamp: now, updatedAt: now }
+  await tx.signatureFiles.save('power', applicationId, changes, existing)
   if (existing) await tx.update(table).set(changes).where(eq(table.id, existing.id))
   else await tx.insert(table).values({ ...changes, applicationId, mode, createdAt: now })
-  return (await powerRecordOf(applicationId, mode, tx))!
+  const saved = (await powerRecordOf(applicationId, mode, tx))!
+  await loadSignatureImages(tx, 'power', [saved])
+  return saved
 }
 
 /** Saves the whole form of a stage. */
-export async function savePowerRecord(tx: Tx, application: Application, input: Input) {
+export async function savePowerRecord(tx: SignatureTx, application: Application, input: Input) {
   await requireNoDevices(application, tx)
   const isConnect = input.mode === 'connect'
   const payload = await validate(input, {
@@ -115,7 +119,7 @@ export async function savePowerRecord(tx: Tx, application: Application, input: I
 
 /** Saves one signature: of a device, or of the activity's single record per stage. */
 export async function savePowerSignature(
-  tx: Tx, application: Application, input: Input, userId: number, onUpload: (path: string) => void,
+  tx: SignatureTx, application: Application, input: Input, userId: number, onUpload: (path: string) => void,
 ) {
   const payload = await validate(input, {
     mode: 'required|in:connect,disconnect,shared',
