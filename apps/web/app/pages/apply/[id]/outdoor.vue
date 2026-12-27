@@ -3,11 +3,14 @@ import { useForm, useField } from 'vee-validate'
 import { toTypedSchema } from '@vee-validate/zod'
 import { outdoorSchema, type OutdoorForm } from '#shared/schemas'
 import { calculateOutdoorCompletionPercent } from '#shared/utils/outdoor-progress'
+import type { FileInfo } from '~/components/form/FileUpload.vue'
+import { resolveFileInfo } from '~/utils/fileInfo'
 
 definePageMeta({ layout: 'applicant' })
 
 const route = useRoute()
 const applicationId = route.params.id as string
+const notificationStore = useNotificationStore()
 
 const { data: existing } = await useFetch(`/api/applications/${applicationId}/outdoor`)
 
@@ -66,6 +69,47 @@ watch(
   },
   { deep: true, immediate: true },
 )
+
+async function openPdfPreview(file: FileInfo) {
+  try {
+    const previewFile = await resolveFileInfo(file)
+    if (previewFile.mimeType !== 'application/pdf' && !previewFile.name.toLowerCase().endsWith('.pdf')) {
+      notificationStore.add('warning', '無法預覽', '目前僅支援 PDF 檔案預覽。', 5000)
+      return
+    }
+
+    if (!previewFile.url) {
+      notificationStore.add('warning', '無法預覽', '找不到可預覽的檔案連結。', 5000)
+      return
+    }
+
+    window.open(previewFile.url, '_blank', 'noopener,noreferrer')
+  } catch (error: any) {
+    notificationStore.add('error', '無法預覽', error?.data?.message || '取得檔案資訊失敗。', 5000)
+  }
+}
+
+async function downloadUploadedFile(file: FileInfo) {
+  try {
+    const targetFile = await resolveFileInfo(file)
+    const downloadUrl = targetFile.downloadUrl ?? targetFile.url
+
+    if (!downloadUrl) {
+      notificationStore.add('warning', '無法下載', '找不到可下載的檔案連結。', 5000)
+      return
+    }
+
+    const link = document.createElement('a')
+    link.href = downloadUrl
+    link.download = targetFile.name
+    link.rel = 'noopener noreferrer'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  } catch (error: any) {
+    notificationStore.add('error', '無法下載', error?.data?.message || '取得檔案資訊失敗。', 5000)
+  }
+}
 
 // Auto-save
 async function saveFn(data: OutdoorForm) {
@@ -153,6 +197,8 @@ const onSubmit = handleSubmit(async (formValues) => {
                 v-model="outdoorDescriptionFileId.value.value"
                 accept=".pdf,.jpg,.png,.doc,.docx"
                 :max-size="10 * 1024 * 1024"
+                @preview="openPdfPreview"
+                @download="downloadUploadedFile"
               />
             </FormField>
 
@@ -220,6 +266,8 @@ const onSubmit = handleSubmit(async (formValues) => {
                 v-model="tentPermitScreenshotFileId.value.value"
                 accept=".jpg,.png,.pdf"
                 :max-size="5 * 1024 * 1024"
+                @preview="openPdfPreview"
+                @download="downloadUploadedFile"
               />
             </FormField>
 
@@ -228,6 +276,8 @@ const onSubmit = handleSubmit(async (formValues) => {
                 v-model="tentPermitDocumentFileId.value.value"
                 accept=".pdf,.jpg,.png"
                 :max-size="10 * 1024 * 1024"
+                @preview="openPdfPreview"
+                @download="downloadUploadedFile"
               />
             </FormField>
           </div>
@@ -266,6 +316,8 @@ const onSubmit = handleSubmit(async (formValues) => {
                 v-model="structuralSafetyCertFileId.value.value"
                 accept=".pdf,.jpg,.png"
                 :max-size="10 * 1024 * 1024"
+                @preview="openPdfPreview"
+                @download="downloadUploadedFile"
               />
               <p class="mt-1 text-xs text-gray-500">
                 高度超過2公尺之戶外裝置需提供結構安全證明
