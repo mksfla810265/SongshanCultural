@@ -15,6 +15,8 @@
 # 正式機需要：Linux、Node（版本符合 package.json 的 engines）、pm2、curl、tar，以及備份用的 mariadb-dump。
 # web 與 api 的 .output 已經包含執行時用到的套件；排程由 apps/scheduler/build.mjs 打包成單純的 JS。都沒有原生模組，
 # 所以可以在 Windows 上 build。
+# pm2 開機自動啟動（systemd 服務 pm2-<使用者>）由第 1 步檢查並自動設定：ssh 的帳號要是 root，或能免密碼 sudo；
+# 都不行的話第 1 步會停下來，印出要在正式機上手動跑一次的指令。--check 只提醒，不會改。
 #
 # 正式機上的 DEPLOY_PATH：
 #   .env                        api 與排程執行時的設定（資料庫、Blob）；DEPLOY_ENV_FILE 有設就由本腳本上傳
@@ -24,7 +26,7 @@
 #   logs/<pm2 名稱>.{out,err}.log
 #
 # 流程（任何一步失敗就停；第 4 步之前失敗的話，正式機和資料庫完全沒被動到；第 5 步切換之前失敗的話，正式機上跑的版本沒被動到）：
-#   1. 檢查 .env、正式機的工具與 port、資料庫連得上、列出還沒跑的 migration——還沒 build 就先擋
+#   1. 檢查 .env、正式機的工具、port 與 pm2 開機自動啟動、資料庫連得上、列出還沒跑的 migration——還沒 build 就先擋
 #   2. package-lock.json 有變才 npm ci
 #   3. web、api、scheduler 同時 build，全部成功才打包
 #   4. 資料庫 migration（packages/core/drizzle/，只套用還沒跑過的；連線方式見 .env.deploy.example 的 DB_MIGRATE）
@@ -295,7 +297,7 @@ if [[ "$DB_MIGRATE" == direct && "$DB_HOST_OVERRIDDEN" == 0 ]]; then
     esac
 fi
 
-PREFLIGHT="$(remote_bash BASE="$DEPLOY_PATH" DUMP_COMMAND="$DUMP_COMMAND" \
+PREFLIGHT="$(remote_bash CHECK_ONLY="$CHECK_ONLY" BASE="$DEPLOY_PATH" DUMP_COMMAND="$DUMP_COMMAND" \
     WEB="${PM2_PREFIX}-web:${WEB_PORT}" API="${PM2_PREFIX}-api:${API_PORT}" <<'REMOTE'
 missing=""
 for c in node pm2 curl tar; do
@@ -339,11 +341,115 @@ if ! command -v "$DUMP_COMMAND" >/dev/null 2>&1; then
     echo "WARNING: $DUMP_COMMAND not found on the target: the scheduled database backup will fail." >&2
     echo "         Install the MariaDB client (Ubuntu: apt install mariadb-client), or set MYSQLDUMP_PATH in .env." >&2
 fi
-# pm2 save 只把清單存進 dump.pm2，開機時要靠 pm2 startup 建的 systemd 服務去恢復
-if [[ -d /run/systemd/system ]] && ! systemctl is-enabled --quiet "pm2-$(id -un)" 2>/dev/null; then
-    echo "WARNING: systemd service pm2-$(id -un) is not enabled: after a reboot the apps will not come back." >&2
-    echo "         Run 'pm2 startup' on the target once and follow what it prints." >&2
+
+# >>> pm2-boot（各專案的 deploy.sh 這一段一字不差，到 <<< 為止；要改就全部一起改）
+# pm2 開機自動啟動：pm2 save 只把清單存進 dump.pm2，開機時要靠 pm2 startup 建的 systemd 服務
+# （pm2-<使用者>）去跑 pm2 resurrect。服務沒建，或裡面寫死的 pm2／Node 路徑已經不是現在這套
+# （例如 nvm 升版後舊版被刪），VM 重開後程式都不會回來，所以每次佈署都檢查，不對就重新產生。
+#   - pm2 startup 只寫 unit 檔再 systemctl enable，不會 start/stop，正在跑的程式不受影響。
+#     不用 pm2 unstartup：它會先 systemctl stop，等於 pm2 kill。
+#   - 非 root 帳號要能免密碼 sudo；不行就停下來，印出要在目標上手動跑一次的指令。
+#   - 開機時恢復的是最後一次 pm2 save 的清單；切換新版本成功後本腳本會 pm2 save。
+#   - 有 --check 的腳本會傳 CHECK_ONLY 進來：--check 不改正式機，只提醒。
+#   - 關機等待時間（TimeoutStopSec）要比所有 app 的 kill_timeout 都長：關機時 systemd 跑 pm2 kill，app 停一個就從
+#     清單少一個；超過 systemd 預設的 90 秒還有 app 沒停完，systemd 就對 pm2 送 SIGTERM，pm2 會把「當時剩下的清單」
+#     寫回 dump.pm2，已經停掉的 app（包括同一個 pm2 底下別的專案）重開後就都不見了。pm2 startup 不會設這個值，
+#     另外用 drop-in 檔給，重跑 pm2 startup 也不會被蓋掉。
+pm2_stop_sec=300
+pm2_boot_problem() { # 設定正確就什麼都不印，不然印出哪裡不對
+    local svc="$1" want_node want_home unit_pm2 unit_path="" unit_home="" unit_node="" kv dir stop_sec=0 part
+    local -a unit_env dirs stop_parts
+    want_node="$(readlink -f "$(command -v node)")"
+    want_home="${PM2_HOME:-$HOME/.pm2}"
+    if ! systemctl is-enabled --quiet "$svc" 2>/dev/null; then
+        echo "systemd service $svc is not enabled"
+        return
+    fi
+    unit_pm2="$(systemctl show "$svc" -p ExecStart --value | sed -n 's/^{ path=\([^ ;]*\).*/\1/p')"
+    read -ra unit_env <<<"$(systemctl show "$svc" -p Environment --value)"
+    for kv in "${unit_env[@]}"; do
+        case "$kv" in
+            PATH=*) unit_path="${kv#PATH=}" ;;
+            PM2_HOME=*) unit_home="${kv#PM2_HOME=}" ;;
+        esac
+    done
+    # pm2 是 #!/usr/bin/env node：開機時跑的是服務 PATH 裡第一個 node
+    IFS=: read -ra dirs <<<"$unit_path"
+    for dir in "${dirs[@]}"; do
+        if [[ -x "$dir/node" ]]; then
+            unit_node="$(readlink -f "$dir/node")"
+            break
+        fi
+    done
+    # systemctl 印的是「1min 30s」「5min」「infinity」這種格式，換算成秒；看不懂的單位（天以上）一定夠長
+    read -ra stop_parts <<<"$(systemctl show "$svc" -p TimeoutStopUSec --value)"
+    for part in "${stop_parts[@]}"; do
+        case "$part" in
+            *[0-9]ms | *[0-9]us) ;;
+            *[0-9]min) stop_sec=$((stop_sec + ${part%min} * 60)) ;;
+            *[0-9]h) stop_sec=$((stop_sec + ${part%h} * 3600)) ;;
+            *[0-9]s) part="${part%s}" stop_sec=$((stop_sec + ${part%%.*})) ;;
+            *) stop_sec=$((stop_sec + pm2_stop_sec)) ;;
+        esac
+    done
+    # pm2 只看還在不在：volta／pnpm 這類 shim 的路徑跟 pm2 寫進服務的真正路徑本來就不同，不能比相等
+    if [[ -z "$unit_pm2" || ! -x "$unit_pm2" ]]; then
+        echo "$svc runs pm2 from ${unit_pm2:-?}, which no longer exists"
+    elif [[ "$unit_node" != "$want_node" ]]; then
+        echo "$svc runs node ${unit_node:-(none on its PATH)}, not $want_node"
+    elif [[ "$unit_home" != "$want_home" ]]; then
+        echo "$svc uses PM2_HOME=${unit_home:-?}, not $want_home"
+    elif ((stop_sec < pm2_stop_sec)); then
+        echo "$svc gives the apps only ${stop_sec}s to stop at shutdown (needs ${pm2_stop_sec}s), so a reboot can lose apps from the saved pm2 list"
+    fi
+}
+if [[ -d /run/systemd/system ]]; then
+    pm2_svc="pm2-$(id -un)"
+    boot_problem="$(pm2_boot_problem "$pm2_svc")"
+    if [[ -n "$boot_problem" && "${CHECK_ONLY:-false}" == true ]]; then
+        echo "WARNING: pm2 start on boot: ${boot_problem}. A real deploy will fix it with pm2 startup (needs root or passwordless sudo on the target; otherwise it stops and prints the command to run once)." >&2
+    elif [[ -n "$boot_problem" ]]; then
+        echo "==> pm2 start on boot: ${boot_problem}; running pm2 startup" >&2
+        # 不解 symlink：volta 這類 shim 要用原本的名字呼叫；pm2 自己會把真正路徑寫進服務
+        pm2_bin="$(command -v pm2)"
+        startup_args=(startup systemd -u "$(id -un)")
+        as_root=()
+        hint_sudo=""
+        if ((EUID != 0)); then
+            # sudo 會清掉環境變數：照 pm2 自己提示的寫法帶 PATH，並用 --hp 指定家目錄（服務的 PM2_HOME = <家目錄>/.pm2）
+            startup_args+=(--hp "$HOME")
+            as_root=(sudo -n)
+            hint_sudo="sudo "
+        fi
+        dropin_dir="/etc/systemd/system/${pm2_svc}.service.d"
+        startup_ok=true
+        startup_out="$("${as_root[@]}" env PATH="$PATH" "$pm2_bin" "${startup_args[@]}" 2>&1)" || startup_ok=false
+        # daemon-reload：讓新的關機等待時間馬上生效（不用重啟服務），下面的再確認也才讀得到新的 unit 檔
+        if $startup_ok; then
+            { "${as_root[@]}" mkdir -p "$dropin_dir" &&
+                printf '[Service]\nTimeoutStopSec=%s\n' "$pm2_stop_sec" | "${as_root[@]}" tee "$dropin_dir/stop-timeout.conf" >/dev/null &&
+                "${as_root[@]}" systemctl daemon-reload >&2; } || startup_ok=false
+        fi
+        if $startup_ok; then
+            boot_problem="$(pm2_boot_problem "$pm2_svc")"
+            if [[ -n "$boot_problem" ]]; then
+                startup_out+=$'\n'"still wrong after pm2 startup: $boot_problem"
+                startup_ok=false
+            fi
+        fi
+        if ! $startup_ok; then
+            printf '%s\n' "$startup_out" >&2
+            echo "ERROR: could not set pm2 to start on boot. Run this once on the target, then deploy again:" >&2
+            echo "       ${hint_sudo}sh -c 'env PATH=\"$(dirname "$(command -v node)"):\$PATH\" $pm2_bin ${startup_args[*]} && mkdir -p $dropin_dir && printf \"[Service]\\nTimeoutStopSec=${pm2_stop_sec}\\n\" > $dropin_dir/stop-timeout.conf && systemctl daemon-reload'" >&2
+            exit 1
+        fi
+        echo "==> pm2 will start on boot (${pm2_svc})" >&2
+    fi
+else
+    echo "WARNING: the target is not running systemd; set pm2 to start on boot yourself (pm2 startup)." >&2
 fi
+# <<< pm2-boot
+
 if [[ -e "$BASE/current" ]]; then
     echo "__CURRENT__=$(basename "$(readlink -f "$BASE/current")")"
 fi

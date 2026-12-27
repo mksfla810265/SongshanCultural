@@ -73,7 +73,8 @@ nginx ──────┤
    ```bash
    cd /srv/vms && node --env-file=.env current/scheduler/db-seed.mjs
    ```
-8. **開機自動啟動**：在正式機執行 `pm2 startup`，照它印出的指令做一次。log 會一直變大，建議一併 `pm2 install pm2-logrotate`。
+8. **開機自動啟動**（`pm2 startup`）：每次佈署都會檢查並自動設定。ssh 帳號不是 root、也不能免密碼 sudo 時，佈署會停在第 1 步並印出一行指令，用有 sudo 的帳號在正式機上跑一次，再重新佈署（`--check` 只提醒，不會改）。同時會把 systemd 的關機等待時間設成 300 秒：預設 90 秒內 app 沒停完的話，pm2 會把剩下的清單寫回存檔，重開後其他 app 就不見了。
+   log 會一直變大，建議一併 `pm2 install pm2-logrotate`。
 
 ## nginx
 
