@@ -309,7 +309,7 @@ function buildMailTemplate(activity: AssignedActivity, accountValue = mailTempla
   const organizationName = activity.organizationName?.trim() || '活動單位'
   const account = accountValue.trim()
   const password = passwordValue.trim()
-  const loginUrl = 'https://songshanculturalpark.space/login'
+  const loginUrl = 'https://apply.songshanculturalpark.org.tw/'
 
   return [
     `親愛的 ${organizationName} 您好：`,
@@ -320,7 +320,8 @@ function buildMailTemplate(activity: AssignedActivity, accountValue = mailTempla
     `登入網址：${loginUrl}`,
     '',
     '此帳號密碼僅供本次活動申請使用，請妥善保管並自負保密責任。',
-    '若登入或填寫過程中有任何問題，請再與維運承辦人。',
+    '若登入或填寫過程中有任何問題，請再與維運承辦人聯繫。',
+    '',
     '技術會議資訊如下：',
   ].join('\n')
 }
